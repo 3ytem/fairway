@@ -1,0 +1,63 @@
+import * as THREE from 'three';
+
+// Third-person orbit camera: mouse orbits, wheel zooms, it lags slightly behind the traveler,
+// never dips under the ground or the sea, and drifts gently behind the traveler while walking.
+export class OrbitCam {
+  constructor(camera) {
+    this.cam = camera;
+    this.yaw = Math.PI;          // radians, 0 = looking toward -Z
+    this.pitch = 0.12;
+    this.dist = 4.6; this.distT = 4.6;
+    this.focus = new THREE.Vector3();
+    this.idleT = 0;
+    this.shake = 0;
+  }
+  update(dt, input, player, world) {
+    const sens = 0.0022;
+    const moved = Math.abs(input.mouseDX) + Math.abs(input.mouseDY) > 0;
+    this.yaw -= input.mouseDX * sens;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + input.mouseDY * sens, -0.55, 1.25);
+    if (input.wheel) this.distT = THREE.MathUtils.clamp(this.distT * (1 + input.wheel * 0.12), 2.2, 11);
+    this.dist += (this.distT - this.dist) * (1 - Math.exp(-dt * 8));
+    // gentle auto-follow when the player moves and has not touched the mouse for a while
+    this.idleT = moved ? 0 : this.idleT + dt;
+    const sp = Math.hypot(player.vel.x, player.vel.z);
+    if (this.idleT > 1.6 && sp > 1.0 && !player.swimming) {
+      const behind = Math.atan2(-player.vel.x, -player.vel.z);
+      let d = behind - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.yaw += d * (1 - Math.exp(-dt * 0.35 * Math.min(1, (this.idleT - 1.6))));
+    }
+    // focus follows the head with a little lag (vertical lag is stronger to soften jumps)
+    const target = player.pos.clone(); target.y += player.swimming ? 0.55 : 1.45;
+    const k = 1 - Math.exp(-dt * 12), ky = 1 - Math.exp(-dt * 6);
+    this.focus.x += (target.x - this.focus.x) * k;
+    this.focus.z += (target.z - this.focus.z) * k;
+    this.focus.y += (target.y - this.focus.y) * ky;
+    if (this.focus.distanceToSquared(target) > 100) this.focus.copy(target);
+
+    const cp = Math.cos(this.pitch), sp2 = Math.sin(this.pitch);
+    const dir = new THREE.Vector3(Math.sin(this.yaw) * cp, sp2, Math.cos(this.yaw) * cp);
+    // pull in toward the player if terrain blocks the view
+    let d = this.dist;
+    for (let i = 1; i <= 8; i++) {
+      const t = (d * i) / 8;
+      const px = this.focus.x + dir.x * t, pz = this.focus.z + dir.z * t, py = this.focus.y + dir.y * t;
+      const g = world.groundHeight(px, pz) + 0.35;
+      if (py < g) { d = Math.max(1.2, t - 0.3); break; }
+    }
+    const pos = this.focus.clone().addScaledVector(dir, d);
+    const floor = Math.max(world.groundHeight(pos.x, pos.z) + 0.35, world.waterSurface(pos.x, pos.z) + 0.4);
+    if (pos.y < floor) pos.y = floor;
+    this.cam.position.copy(pos);
+    // look slightly above the head so the horizon sits higher in frame
+    const look = this.focus.clone(); look.y += 0.25 + Math.max(0, -this.pitch) * 0.6;
+    this.cam.lookAt(look);
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - dt * 3);
+      this.cam.position.y += (Math.random() - 0.5) * 0.03 * this.shake;
+    }
+  }
+  // camera-relative movement basis
+  forward() { return new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
+  right() { return new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)); }
+}
