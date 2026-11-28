@@ -9,12 +9,12 @@ const gz = (name, buf) => { const z = zlib.gzipSync(Buffer.from(buf.buffer, buf.
 // height: uint16, centimetres above -100 m
 const hq = new Uint16Array(N * N);
 for (let k = 0; k < N * N; k++) hq[k] = Math.max(0, Math.min(65535, Math.round((g.height[k] + 100) * 100)));
-gz('height.bin.gz', hq);
-gz('mask.bin.gz', g.mask);
-gz('bake.bin.gz', g.bake);
+gz('height.fwz', hq);
+gz('mask.fwz', g.mask);
+gz('bake.fwz', g.bake);
 const sq = new Int16Array(MN * MN);
 for (let k = 0; k < MN * MN; k++) sq[k] = Math.max(-32767, Math.min(32767, Math.round(g.shore[k] * 10)));
-gz('shore.bin.gz', sq);
+gz('shore.fwz', sq);
 const r = (a) => Array.from(a, (v) => Math.round(v * 100) / 100);
 fs.writeFileSync(out + 'meta.json', JSON.stringify({
   size: SIZE, n: N, mn: MN, cell: CELL, sun: SUN_DIR, spawn: g.spawn, pool: g.pool, waterfalls: g.waterfalls,
