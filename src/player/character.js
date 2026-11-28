@@ -2,10 +2,24 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clothDetail } from './clothTextures.js';
 
-// The traveler: Blender-built skinned mesh (public/models/traveler.glb) with authored clips.
-// Clip playback rates are synced to ground speed so the feet do not slide; spring bones give
-// the scarf, lantern and coat tail some inertia.
+// The traveler: Blender-built skinned mesh (public/models/traveler.glb) with authored clips, driven by
+//  1. a locomotion base layer (idle / walk / run / wade / swim / air) synced to ground speed,
+//  2. one-shot reactions that flow out of the previous motion (catching footing after a running jump,
+//     skidding to a stop, absorbing a drop),
+//  3. procedural layers: spring-driven lean from acceleration and turning, landing compression,
+//     head look toward where the player looks, breathing that deepens after running, foot IK on slopes,
+//  4. spring bones: scarf tail, lantern, coat tail.
 const CLIP_SPEED = { walk: 1.5, run: 4.6, wade: 1.15 };
+const BASE = ['idle', 'walk', 'run', 'wade', 'swim', 'fall', 'jump', 'jump_run'];
+const ONESHOT = ['land', 'land_run', 'run_stop'];
+const V3 = THREE.Vector3, Q = THREE.Quaternion;
+const world_y = (ctl, p) => ctl.pos.y; // feet are measured against the root's ground height
+const _q = new Q(), _q2 = new Q(), _v = new V3(), _v2 = new V3(), _v3 = new V3();
+
+class Spring { // critically-damped-ish 1D spring with overshoot control
+  constructor(k = 60, d = 11) { this.k = k; this.d = d; this.x = 0; this.v = 0; }
+  step(target, dt) { const a = (target - this.x) * this.k - this.v * this.d; this.v += a * dt; this.x += this.v * dt; return this.x; }
+}
 
 export class Character {
   async load(url) {
@@ -15,7 +29,7 @@ export class Character {
     this.root.add(this.model);
     this.bones = {};
     this.model.traverse((o) => {
-      if (o.isBone) this.bones[o.name] = o;
+      if (o.isBone) this.bones[o.name.replace(/\./g, '')] = o;   // three strips dots from node names
       if (o.isMesh) {
         o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
         o.material = this.upgradeMaterial(o.material);
@@ -26,150 +40,299 @@ export class Character {
     for (const clip of gltf.animations) {
       const a = this.mixer.clipAction(clip);
       a.enabled = true; a.setEffectiveWeight(0); a.play();
+      if (['jump', 'jump_run', ...ONESHOT].includes(clip.name)) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; }
       this.actions[clip.name] = a;
     }
-    for (const n of ['jump', 'land']) if (this.actions[n]) { this.actions[n].setLoop(THREE.LoopOnce); this.actions[n].clampWhenFinished = true; }
-    this.w = { idle: 1, walk: 0, run: 0, wade: 0, fall: 0, jump: 0, land: 0, swim: 0 };
-    this.phase = 0;
-    this.lean = 0; this.pitchLean = 0;
+    this.w = Object.fromEntries(BASE.map((n) => [n, n === 'idle' ? 1 : 0]));
+    this.one = null;                 // active one-shot {name, t, dur, k}
+    this.airClip = 'jump';
+    this.lean = { pitch: new Spring(55, 10), roll: new Spring(55, 10), drop: new Spring(140, 16) };
+    this.look = { yaw: 0, pitch: 0 };
+    this.fatigue = 0; this.breathT = 0;
+    this.prevVel = new V3(); this.acc = new V3();
+    this.speedHist = 0;
     this.footState = { L: false, R: false };
-    this.onFoot = null;
+    this.onFoot = null; this.onStroke = null;
     this.springs = this.makeSprings();
+    this.legLen = {};
+    for (const s of ['L', 'R']) {
+      const t = this.bone(`thigh.${s}`), sh = this.bone(`shin.${s}`);
+      this.legLen[s] = [sh.position.length(), this.bone(`foot.${s}`).position.length()];
+    }
     return this;
   }
+
+  bone(n) { return this.bones[n.replace(/\./g, '')]; }
 
   upgradeMaterial(m) {
     const name = m.name || '';
     const cloth = { M_Coat: 'wool', M_Cape: 'wool', M_Scarf: 'knit', M_Trousers: 'wool', M_Felt: 'felt', M_Canvas: 'canvas', M_Blanket: 'knit' };
     const leather = ['M_Leather', 'M_LeatherDk', 'M_Sole'];
-    const nm = new THREE.MeshStandardMaterial({
-      name, color: m.color.clone(), roughness: m.roughness ?? 0.8, metalness: m.metalness ?? 0,
-      vertexColors: true,
-    });
+    const nm = new THREE.MeshStandardMaterial({ name, color: m.color.clone(), roughness: m.roughness ?? 0.8, metalness: m.metalness ?? 0, vertexColors: true });
     if (cloth[name]) { const t = clothDetail(cloth[name]); nm.normalMap = t.normal; nm.normalScale.set(0.6, 0.6); nm.roughnessMap = t.rough; nm.roughness = 1; }
     if (leather.includes(name)) { const t = clothDetail('leather'); nm.normalMap = t.normal; nm.normalScale.set(0.45, 0.45); nm.roughnessMap = t.rough; nm.roughness = 0.95; }
-    if (name === 'M_Skin') { nm.roughness = 0.62; }
+    if (name === 'M_Skin') nm.roughness = 0.62;
     if (name === 'M_Brass') { nm.metalness = 1; nm.roughness = 0.38; }
-    if (name === 'M_Glass') {
-      nm.emissive = new THREE.Color(1.0, 0.62, 0.28); nm.emissiveIntensity = 0.6; nm.roughness = 0.1;
-      this.lanternMat = nm;
-    }
-    if (name === 'M_Eye') { nm.roughness = 0.12; }
+    if (name === 'M_Glass') { nm.emissive = new THREE.Color(1.0, 0.62, 0.28); nm.emissiveIntensity = 0.6; nm.roughness = 0.1; this.lanternMat = nm; }
+    if (name === 'M_Eye') nm.roughness = 0.12;
+    this.onMaterial?.(nm);
     return nm;
   }
 
   makeSprings() {
     const s = [];
     const add = (name, stiff, damp, len, opts = {}) => {
-      const b = this.bones[name];
-      if (!b) return;
-      s.push({ b, stiff, damp, tip: null, vel: new THREE.Vector3(), len, ...opts });
+      const b = this.bone(name); if (!b) return;
+      s.push({ b, stiff, damp, tip: null, vel: new V3(), len, ...opts });
     };
-    add('scarf_1', 60, 6, 0.14, { behindPack: false });
+    add('scarf_1', 60, 6, 0.14, {});
     add('scarf_2', 28, 4.0, 0.18, { behindPack: true });
     add('scarf_3', 18, 3.2, 0.17, { behindPack: true });
     add('scarf_4', 12, 2.6, 0.2, { behindPack: true });
     add('lantern', 22, 2.2, 0.12, {});
-    add('skirt_B', 70, 9, 0.5, { limit: 0.5 });
+    add('skirt_B', 70, 9, 0.5, { limit: 0.55 });
     return s;
   }
 
-  // ctl: Controller, dt seconds
-  update(dt, ctl, wind) {
+  playOne(name, k = 1, dur) {
+    const a = this.actions[name]; if (!a) return;
+    a.reset(); a.play();
+    this.one = { name, t: 0, dur: dur ?? a.getClip().duration, k: Math.min(1, k) };
+  }
+
+  // ctl: Controller, ctx: { dt, world, camYaw, camPitch, wind }
+  update(dt, ctl, ctx) {
     const sp = ctl.speed;
     const air = !ctl.grounded && !ctl.swimming;
     const wade = !ctl.swimming && ctl.wadeDepth > 0.35;
-    // target weights
-    const T = { idle: 0, walk: 0, run: 0, wade: 0, fall: 0, jump: 0, land: 0, swim: 0 };
+    const ev = ctl.events;
+
+    // ---------------------------------------------------------- reactions to events
+    if (ev.includes('jump')) {
+      this.airClip = sp > 2.8 ? 'jump_run' : 'jump';
+      const a = this.actions[this.airClip]; a.reset(); a.play();
+      if (this.one) this.one = null;
+    }
+    if (ev.includes('land')) {
+      const k = ctl.landImpact;
+      if (sp > 2.6) {
+        this.playOne('land_run', 0.55 + 0.6 * k);
+        // the run continues from the stride the catch hands over to
+        for (const n of ['run', 'walk']) { const a = this.actions[n]; if (a) a.time = 0.12 * a.getClip().duration; }
+      } else this.playOne('land', 0.35 + 0.9 * k);
+      this.lean.drop.v -= 1.2 + 3.5 * k;            // compress through the knees
+      this.lean.pitch.v += 1.5 * k * (0.5 + sp / 5); // body pitches forward with the momentum
+    }
+    // skid to a stop when a run is released
+    this.speedHist += (sp - this.speedHist) * (1 - Math.exp(-dt * 6));
+    if (ctl.grounded && !wade && !ctl.swimming && this.speedHist > 3.6 && ctl.wantMag < 0.1 && (!this.one || this.one.name !== 'run_stop')) {
+      this.playOne('run_stop', Math.min(1, (this.speedHist - 2.5) / 2));
+    }
+    if (this.one && this.one.name === 'run_stop' && ctl.wantMag > 0.3) this.one.t = Math.max(this.one.t, this.one.dur - 0.18); // moving again cancels the stop
+
+    // ---------------------------------------------------------- base layer targets
+    const T = Object.fromEntries(BASE.map((n) => [n, 0]));
     if (ctl.swimming) T.swim = 1;
-    else if (air) { if (ctl.vel.y > 1.0 && ctl.airT < 0.45) T.jump = 1; else T.fall = 1; }
-    else if (wade && sp > 0.2) T.wade = 1;
+    else if (air) {
+      const held = this.airClip === 'jump_run' ? 0.7 : 0.45;
+      if (ctl.vel.y > -2.5 && ctl.airT < held) T[this.airClip] = 1; else T.fall = 1;
+    } else if (wade && sp > 0.2) T.wade = 1;
     else {
       const wk = THREE.MathUtils.smoothstep(sp, 0.08, 0.9);
-      const rk = THREE.MathUtils.smoothstep(sp, 2.2, 4.2);
+      const rk = THREE.MathUtils.smoothstep(sp, 2.3, 4.3);
       T.idle = 1 - wk; T.walk = wk * (1 - rk); T.run = wk * rk;
     }
-    if (ctl.events.includes('land')) { this.landT = 0; this.landK = ctl.landImpact; }
-    if (this.landT !== undefined && !air) {
-      this.landT += dt;
-      const k = Math.max(0, 1 - this.landT / 0.45) * THREE.MathUtils.clamp(this.landK * 1.6 + 0.25, 0, 1) * (1 - THREE.MathUtils.smoothstep(sp, 1.0, 4.0) * 0.6);
-      if (k <= 0) this.landT = undefined;
-      else {
-        for (const n in T) T[n] *= 1 - k;
-        T.land = k;
-        if (this.landT < dt * 1.5) { const a = this.actions.land; a.reset(); a.play(); }
-      }
+    const rate = air ? 12 : ctl.events.includes('land') ? 30 : 7.5;
+    for (const n of BASE) this.w[n] += (T[n] - this.w[n]) * (1 - Math.exp(-dt * rate));
+
+    // one-shot envelope
+    let oneW = 0;
+    if (this.one) {
+      const o = this.one; o.t += dt;
+      const fin = Math.min(1, o.t / 0.06), fout = 1 - THREE.MathUtils.smoothstep(o.t, o.dur * 0.55, o.dur);
+      oneW = Math.max(0, fin * fout * o.k);
+      if (air || ctl.swimming) oneW = 0;
+      if (o.t >= o.dur || (air && o.t > 0.1)) this.one = null;
     }
-    if (ctl.events.includes('jump')) { const a = this.actions.jump; a.reset(); a.play(); }
-    const rate = air ? 10 : 7;
-    let tot = 0;
-    for (const n in this.w) { this.w[n] += (T[n] - this.w[n]) * (1 - Math.exp(-dt * rate)); tot += this.w[n]; }
-    for (const n in this.w) {
-      const a = this.actions[n]; if (!a) continue;
-      a.setEffectiveWeight(this.w[n] / Math.max(tot, 1e-3));
-    }
-    // locomotion clips share one phase so walk/run blends stay in step
-    const cyc = this.w.run > this.w.walk ? this.actions.run : this.actions.walk;
-    const spd = Math.max(sp, 0.2);
-    for (const n of ['walk', 'run', 'wade']) {
-      const a = this.actions[n]; if (!a) continue;
-      a.timeScale = spd / CLIP_SPEED[n];
-    }
-    const lead = this.w.run > this.w.walk ? 'run' : 'walk';
-    const other = lead === 'run' ? 'walk' : 'run';
+    let tot = 0; for (const n of BASE) tot += this.w[n];
+    for (const n of BASE) { const a = this.actions[n]; if (a) a.setEffectiveWeight((this.w[n] / Math.max(tot, 1e-4)) * (1 - oneW)); }
+    for (const n of ONESHOT) { const a = this.actions[n]; if (a) a.setEffectiveWeight(this.one && this.one.name === n ? oneW : 0); }
+
+    // locomotion playback synced to ground speed; walk and run share one phase
+    const spd = Math.max(sp, 0.25);
+    for (const n of ['walk', 'run', 'wade']) { const a = this.actions[n]; if (a) a.timeScale = spd / CLIP_SPEED[n]; }
+    const lead = this.w.run > this.w.walk ? 'run' : 'walk', other = lead === 'run' ? 'walk' : 'run';
     const la = this.actions[lead], oa = this.actions[other];
     if (la && oa) oa.time = (la.time / la.getClip().duration) * oa.getClip().duration;
-    if (this.actions.swim) this.actions.swim.timeScale = ctl.swimming ? THREE.MathUtils.lerp(0.55, 1.25, Math.min(1, sp / 2.2)) : 1;
+    const sw = this.actions.swim;
+    if (sw) {
+      sw.timeScale = ctl.swimming ? THREE.MathUtils.lerp(0.55, 1.25, Math.min(1, sp / 2.2)) : 1;
+      const ph = (sw.time / sw.getClip().duration) % 1;
+      if (ctl.swimming && this._swPh !== undefined && this._swPh < 0.5 && ph >= 0.5) this.onStroke?.();
+      this._swPh = ph;
+    }
 
     this.mixer.update(dt);
 
-    // body lean into turns and acceleration
-    const leanT = THREE.MathUtils.clamp(-(ctl.turnRate || 0) * sp * 0.025, -0.22, 0.22);
-    this.lean += (leanT - this.lean) * (1 - Math.exp(-dt * 6));
+    // ---------------------------------------------------------- root transform
     this.root.position.copy(ctl.pos);
     this.root.rotation.set(0, ctl.yaw, 0);
-    this.model.rotation.set(0, 0, this.lean);
-
     this.root.updateMatrixWorld(true);
-    this.updateSprings(dt, ctl, wind);
+
+    // ---------------------------------------------------------- procedural layers
+    // acceleration in the body frame (smoothed): forward -> lean in, sideways (turning) -> bank
+    _v.copy(ctl.vel).sub(this.prevVel).divideScalar(Math.max(dt, 1e-4)); _v.y = 0;
+    this.prevVel.copy(ctl.vel);
+    this.acc.lerp(_v, 1 - Math.exp(-dt * 10));
+    const fwd = _v2.set(Math.sin(ctl.yaw), 0, Math.cos(ctl.yaw));
+    const right = _v3.set(Math.cos(ctl.yaw), 0, -Math.sin(ctl.yaw));
+    const aF = this.acc.dot(fwd), aR = this.acc.dot(right);
+    const ground = ctl.grounded && !ctl.swimming;
+    const pitchT = ground ? THREE.MathUtils.clamp(aF * 0.03 + sp * 0.012, -0.28, 0.32) : air ? 0.06 : 0;
+    const rollT = ground ? THREE.MathUtils.clamp(-aR * 0.028, -0.22, 0.22) : 0;
+    const pitch = this.lean.pitch.step(pitchT, dt);
+    const roll = this.lean.roll.step(rollT, dt);
+    const drop = this.lean.drop.step(0, dt);
+    const fwdW = fwd.clone();
+    // note: the character faces +Z; its right-hand side is -X in model space. Lean forward = rotate about the
+    // left->right axis so the head goes toward +fwd.
+    const leanAxis = new V3().crossVectors(new V3(0, 1, 0), fwdW).normalize(); // points to the character's left... sign handled below
+    this.rotWorld('hips', leanAxis, pitch * 0.35);
+    this.rotWorld('spine', leanAxis, pitch * 0.4);
+    this.rotWorld('chest', leanAxis, pitch * 0.25);
+    this.rotWorld('spine', fwdW, roll * 0.5);
+    this.rotWorld('chest', fwdW, roll * 0.4);
+    if (Math.abs(drop) > 1e-4) this.moveWorld('hips', new V3(0, THREE.MathUtils.clamp(drop * 0.25, -0.22, 0.05), 0));
+
+    // breathing: deeper after running, settles over ~10 s
+    this.fatigue = THREE.MathUtils.clamp(this.fatigue + dt * (sp > 3.5 ? 0.09 : -0.05), 0, 1);
+    this.breathT += dt * (0.32 + 0.35 * this.fatigue);
+    const br = Math.sin(this.breathT * Math.PI * 2) * (0.012 + 0.035 * this.fatigue) * (1 - Math.min(1, sp / 3));
+    this.rotWorld('chest', leanAxis, br);
+
+    // head looks where the camera looks (strongest when standing)
+    if (ctx.camYaw !== undefined) {
+      const camFwdYaw = ctx.camYaw + Math.PI;  // camera looks opposite its offset direction
+      let rel = Math.atan2(Math.sin(camFwdYaw - ctl.yaw), Math.cos(camFwdYaw - ctl.yaw));
+      const wLook = ctl.swimming || air ? 0 : THREE.MathUtils.lerp(1, 0.25, Math.min(1, sp / 4));
+      const yawT = Math.abs(rel) > 2.4 ? 0 : THREE.MathUtils.clamp(rel, -1.1, 1.1) * wLook;
+      const pitchLook = THREE.MathUtils.clamp((ctx.camPitch ?? 0) * 0.6 - 0.05, -0.35, 0.4) * wLook;
+      this.look.yaw += (yawT - this.look.yaw) * (1 - Math.exp(-dt * 4));
+      this.look.pitch += (pitchLook - this.look.pitch) * (1 - Math.exp(-dt * 4));
+      const up = new V3(0, 1, 0);
+      this.rotWorld('chest', up, this.look.yaw * 0.2);
+      this.rotWorld('neck', up, this.look.yaw * 0.35);
+      this.rotWorld('head', up, this.look.yaw * 0.45);
+      const side = new V3().crossVectors(up, new V3(Math.sin(ctl.yaw + this.look.yaw), 0, Math.cos(ctl.yaw + this.look.yaw))).normalize();
+      this.rotWorld('neck', side, this.look.pitch * 0.4);
+      this.rotWorld('head', side, this.look.pitch * 0.6);
+    }
+
+    // foot IK: plant feet on slopes and steps
+    if (ctx.world && (ground || ctl.wadeDepth > 0)) this.footIK(ctl, ctx.world, sp, dt);
+
+    this.updateSprings(dt, ctl, ctx.wind);
+    this._world = ctx.world;
     this.detectFootsteps(ctl);
-    if (this.lanternMat) this.lanternMat.emissiveIntensity = 0.55 + 0.08 * Math.sin(performance.now() * 0.013) * Math.sin(performance.now() * 0.0071);
+    if (this.lanternMat) { const t = performance.now(); this.lanternMat.emissiveIntensity = 0.55 + 0.08 * Math.sin(t * 0.013) * Math.sin(t * 0.0071); }
+  }
+
+  rotWorld(name, axisW, angle) {
+    const b = this.bone(name); if (!b || Math.abs(angle) < 1e-5) return;
+    b.updateMatrixWorld(true);
+    b.getWorldQuaternion(_q2);
+    _q.setFromAxisAngle(axisW, angle);
+    const pq = new Q(); b.parent.getWorldQuaternion(pq);
+    b.quaternion.copy(pq.invert().multiply(_q).multiply(_q2));
+    b.updateMatrixWorld(true);
+  }
+  moveWorld(name, dW) {
+    const b = this.bone(name); if (!b) return;
+    const pm = new THREE.Matrix4().copy(b.parent.matrixWorld).invert();
+    const p = new V3(); b.getWorldPosition(p); p.add(dW).applyMatrix4(pm);
+    b.position.copy(p); b.updateMatrixWorld(true);
+  }
+
+  footIK(ctl, world, sp, dt) {
+    const k = ctl.grounded ? THREE.MathUtils.lerp(1, 0.45, Math.min(1, sp / 4.5)) : 0.5;
+    const res = {};
+    for (const s of ['L', 'R']) {
+      const foot = this.bone(`foot.${s}`);
+      const a = new V3(); foot.getWorldPosition(a);
+      const lift = a.y - ctl.pos.y;                       // how high the clip holds the ankle
+      const g = world.groundHeight(a.x, a.z);
+      res[s] = { a, dy: (g - ctl.pos.y) * k, lift };
+    }
+    // lower the hips so the lower foot can reach; keep the body from floating on slopes
+    const hipDrop = THREE.MathUtils.clamp(Math.min(res.L.dy, res.R.dy, 0), -0.4, 0);
+    this.ikHip = (this.ikHip ?? 0) + (hipDrop - (this.ikHip ?? 0)) * (1 - Math.exp(-dt * 12));
+    if (Math.abs(this.ikHip) > 1e-4) this.moveWorld('hips', new V3(0, this.ikHip, 0));
+    for (const s of ['L', 'R']) {
+      const want = res[s].dy - this.ikHip;
+      if (Math.abs(want) < 0.004) continue;
+      this.solveLeg(s, new V3(0, THREE.MathUtils.clamp(want, -0.3, 0.45), 0));
+    }
+    // tilt the feet to the ground slope
+    const n = world.groundNormal(ctl.pos.x, ctl.pos.z, new V3());
+    if (ctl.grounded) for (const s of ['L', 'R']) {
+      _q.setFromUnitVectors(new V3(0, 1, 0), n);
+      const ang = 2 * Math.acos(Math.min(1, Math.abs(_q.w)));
+      if (ang > 0.01) { const ax = new V3(_q.x, _q.y, _q.z).normalize(); this.rotWorld(`foot.${s}`, ax, ang * 0.7 * k); }
+    }
+  }
+
+  // move the ankle of leg s by deltaW (world) with an analytic two-bone solve
+  solveLeg(s, deltaW) {
+    const th = this.bone(`thigh.${s}`), sh = this.bone(`shin.${s}`), ft = this.bone(`foot.${s}`);
+    const H = new V3(), K = new V3(), A = new V3();
+    th.getWorldPosition(H); sh.getWorldPosition(K); ft.getWorldPosition(A);
+    const T = A.clone().add(deltaW);
+    const a = H.distanceTo(K), b = K.distanceTo(A);
+    const d = THREE.MathUtils.clamp(H.distanceTo(T), Math.abs(a - b) + 1e-3, a + b - 1e-3);
+    // knee: change the interior angle
+    const cur = new V3().subVectors(H, K).normalize().angleTo(new V3().subVectors(A, K).normalize());
+    const want = Math.acos(THREE.MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
+    let axis = new V3().crossVectors(new V3().subVectors(H, K), new V3().subVectors(A, K));
+    if (axis.lengthSq() < 1e-8) axis.set(Math.cos(this.root.rotation.y), 0, -Math.sin(this.root.rotation.y));
+    axis.normalize();
+    this.rotWorld(`shin.${s}`, axis, want - cur);
+    // thigh: swing the new ankle onto the target line
+    ft.getWorldPosition(A);
+    const from = A.clone().sub(H).normalize(), to = T.clone().sub(H).normalize();
+    _q.setFromUnitVectors(from, to);
+    const ang = 2 * Math.acos(Math.min(1, Math.abs(_q.w)));
+    if (ang > 1e-4) this.rotWorld(`thigh.${s}`, new V3(_q.x, _q.y, _q.z).normalize().multiplyScalar(Math.sign(_q.w) || 1), ang);
   }
 
   updateSprings(dt, ctl, wind) {
-    const tmpH = new THREE.Vector3(), tmpT = new THREE.Vector3(), q = new THREE.Quaternion(), pq = new THREE.Quaternion();
+    const tmpH = new V3(), tmpT = new V3(), q = new Q(), pq = new Q();
     const inv = new THREE.Matrix4().copy(this.root.matrixWorld).invert();
     const sdt = Math.min(dt, 1 / 30);
     for (const s of this.springs) {
       const b = s.b;
       b.updateMatrixWorld(true);
       b.getWorldPosition(tmpH);
-      // animated tip: bone points along its local +Y
-      const animTip = new THREE.Vector3(0, s.len, 0).applyMatrix4(b.matrixWorld);
+      const animTip = new V3(0, s.len, 0).applyMatrix4(b.matrixWorld);
       if (!s.tip) { s.tip = animTip.clone(); continue; }
       const f = animTip.clone().sub(s.tip).multiplyScalar(s.stiff);
-      if (wind && s.b.name.startsWith('scarf')) f.addScaledVector(wind, 1.0);
-      f.y -= s.b.name === 'lantern' ? 3 : 1.5;
+      if (wind && b.name.startsWith('scarf')) f.addScaledVector(wind, 1.0);
+      f.y -= b.name === 'lantern' ? 3 : 1.5;
       s.vel.addScaledVector(f, sdt);
       s.vel.multiplyScalar(Math.exp(-s.damp * sdt));
       s.tip.addScaledVector(s.vel, sdt);
-      // keep length
       tmpT.copy(s.tip).sub(tmpH).setLength(s.len); s.tip.copy(tmpH).add(tmpT);
-      // keep the scarf behind the pack
       if (s.behindPack) {
         const local = s.tip.clone().applyMatrix4(inv);
         if (local.y < 1.56 && local.z > -0.47) { local.z = -0.47; s.tip.copy(local.applyMatrix4(this.root.matrixWorld)); }
       }
-      // rotate the bone so it points at the simulated tip
       const from = animTip.clone().sub(tmpH).normalize();
       const to = s.tip.clone().sub(tmpH).normalize();
-      let ang = from.angleTo(to);
-      if (s.limit && ang > s.limit) { to.lerp(from, 1 - s.limit / ang).normalize(); }
+      const ang = from.angleTo(to);
+      if (s.limit && ang > s.limit) to.lerp(from, 1 - s.limit / ang).normalize();
       q.setFromUnitVectors(from, to);
       b.getWorldQuaternion(pq);
       const newWorld = q.multiply(pq);
-      const parentQ = new THREE.Quaternion();
-      b.parent.getWorldQuaternion(parentQ);
+      const parentQ = new Q(); b.parent.getWorldQuaternion(parentQ);
       b.quaternion.copy(parentQ.invert().multiply(newWorld));
       b.updateMatrixWorld(true);
     }
@@ -178,11 +341,9 @@ export class Character {
   detectFootsteps(ctl) {
     if (!ctl.grounded || ctl.speed < 0.3) { this.footState.L = this.footState.R = false; return; }
     for (const side of ['L', 'R']) {
-      const toe = this.bones[`foot.${side}`];
-      if (!toe) continue;
-      const p = new THREE.Vector3(); toe.getWorldPosition(p);
-      const h = p.y - ctl.pos.y;
-      const down = h < 0.105;
+      const f = this.bone(`foot.${side}`); if (!f) continue;
+      const p = new V3(); f.getWorldPosition(p);
+      const down = p.y - world_y(ctl, p) < 0.105;
       if (down && !this.footState[side]) this.onFoot?.(side, p, ctl);
       this.footState[side] = down;
     }

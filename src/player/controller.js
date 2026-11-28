@@ -32,6 +32,8 @@ export class Controller {
     const mag = Math.min(1, want.length());
     if (mag > 1e-3) want.normalize();
     this.run = input.down('ShiftLeft') || input.down('ShiftRight');
+    this.wantMag = mag;
+    this.stumble = Math.max(0, (this.stumble || 0) - dt);
 
     const gh = world.groundHeight(this.pos.x, this.pos.z);
     const ws = world.waterSurface(this.pos.x, this.pos.z);
@@ -57,7 +59,11 @@ export class Controller {
 
     // accelerate toward target in the horizontal plane
     const hv = new THREE.Vector3(this.vel.x, 0, this.vel.z);
-    const accel = this.swimming ? 3.0 : this.grounded ? (target.lengthSq() > hv.lengthSq() ? 9.0 : 11.0) : 2.2;
+    // grip: accelerate quickly from a stand, brake hard, skid a little out of a run, lose grip while recovering
+    let accel = this.swimming ? 3.0 : this.grounded ? (target.lengthSq() > hv.lengthSq() ? 9.5 : (hv.length() > 3.2 ? 8.0 : 12.0)) : 2.2;
+    const hvl = hv.length();
+    if (this.grounded && hvl > 3.0 && mag > 0.2 && want.dot(hv) / hvl < -0.3) accel = 15;   // pivot: plant and turn back
+    if (this.stumble > 0) accel *= 0.45;
     const dv = target.clone().sub(hv);
     const maxDv = accel * dt * Math.max(1, top * 0.55);
     if (dv.length() > maxDv) dv.setLength(maxDv);
@@ -69,7 +75,7 @@ export class Controller {
     if (sp > 0.15 && mag > 0.05) {
       const face = Math.atan2(want.x, want.z);
       let d = face - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
-      const rate = THREE.MathUtils.lerp(11, 6.5, THREE.MathUtils.clamp(sp / RUN, 0, 1)) * (this.grounded ? 1 : 0.35);
+      const rate = THREE.MathUtils.lerp(11, 5.5, THREE.MathUtils.clamp(sp / RUN, 0, 1)) * (this.grounded ? 1 : 0.35) * (this.stumble > 0 ? 0.5 : 1);
       this.yaw += d * (1 - Math.exp(-dt * rate));
     }
     this.turnRate = this._lastYaw === undefined ? 0 : Math.atan2(Math.sin(this.yaw - this._lastYaw), Math.cos(this.yaw - this._lastYaw)) / Math.max(dt, 1e-4);
@@ -122,7 +128,14 @@ export class Controller {
     } else if (this.pos.y <= g && !this.swimming) {
       this.pos.y = g;
       this.landImpact = THREE.MathUtils.clamp(-this.vel.y / 14, 0, 1);
-      if (this.airT > 0.18 || this.vel.y < -4) this.events.push('land');
+      if (this.airT > 0.18 || this.vel.y < -4) {
+        this.events.push('land');
+        // momentum: a landing at speed bleeds some of it while the traveler catches their footing
+        const hs = Math.hypot(this.vel.x, this.vel.z);
+        const loss = THREE.MathUtils.clamp(0.06 + 0.32 * this.landImpact, 0, 0.55) * THREE.MathUtils.smoothstep(hs, 1.5, 4.5);
+        this.vel.x *= 1 - loss; this.vel.z *= 1 - loss;
+        this.stumble = 0.15 + 0.6 * this.landImpact * THREE.MathUtils.smoothstep(hs, 1.0, 4.0);
+      }
       this.vel.y = 0; this.grounded = true; this.airT = 0;
     }
     if (this.swimming && this.pos.y < g) this.pos.y = g;

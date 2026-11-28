@@ -11,3 +11,7 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
 #overlay .sub { margin-top: 14px; font-size: 18px; letter-spacing: 0.18em; opacity: 0.8; font-style: italic; }
 #overlay .hint { margin-top: 40px; font-size: 13px; letter-spacing: 0.08em; opacity: 0.55; max-width: 720px; line-height: 1.8; }
 #hud { position: fixed; left: 12px; bottom: 10px; color: #e8dfca; font: 12px/1.5 ui-monospace, Menlo, monospace; opacity: 0.6; pointer-events: none; white-space: pre; }
+#toast { position: fixed; left: 50%; bottom: 9vh; transform: translateX(-50%); color: #f3ead6; text-align: center; white-space: pre-line;
+  font: italic 15px/1.7 'Iowan Old Style', Palatino, Georgia, serif; letter-spacing: 0.06em; opacity: 0; transition: opacity 2.5s ease;
+  text-shadow: 0 1px 8px rgba(0,0,0,0.55); pointer-events: none; }
+#toast.on { opacity: 0.85; }

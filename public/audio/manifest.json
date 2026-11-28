@@ -1,0 +1,98 @@
+{
+ "loops": {
+  "ocean_beach": "sfx/ocean_beach.m4a",
+  "ocean_cliffs": "sfx/ocean_cliffs.m4a",
+  "water_lap": "sfx/water_lap.m4a",
+  "rock_lap": "sfx/rock_lap.m4a",
+  "meadow": "sfx/meadow.m4a",
+  "forest": "sfx/forest.m4a",
+  "wind_soft": "sfx/wind_soft.m4a",
+  "wind_strong": "sfx/wind_strong.m4a",
+  "waterfall_far": "sfx/waterfall_far.m4a",
+  "waterfall_near": "sfx/waterfall_near.m4a"
+ },
+ "shots": {
+  "step_sand": [
+   "sfx/step_sand_1.m4a",
+   "sfx/step_sand_2.m4a",
+   "sfx/step_sand_3.m4a",
+   "sfx/step_sand_4.m4a",
+   "sfx/step_sand_5.m4a",
+   "sfx/step_sand_6.m4a"
+  ],
+  "step_stone": [
+   "sfx/step_stone_1.m4a",
+   "sfx/step_stone_2.m4a",
+   "sfx/step_stone_3.m4a",
+   "sfx/step_stone_4.m4a",
+   "sfx/step_stone_5.m4a",
+   "sfx/step_stone_6.m4a"
+  ],
+  "step_gravel": [
+   "sfx/step_gravel_1.m4a",
+   "sfx/step_gravel_2.m4a",
+   "sfx/step_gravel_3.m4a",
+   "sfx/step_gravel_4.m4a"
+  ],
+  "splash": [
+   "sfx/splash_1.m4a",
+   "sfx/splash_2.m4a",
+   "sfx/splash_3.m4a",
+   "sfx/splash_4.m4a",
+   "sfx/splash_5.m4a",
+   "sfx/splash_6.m4a"
+  ],
+  "wavecrash": [
+   "sfx/wavecrash_1.m4a",
+   "sfx/wavecrash_2.m4a",
+   "sfx/wavecrash_3.m4a",
+   "sfx/wavecrash_4.m4a"
+  ],
+  "cloth": [
+   "sfx/cloth_1.m4a",
+   "sfx/cloth_2.m4a",
+   "sfx/cloth_3.m4a",
+   "sfx/cloth_4.m4a"
+  ],
+  "gear": [
+   "sfx/gear_1.m4a",
+   "sfx/gear_2.m4a",
+   "sfx/gear_3.m4a",
+   "sfx/gear_4.m4a",
+   "sfx/gear_5.m4a",
+   "sfx/gear_6.m4a"
+  ]
+ },
+ "music": [
+  {
+   "id": "brahms1",
+   "src": "music/brahms1.m4a",
+   "title": "Johannes Brahms \u2014 Symphony No. 1, II. Andante sostenuto",
+   "performer": "Musopen Symphony Orchestra"
+  },
+  {
+   "id": "brahms3",
+   "src": "music/brahms3.m4a",
+   "title": "Johannes Brahms \u2014 Symphony No. 3, III. Poco allegretto",
+   "performer": "Musopen Symphony Orchestra"
+  },
+  {
+   "id": "aase",
+   "src": "music/aase.m4a",
+   "title": "Edvard Grieg \u2014 Peer Gynt Suite No. 1, II. The Death of \u00c5se",
+   "performer": "Musopen Symphony Orchestra"
+  },
+  {
+   "id": "hebrides",
+   "src": "music/hebrides.m4a",
+   "title": "Felix Mendelssohn \u2014 The Hebrides (Fingal's Cave), Op. 26",
+   "performer": "Musopen Symphony Orchestra"
+  },
+  {
+   "id": "scottish",
+   "src": "music/scottish.m4a",
+   "title": "Felix Mendelssohn \u2014 Symphony No. 3 \"Scottish\", III. Adagio",
+   "performer": "Musopen Symphony Orchestra"
+  }
+ ]
+}

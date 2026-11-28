@@ -60,7 +60,7 @@ mat('M_Trousers',  srgb('#4b4838'), 0.95)
 mat('M_Felt',      srgb('#6f604c'), 0.95)
 mat('M_Skin',      srgb('#c08d6e'), 0.6)
 mat('M_Eye',       srgb('#20140e'), 0.15)
-mat('M_Hair',      srgb('#2e2018'), 0.8)
+mat('M_Hair',      srgb('#3b291c'), 0.85)
 mat('M_Canvas',    srgb('#a99a77'), 0.95)
 mat('M_Blanket',   srgb('#8a7458'), 0.97)
 mat('M_Wood',      srgb('#6e4c2f'), 0.7)
@@ -332,7 +332,7 @@ def build_head():
         brow = [e + V((s * -0.014, -0.005, 0.0155)), e + V((s * 0.0, -0.007, 0.019)), e + V((s * 0.015, -0.002, 0.016))]
         new_obj(f'Brow.{S[s]}', tube(brow, [0.0025, 0.0035, 0.002], n=6, cap0=True, cap1=True, ry_scale=0.6), 'M_Hair', ('rigid', 'head'))
     for s_ in (1, -1):
-        new_obj(f'Ear.{S[s_]}', sphere(V((s_ * 0.077, 0.012, 1.688)), 0.02, 10, 7, (0.45, 0.8, 1.25)), 'M_Skin', ('rigid', 'head'), [('sub', 1)])
+        new_obj(f'Ear.{S[s_]}', sphere(V((s_ * 0.071, 0.014, 1.688)), 0.018, 10, 7, (0.4, 0.75, 1.2)), 'M_Skin', ('rigid', 'head'), [('sub', 1)])
     # hair: shaggy band at the back/sides under the hat brim
     rings = []
     for k, z in enumerate([1.625, 1.655, 1.695, 1.735, 1.768]):
@@ -353,7 +353,7 @@ build_head()
 
 # ---------------------------------------------------------------- hat
 def build_hat():
-    base_z = 1.758
+    base_z = 1.748
     def crown_rf(a, t):
         # front pinch crease toward the top
         f = max(0.0, -math.sin(a)) ** 3
@@ -402,15 +402,21 @@ def build_scarf():
             a = TAU * j / 32
             ca, sa = math.cos(a), math.sin(a)
             front = max(0.0, -sa) ** 1.4
-            z = mix(1.475, 1.585, t) + 0.085 * t * front - 0.02 * (1 - t) * max(0, sa)
+            z = mix(1.475, 1.585, t) + 0.104 * t * front - 0.02 * (1 - t) * max(0, sa)
             rx = 0.098 + 0.014 * math.sin(t * math.pi) + 0.006 * noise.noise(V((ca * 3, sa * 3, t * 5)))
             ry = 0.104 + 0.016 * math.sin(t * math.pi) + 0.006 * noise.noise(V((ca * 3 + 9, sa * 3, t * 5)))
             # wrap bands
             band = 0.006 * math.sin(t * math.pi * 3.0 + a * 0.5)
             rx += band; ry += band
-            if t > 0.75 and sa < 0:  # tuck the top edge in toward the face
-                ry -= 0.012 * (t - 0.75) / 0.25 * front
-                rx -= 0.008 * (t - 0.75) / 0.25 * front
+            if sa < 0:
+                # upper rows hug the face like a mask and tent out over the nose
+                k = smooth(0.55, 1.0, t) * front ** 0.5
+                hrx, hryf, _ = head_rf(z)
+                tentf = math.exp(-((ca * hrx) / 0.024) ** 2) * front
+                tent = 0.027 * tentf * (1 - smooth(1.655, 1.695, z)) + 0.011 * tentf
+                rx = mix(rx, hrx + 0.01, k)
+                ry = mix(ry, hryf + 0.01 + tent, k)
+                ry = max(ry, 0.096)
             pts.append(V(((rx) * ca, 0.002 + ry * sa, z)))
         rings.append(pts)
     bm = loft(rings, True)
@@ -631,44 +637,48 @@ def build_glove(s, L):
     W = bhead(f'hand.{L}')
     D = (btail(f'hand.{L}') - W).normalized()
     N = V((-s, 0, 0)); N = (N - D * N.dot(D)).normalized()          # palm faces the leg
-    T = D.cross(N) * (-s); T = (T - D * T.dot(D)).normalized()       # thumb side (forward)
-    if T.y > 0: T = -T
+    T = V((0, -1, 0)); T = (T - D * T.dot(D) - N * T.dot(N)).normalized()   # thumb side (forward)
+    curl_axis = D.cross(N).normalized()                               # rotating D about this bends toward the palm
     rule = ('rigid', f'hand.{L}')
-    # gauntlet flare
-    g = [W - D * 0.075, W - D * 0.02, W + D * 0.012]
-    bm = tube(g, [0.062, 0.05, 0.039], n=14, hint=N)
-    new_obj(f'Gauntlet.{L}', bm, 'M_Leather', ('chain', [f'forearm.{L}', f'hand.{L}']), [('sub', 1), ('solid', 0.005, 1)])
-    # palm
+    # gauntlet: flared leather cuff over the sleeve
+    g = [W - D * 0.085, W - D * 0.045, W - D * 0.012, W + D * 0.015]
+    bm = tube(g, [0.064, 0.058, 0.046, 0.037], n=16, hint=N, rfun=lambda a, t: 1 + 0.03 * math.sin(a * 3 + 1) * (1 - t))
+    new_obj(f'Gauntlet.{L}', bm, 'M_Leather', ('chain', [f'forearm.{L}', f'hand.{L}']), [('sub', 1), ('solid', 0.0045, 1)])
+    # palm: slightly cupped, wider at the knuckles, thinner toward the fingers
     rings = []
-    for k, (dd, wd, th) in enumerate([(0.0, 0.034, 0.022), (0.03, 0.043, 0.024), (0.07, 0.046, 0.022), (0.098, 0.044, 0.017)]):
-        c = W + D * (0.012 + dd) + N * (-0.002)
-        rings.append(ring_pts(c, T, N, wd, th, 14, e=2.8))
+    for dd, wd, th in [(0.0, 0.031, 0.02), (0.025, 0.039, 0.022), (0.055, 0.044, 0.021), (0.083, 0.045, 0.018), (0.098, 0.043, 0.014)]:
+        c = W + D * (0.012 + dd)
+        rings.append(ring_pts(c, T, N, wd, th, 16, e=2.6,
+                              rfun=lambda a: 1.0 - 0.12 * max(0.0, math.sin(a)) ** 2))  # cup the palm side
     new_obj(f'Palm.{L}', loft(rings, True, True, True), 'M_Leather', rule, [('sub', 1)])
-    base = W + D * 0.105
-    for fi, (off, ln) in enumerate([(0.03, 0.95), (0.011, 1.0), (-0.009, 0.95), (-0.028, 0.78)]):
-        p0 = base + T * off + N * 0.002
-        dirs = []
-        d = D.copy()
-        pts = [p0 - D * 0.012]
-        for seg, (length, curl) in enumerate([(0.042, 18), (0.032, 32), (0.022, 28)]):
-            q = Quaternion(T.cross(D).normalized() * (s * 1), 0)  # placeholder
-            axis = T  # curl toward palm: rotate D around T
-            rot = Matrix.Rotation(math.radians(curl), 3, axis)
-            d = (rot @ d).normalized()
-            if d.dot(N) < 0 and curl > 0:
-                rot = Matrix.Rotation(math.radians(-curl * 2), 3, axis)
-                d = (rot @ d).normalized()
-            pts.append(pts[-1] + d * length * ln)
-        bm = tube(pts, [0.0105, 0.0102, 0.0094, 0.0082], n=8, hint=N, cap1=True)
-        new_obj(f'Finger{fi}.{L}', bm, 'M_Leather', rule, [('sub', 1)])
-    # thumb
-    t0 = W + D * 0.03 + T * 0.03 + N * 0.006
-    td = (D * 0.55 + T * 0.55 + N * 0.45).normalized()
-    pts = [t0, t0 + td * 0.035]
-    td2 = (td + N * 0.35 - T * 0.2).normalized()
-    pts.append(pts[-1] + td2 * 0.03)
-    pts.append(pts[-1] + (td2 + N * 0.2).normalized() * 0.022)
-    new_obj(f'Thumb.{L}', tube(pts, [0.013, 0.0115, 0.0105, 0.0088], n=8, hint=N, cap1=True), 'M_Leather', rule, [('sub', 1)])
+    # fingers: index..pinky; lengths per phalanx, relaxed curl cascading toward the pinky
+    base = W + D * 0.104
+    fingers = [  # side offset, widths, phalanx lengths, curl per joint (deg)
+        (0.027, 0.0108, (0.038, 0.024, 0.019), (16, 34, 24)),
+        (0.009, 0.0112, (0.042, 0.026, 0.02), (20, 40, 26)),
+        (-0.009, 0.0106, (0.039, 0.024, 0.019), (24, 44, 28)),
+        (-0.026, 0.0094, (0.031, 0.019, 0.016), (28, 48, 30)),
+    ]
+    for fi, (off, wdt, lens, curls) in enumerate(fingers):
+        d = (D + T * off * 0.6).normalized()   # fingers converge slightly
+        p0 = base + T * off - N * 0.002
+        pts = [p0 - D * 0.016, p0]
+        for ln, cu in zip(lens, curls):
+            d = (Matrix.Rotation(math.radians(cu), 3, curl_axis) @ d).normalized()
+            pts.append(pts[-1] + d * ln)
+        rad = [wdt * 1.05, wdt, wdt * 0.96, wdt * 0.9, wdt * 0.8]
+        new_obj(f'Finger{fi}.{L}', tube(pts, rad, n=8, hint=N, cap1=True, ry_scale=0.88), 'M_Leather', rule, [('sub', 1)])
+        # knuckle on the back of the hand
+        new_obj(f'Knuckle{fi}.{L}', sphere(p0 - N * 0.0055 - D * 0.006, wdt * 0.85, 8, 6, (1.0, 0.7, 0.7)), 'M_Leather', rule, [('sub', 1)])
+    # thumb: from the heel of the palm, pointing along the index, two joints
+    t0 = W + D * 0.03 + T * 0.026 + N * 0.01
+    d = (D * 0.82 + T * 0.3 + N * 0.36).normalized()
+    pts = [t0 - d * 0.01, t0]
+    for ln, cu in ((0.03, 8), (0.026, 18), (0.021, 22)):
+        d = (Matrix.Rotation(math.radians(cu), 3, curl_axis) @ d).normalized()
+        d = (d - T * 0.08).normalized()
+        pts.append(pts[-1] + d * ln)
+    new_obj(f'Thumb.{L}', tube(pts, [0.0135, 0.013, 0.0118, 0.0106, 0.009], n=8, hint=N, cap1=True), 'M_Leather', rule, [('sub', 1)])
 build_arms()
 
 # ---------------------------------------------------------------- legs, boots
@@ -945,60 +955,66 @@ RUN = dict(
     GR=[(0, 6), (0.07, 0), (0.24, 0), (0.37, -38), (0.5, -48), (0.7, -18), (0.88, 8), (1.0, 6)])
 
 def pose_walk(t, T, P=WALK, run=False):
+    """Locomotion with follow-through: the torso counter-rotates, shoulders lead the arms,
+    forearms and hands lag behind the upper arms, the head stays level."""
     p = t / T
     out = {}
     for s, L in S.items():
         ph = p + (0.0 if s == 1 else 0.5)
         th, kn, ft, toe = leg_pose(ph, P['TH'], P['KN'], P['GR'])
-        out[f'thigh.{L}'] = (th, 0, s * (1.5 if not run else 1.0))
+        out[f'thigh.{L}'] = (th, s * (2 if not run else 3) * math.sin(TAU * ph), s * (1.5 if not run else 1.0))
         out[f'shin.{L}'] = (kn, 0, 0)
-        out[f'foot.{L}'] = (ft, 0, 0)
+        out[f'foot.{L}'] = (ft, 0, s * -2 * math.sin(TAU * ph))
         out[f'toe.{L}'] = (toe, 0, 0)
-    c = math.cos(TAU * p)
+    c = math.cos(TAU * p); sn = math.sin(TAU * p); c2 = math.cos(2 * TAU * p)
     if not run:
-        bob = -0.022 * math.cos(2 * TAU * p) - 0.012
-        out['hips'] = (2, -5 * c, 2.5 * math.sin(TAU * p))
-        out['spine'] = (3, 3 * c, -1.2 * math.sin(TAU * p))
-        out['chest'] = (2 + 1.0 * math.cos(2 * TAU * p), 4 * c, -1.0 * math.sin(TAU * p))
-        out['neck'] = (-2, -1.5 * c, 0); out['head'] = (-3 - 0.8 * math.cos(2 * TAU * p), -1.0 * c, 0)
-        for s, L in S.items():
-            sw = -s * 17 * c          # arms opposite to legs
-            out[f'shoulder.{L}'] = (0, 0, 0)
-            out[f'upper_arm.{L}'] = (sw + 2, 0, s * -5)
-            out[f'forearm.{L}'] = (14 + max(0, sw) * 0.7, 0, 0)
-            out[f'hand.{L}'] = (4, 0, 0)
+        bob = -0.021 * c2 - 0.014
+        out['hips'] = (3, -5.5 * c, 3.0 * sn)
+        out['spine'] = (4.5, 3.0 * c, -1.6 * sn)
+        out['chest'] = (2 + 0.8 * c2, 4.5 * math.cos(TAU * (p - 0.03)), -1.2 * sn)
+        out['neck'] = (-2.5 + 0.6 * c2, -2.0 * c, 0.6 * sn)
+        out['head'] = (-3.5 - 1.0 * c2, -1.5 * c, 0.8 * sn)
+        AMP, FA0, FAK, LAG = 17, 13, 16, 0.07
     else:
-        bob = -0.03 * math.cos(2 * TAU * (p - 0.12)) - 0.045
-        out['hips'] = (9, -8 * c, 3 * math.sin(TAU * p))
-        out['spine'] = (6, 5 * c, -1.5 * math.sin(TAU * p))
-        out['chest'] = (5 + 2 * math.cos(2 * TAU * p), 8 * c, -1.5 * math.sin(TAU * p))
-        out['neck'] = (-6, -3 * c, 0); out['head'] = (-8, -2.5 * c, 0)
-        for s, L in S.items():
-            sw = -s * 34 * c
-            out[f'shoulder.{L}'] = (0, 0, s * -2)
-            out[f'upper_arm.{L}'] = (sw + 6, 0, s * -8)
-            out[f'forearm.{L}'] = (72 + sw * 0.4, 0, 0)
-            out[f'hand.{L}'] = (6, 0, 0)
+        bob = -0.034 * math.cos(2 * TAU * (p - 0.12)) - 0.05
+        out['hips'] = (11, -9 * c, 3.5 * sn)
+        out['spine'] = (7, 5.5 * c, -2.0 * sn)
+        out['chest'] = (5 + 2.2 * math.cos(2 * TAU * (p - 0.05)), 9 * math.cos(TAU * (p - 0.03)), -1.6 * sn)
+        out['neck'] = (-8 + 1.5 * c2, -3.5 * c, 0)
+        out['head'] = (-10 - 1.5 * c2, -3.0 * c, 0)
+        AMP, FA0, FAK, LAG = 38, 74, 22, 0.05
+    for s, L in S.items():
+        swing = -s * math.cos(TAU * (p - LAG))                 # +1 = arm forward
+        swing2 = -s * math.cos(TAU * (p - LAG - 0.08))         # forearm follows a beat later
+        out[f'shoulder.{L}'] = (swing * (3 if not run else 6), 0, s * (-1.5 if run else 0) + s * 1.0 * c2)
+        out[f'upper_arm.{L}'] = (AMP * swing + (2 if not run else 8), -s * 4 * swing, s * (-5 if not run else -9))
+        out[f'forearm.{L}'] = (FA0 + FAK * max(0.0, swing2) - (4 if run else 2) * max(0.0, -swing2), 0, 0)
+        out[f'hand.{L}'] = (5 + 6 * swing2 * (0.5 if not run else 0.3), 0, s * 3)
     out['_loc'] = V((0, bob, 0))
     out['skirt_B'] = (0, 0, 0)
     return out
 
 def pose_idle(t, T):
-    b = math.sin(TAU * t / T)            # breath
-    w = math.sin(TAU * t / T + 0.6)      # slow weight shift
-    look = math.sin(TAU * t / T * 0.5 + 1.0)
-    out = {'hips': (0, 0, 1.5 * w), 'spine': (1 + 0.6 * b, 0, -0.8 * w), 'chest': (1.4 * b, 0, -0.5 * w),
-           'neck': (-1, 2 * look, 0), 'head': (-1.5 + 0.8 * b, 5 * look, 0.8 * w), 'skirt_B': (0, 0, 0)}
+    """Relaxed contrapposto: weight on the left leg, hip dropped on the free side, slow breathing,
+    small weight shifts and the odd look around."""
+    b = math.sin(TAU * t / T)              # breath (one per clip)
+    b2 = math.sin(TAU * t / T * 2 + 0.3)   # second breath
+    w = 0.5 + 0.5 * math.sin(TAU * t / T + 0.6)   # weight shift 0..1
+    look = math.sin(TAU * t / T + 1.0)
+    br = 0.5 * (b + b2)
+    out = {'hips': (1.0, 1.5 * w, 2.8 + 0.8 * w), 'spine': (1.2 + 0.7 * br, -1.0 * w, -2.0 - 0.5 * w),
+           'chest': (1.6 * br, -1.5 * w, -0.8), 'neck': (-1.2, 3.0 * look, 0.6), 'head': (-2.0 + 0.9 * br, 6.0 * look, 1.2 + 0.4 * w),
+           'skirt_B': (0, 0, 0)}
+    # left = standing leg (straight), right = relaxed leg (knee bent, foot turned out)
+    out['thigh.L'] = (1.0, 0, 2.0 + 0.6 * w); out['shin.L'] = (-1.5, 0, 0); out['foot.L'] = (0.5, 0, -2.0)
+    out['thigh.R'] = (6.0 + 1.5 * w, -6, -3.0); out['shin.R'] = (-11.0 - 2.0 * w, 0, 0); out['foot.R'] = (5.0 + 0.5 * w, 0, 4.0)
+    out['toe.L'] = (0, 0, 0); out['toe.R'] = (2, 0, 0)
     for s, L in S.items():
-        out[f'thigh.{L}'] = (1.5, 0, s * 1.0)
-        out[f'shin.{L}'] = (-3.5 - (1.5 * w * s), 0, 0)
-        out[f'foot.{L}'] = (2 + 1.5 * w * s * 0.5, 0, 0)
-        out[f'toe.{L}'] = (0, 0, 0)
-        out[f'shoulder.{L}'] = (0, 0, s * 0.6 * b)
-        out[f'upper_arm.{L}'] = (3 + 0.8 * b, 0, s * -4)
-        out[f'forearm.{L}'] = (10 + 1.5 * b, 0, 0)
-        out[f'hand.{L}'] = (5, 0, 0)
-    out['_loc'] = V((0.006 * w, -0.008 + 0.002 * b, 0))
+        out[f'shoulder.{L}'] = (0.5, 0, s * (0.8 * br - 0.6))
+        out[f'upper_arm.{L}'] = (4 + 0.8 * br + (1.5 if s == -1 else 0), s * 3, s * -4.5)
+        out[f'forearm.{L}'] = (12 + 1.2 * br + (5 if s == -1 else 0), s * -4, 0)
+        out[f'hand.{L}'] = (6, 0, s * 4)
+    out['_loc'] = V((0.012 * (1 - w) + 0.006, -0.012 + 0.002 * br, 0))
     return out
 
 def lerp_pose(a, b, t):
@@ -1082,6 +1098,53 @@ def pose_wade(t, T):
     o['spine'] = (o['spine'][0] + 6, o['spine'][1], o['spine'][2])
     return o
 
+def pose_jump_run(t, T):
+    """Running leap: drive the lead knee up, trail leg extends, arms counter-swing."""
+    k = smooth(0.0, 0.55, t / T)
+    start = pose_walk(0.36 * 0.72, 0.72, RUN, True)
+    leap = {'hips': (8, -6, 0), 'spine': (8, 4, 0), 'chest': (4, 6, 0), 'neck': (-6, 0, 0), 'head': (-10, -2, 0), 'skirt_B': (0, 0, 0),
+            'thigh.L': (52, 0, 2), 'shin.L': (-72, 0, 0), 'foot.L': (12, 0, 0), 'toe.L': (0, 0, 0),
+            'thigh.R': (-28, 0, -2), 'shin.R': (-46, 0, 0), 'foot.R': (-24, 0, 0), 'toe.R': (0, 0, 0),
+            'shoulder.L': (-5, 0, 2), 'upper_arm.L': (-34, 0, -14), 'forearm.L': (44, 0, 0), 'hand.L': (6, 0, 0),
+            'shoulder.R': (6, 0, -3), 'upper_arm.R': (48, 0, 16), 'forearm.R': (62, 0, 0), 'hand.R': (8, 0, 0),
+            '_loc': V((0, -0.02, 0))}
+    return lerp_pose(start, leap, k)
+
+def pose_land_run(t, T):
+    """Landing at speed: the lead leg catches, the body folds forward over it, arms fling out for balance,
+    then it rises back toward the run's mid-stance."""
+    k = t / T
+    absorb = math.sin(clamp(k / 0.28) * math.pi * 0.5) * (1 - smooth(0.28, 1.0, k))
+    catch = {'hips': (14, -4, 0), 'spine': (14, 3, 0), 'chest': (8, 4, 0), 'neck': (-10, 0, 0), 'head': (-14, 0, 0), 'skirt_B': (0, 0, 0),
+             'thigh.L': (40, 0, 3), 'shin.L': (-58, 0, 0), 'foot.L': (20, 0, 0), 'toe.L': (0, 0, 0),
+             'thigh.R': (-22, 0, -3), 'shin.R': (-70, 0, 0), 'foot.R': (-10, 0, 0), 'toe.R': (18, 0, 0),
+             'shoulder.L': (6, 0, 6), 'upper_arm.L': (28, 0, -34), 'forearm.L': (40, 0, 0), 'hand.L': (4, 0, 0),
+             'shoulder.R': (6, 0, -6), 'upper_arm.R': (36, 0, 30), 'forearm.R': (46, 0, 0), 'hand.R': (4, 0, 0),
+             '_loc': V((0, -0.16, 0.03))}
+    stride = pose_walk(0.12 * 0.72, 0.72, RUN, True)
+    return lerp_pose(stride, catch, absorb)
+
+def pose_run_stop(t, T):
+    """Skid to a stop from a run: plant the lead foot, lean back against the momentum,
+    a small forward overshoot as the body settles, then stand."""
+    k = t / T
+    brake = smooth(0.0, 0.25, k) * (1 - smooth(0.45, 0.75, k))
+    over = math.sin(clamp((k - 0.4) / 0.35) * math.pi) * (1 - smooth(0.75, 1.0, k))
+    settle = smooth(0.6, 1.0, k)
+    run0 = pose_walk(0.0, 0.72, RUN, True)
+    plant = {'hips': (-4, 0, 0), 'spine': (-8, 0, 0), 'chest': (-6, 0, 0), 'neck': (2, 0, 0), 'head': (4, 0, 0), 'skirt_B': (0, 0, 0),
+             'thigh.L': (30, 0, 3), 'shin.L': (-22, 0, 0), 'foot.L': (-8, 0, 0), 'toe.L': (0, 0, 0),
+             'thigh.R': (-12, 0, -3), 'shin.R': (-42, 0, 0), 'foot.R': (24, 0, 0), 'toe.R': (14, 0, 0),
+             'shoulder.L': (8, 0, 3), 'upper_arm.L': (30, 0, -12), 'forearm.L': (36, 0, 0), 'hand.L': (6, 0, 0),
+             'shoulder.R': (8, 0, -3), 'upper_arm.R': (26, 0, 12), 'forearm.R': (34, 0, 0), 'hand.R': (6, 0, 0),
+             '_loc': V((0, -0.09, 0))}
+    lean_fwd = lerp_pose(plant, pose_idle(0, 4), 0.5)
+    for n in ('spine', 'chest', 'hips'):
+        x, y, z = lean_fwd[n]; lean_fwd[n] = (x + 10, y, z)
+    a = lerp_pose(run0, plant, smooth(0.0, 0.22, k))
+    a = lerp_pose(a, lean_fwd, over * 0.8)
+    return lerp_pose(a, pose_idle(0, 4), settle)
+
 CLIPS = [  # name, duration (s), pose fn, loop
     ('idle', 4.0, pose_idle, True),
     ('walk', 1.04, lambda t, T: pose_walk(t, T, WALK, False), True),
@@ -1091,6 +1154,9 @@ CLIPS = [  # name, duration (s), pose fn, loop
     ('fall', 0.9, pose_fall, True),
     ('land', 0.5, pose_land, False),
     ('swim', 1.7, pose_swim, True),
+    ('jump_run', 0.4, pose_jump_run, False),
+    ('land_run', 0.55, pose_land_run, False),
+    ('run_stop', 0.7, pose_run_stop, False),
 ]
 
 def apply_pose(pose):
@@ -1222,3 +1288,17 @@ if 'poses' in ARGS:
 if 'save' in ARGS:
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, 'blender', 'out', 'traveler.blend'))
 print('DONE')
+
+if 'closeup' in ARGS:
+    if not scene.camera: setup_render()
+    arm.data.pose_position = 'REST'
+    cam = scene.camera
+    scene.render.resolution_x = 640; scene.render.resolution_y = 640
+    for tag, eye, tgt, lens in [('face', V((0.25, -0.75, 1.72)), V((0, 0, 1.67)), 70),
+                                ('face_side', V((0.75, -0.25, 1.70)), V((0, 0, 1.67)), 70),
+                                ('hand', V((0.75, -0.55, 0.85)), V((0.27, 0, 0.82)), 85),
+                                ('hand_back', V((0.75, 0.45, 0.85)), V((0.27, 0, 0.82)), 85)]:
+        cam.data.lens = lens
+        look_at(cam, eye, tgt)
+        scene.render.filepath = os.path.join(PREV, f'close_{tag}.png')
+        bpy.ops.render.render(write_still=True)

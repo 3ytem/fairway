@@ -18,6 +18,12 @@ export class Sandbox {
     this.water = w;
   }
   groundHeight(x, z) { return this.h(x, z); }
+  get seaLevel() { return 0; }
+  isSea() { return true; }
+  rockyShore() { return 0; }
+  grassAround() { return 0; }
+  forestAround() { return 0; }
+  surfaceAt(x, z) { return this.h(x, z) < 0.6 ? 'wetsand' : 'sand'; }
   waterSurface() { return 0; }
   groundNormal(x, z, out) {
     const e = 0.5;
