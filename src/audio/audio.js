@@ -91,8 +91,8 @@ export class AudioEngine {
     const w = Math.min(1, 0.45 + speed / 6);
     const pan = side === 'L' ? -0.12 : 0.12;
     if (wade > 0.05) {
-      this.shot('splash', { vol: 0.25 + 0.5 * Math.min(1, wade * 2) * w, rate: 1.15 - Math.min(0.3, wade * 0.4), lp: 5000, pan });
-      if (wade < 0.25) this.shot('step_sand', { vol: 0.35 * w, rate: 0.9, lp: 2500, pan });
+      this.shot('wade', { vol: (0.22 + 0.45 * Math.min(1, wade * 1.6)) * w, rate: 1.05 - Math.min(0.25, wade * 0.35), pan });
+      if (wade < 0.2) this.shot('step_sand', { vol: 0.3 * w, rate: 0.85, lp: 2200, pan });
       return;
     }
     if (surface === 'sand') this.shot('step_sand', { vol: 0.75 * w, rate: 1.0, lp: 7000, pan });
@@ -105,12 +105,12 @@ export class AudioEngine {
 
   jump() { this.shot('cloth', { vol: 0.55 }); this.shot('gear', { vol: 0.35, delay: 0.05 }); }
   land(k, surface, wade) {
-    if (wade > 0.05) this.shot('splash', { vol: 0.5 + 0.5 * k, rate: 0.85 });
+    if (wade > 0.05) this.shot(wade > 0.4 ? 'splash' : 'wade', { vol: 0.45 + 0.45 * k, rate: 0.9 });
     else { this.step(surface, 4 + k * 4, 'L', 0); this.lastStep = 0; this.step(surface, 4 + k * 4, 'R', 0); }
     this.shot('cloth', { vol: 0.35 + 0.4 * k, delay: 0.02 });
     this.shot('gear', { vol: 0.3 + 0.3 * k, delay: 0.06 });
   }
-  swimStroke() { this.shot('splash', { vol: 0.32, rate: 0.75, lp: 2600 }); }
+  swimStroke() { this.shot('wade', { vol: 0.42, rate: 0.85 }); }
   enterWater(k) { this.shot('splash', { vol: 0.5 + 0.5 * k, rate: 0.7 }); }
 
   // ---------------------------------------------------------------- music

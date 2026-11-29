@@ -10,7 +10,7 @@ import { clothDetail } from './clothTextures.js';
 //     head look toward where the player looks, breathing that deepens after running, foot IK on slopes,
 //  4. spring bones: scarf tail, lantern, coat tail.
 const CLIP_SPEED = { walk: 1.5, run: 4.6, wade: 1.15 };
-const BASE = ['idle', 'walk', 'run', 'wade', 'swim', 'fall', 'jump', 'jump_run'];
+const BASE = ['idle', 'walk', 'run', 'wade', 'swim', 'swim_idle', 'fall', 'jump', 'jump_run'];
 const ONESHOT = ['land', 'land_run', 'run_stop'];
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 const world_y = (ctl, p) => ctl.pos.y; // feet are measured against the root's ground height
@@ -132,7 +132,7 @@ export class Character {
 
     // ---------------------------------------------------------- base layer targets
     const T = Object.fromEntries(BASE.map((n) => [n, 0]));
-    if (ctl.swimming) T.swim = 1;
+    if (ctl.swimming) { const k = THREE.MathUtils.smoothstep(sp, 0.25, 1.0); T.swim = k; T.swim_idle = 1 - k; }
     else if (air) {
       const held = this.airClip === 'jump_run' ? 0.7 : 0.45;
       if (ctl.vel.y > -2.5 && ctl.airT < held) T[this.airClip] = 1; else T.fall = 1;
@@ -211,7 +211,7 @@ export class Character {
     this.rotWorld('chest', leanAxis, br);
 
     // head looks where the camera looks (strongest when standing)
-    if (ctx.camYaw !== undefined) {
+    if (ctx.camYaw !== undefined && this.lookEnabled !== false) {
       const camFwdYaw = ctx.camYaw + Math.PI;  // camera looks opposite its offset direction
       let rel = Math.atan2(Math.sin(camFwdYaw - ctl.yaw), Math.cos(camFwdYaw - ctl.yaw));
       const wLook = ctl.swimming || air ? 0 : THREE.MathUtils.lerp(1, 0.25, Math.min(1, sp / 4));
@@ -229,7 +229,7 @@ export class Character {
     }
 
     // foot IK: plant feet on slopes and steps
-    if (ctx.world && (ground || ctl.wadeDepth > 0)) this.footIK(ctl, ctx.world, sp, dt);
+    if (ctx.world && this.ikEnabled !== false && (ground || ctl.wadeDepth > 0)) this.footIK(ctl, ctx.world, sp, dt);
 
     this.updateSprings(dt, ctl, ctx.wind);
     this._world = ctx.world;
@@ -272,7 +272,7 @@ export class Character {
     for (const s of ['L', 'R']) {
       const want = res[s].dy - this.ikHip;
       this.ikLeg[s] += (want - this.ikLeg[s]) * (1 - Math.exp(-dt * 16));
-      if (Math.abs(this.ikLeg[s]) < 0.006) continue;
+      if (Math.abs(this.ikLeg[s]) < 0.02) continue;     // flat ground: leave the authored pose alone
       this.solveLeg(s, new V3(0, THREE.MathUtils.clamp(this.ikLeg[s], -0.25, 0.4), 0));
     }
     // tilt the feet to the ground slope
@@ -292,14 +292,18 @@ export class Character {
     const T = A.clone().add(deltaW);
     const a = H.distanceTo(K), b = K.distanceTo(A);
     const d = THREE.MathUtils.clamp(H.distanceTo(T), Math.abs(a - b) + 0.02, (a + b) * 0.995);
-    // knee: change the interior angle
-    const cur = new V3().subVectors(H, K).normalize().angleTo(new V3().subVectors(A, K).normalize());
+    // knee: change the interior angle about the knee's own hinge axis (stable even when the leg is straight)
+    const angleAt = () => { sh.getWorldPosition(K); ft.getWorldPosition(A); return new V3().subVectors(H, K).normalize().angleTo(new V3().subVectors(A, K).normalize()); };
+    const cur = angleAt();
     const want = Math.acos(THREE.MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
-    let axis = new V3().crossVectors(new V3().subVectors(H, K), new V3().subVectors(A, K));
-    if (axis.lengthSq() < 1e-8) axis.set(Math.cos(this.root.rotation.y), 0, -Math.sin(this.root.rotation.y));
-    axis.normalize();
-    const dk = THREE.MathUtils.clamp(want - cur, -0.6, 0.6);
-    if (Math.abs(dk) > 1e-3) this.rotWorld(`shin.${s}`, axis, dk);
+    const dk = THREE.MathUtils.clamp(want - cur, -0.5, 0.5);
+    if (Math.abs(dk) > 0.002) {
+      const hinge = new V3(1, 0, 0).applyQuaternion(sh.getWorldQuaternion(new Q())).normalize();
+      this.rotWorld(`shin.${s}`, hinge, dk);
+      // make sure we moved the right way; if not, go the other way
+      const now = angleAt();
+      if (Math.abs(now - want) > Math.abs(cur - want)) this.rotWorld(`shin.${s}`, hinge, -2 * dk);
+    }
     // thigh: swing the new ankle onto the target line
     ft.getWorldPosition(A);
     const from = A.clone().sub(H).normalize(), to = T.clone().sub(H).normalize();

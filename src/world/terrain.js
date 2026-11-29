@@ -7,7 +7,7 @@ import { atmUniforms, ATM_GLSL } from './atmosphere.js';
 const K = 128;                 // cells per level side
 const LEVELS = [1, 2, 4, 8, 16, 32];
 
-const LAYERS = ['aerial_beach_01', 'damp_beach_sand', 'forrest_ground_01', 'cliff_side', 'rock_face_03', 'ganges_river_pebbles', 'mossy_rock', 'leafy_grass'];
+const LAYERS = ['aerial_beach_01', 'damp_beach_sand', 'forrest_ground_01', 'cliff_side', 'rock_face_03', 'ganges_river_pebbles', 'mossy_rock', 'leafy_grass', 'dense_sand'];
 
 async function loadArray(asset, suffix, size = 1024) {
   const imgs = await Promise.all(LAYERS.map((id) => new Promise((res, rej) => {
@@ -117,7 +117,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           ${WAVES_GLSL}
           ${TERRAIN_FRAG_GLSL}
           uniform vec3 uInner;
-          float fwWet; float fwRough; vec3 fwNrm; float fwAO; float fwShadow;`)
+          float fwWet; float fwRough; vec3 fwNrm; float fwAO; float fwShadow; float fwGlint;`)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
           if (uInner.z > 0.0 && all(lessThan(abs(vFwWorld.xz - uInner.xy), vec2(uInner.z - 0.02)))) discard;`)
         .replace('#include <map_fragment>', `
@@ -162,7 +162,16 @@ export async function makeTerrain(D, asset, extraUniforms) {
           vec3 bw = pow(abs(Ng), vec3(4.0)); bw /= dot(bw, vec3(1.0));
           vec3 col = vec3(0.0); vec3 nT = vec3(0.0); float rough = 0.0;
           #define ADDP(LAYER, UV, W, R) if (W > 0.002) { col += samp(uAlb, UV, LAYER, m1).rgb * W; nT += unpackN(samp(uNrm, UV, LAYER, m1)) * W; rough += R * W; }
-          ADDP(0.0, uvS, sandW, 0.93)
+          // dry sand: fine beach sand by the sea, wind ripples only up on the dunes (and in patches)
+          float rippleK = smoothstep(3.5, 7.0, P.y) * smoothstep(0.3, 0.6, fbm2(P.xz * 0.03 + 1.7) + 0.25);
+          if (sandW > 0.002) {
+            vec3 fa = samp(uAlb, uvS * 0.75, 8.0, m1).rgb, fn = unpackN(samp(uNrm, uvS * 0.75, 8.0, m1));
+            vec3 ra = samp(uAlb, uvS, 0.0, m1).rgb, rn = unpackN(samp(uNrm, uvS, 0.0, m1));
+            float rl = dot(ra, vec3(0.33)), fl = dot(fa, vec3(0.33));
+            vec3 sa = mix(fa * (0.5 / max(fl, 0.05)), ra * (0.5 / max(rl, 0.05)), rippleK * 0.8);   // match brightness
+            vec3 sn = mix(fn, rn * vec3(0.7, 0.7, 1.0), rippleK);
+            col += sa * sandW; nT += sn * sandW; rough += 0.95 * sandW;
+          }
           ADDP(1.0, uvS * 1.3, wetSandW, 0.32)
           float leafyK = smoothstep(0.35, 0.7, fbm2(P.xz * 0.05 + 7.0));
           ADDP(2.0, uvG, grassW * (1.0 - leafyK), 0.92)
@@ -190,7 +199,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           col /= tot; nT /= tot; rough /= tot;
           // ---- color grading per material: warm pale sand, lusher grass, wet darkening
           float lum = dot(col, vec3(0.299, 0.587, 0.114));
-          vec3 sandTint = vec3(1.18, 1.03, 0.80);
+          vec3 sandTint = vec3(1.12, 0.98, 0.78);
           col = mix(col, col * sandTint, (sandW + wetSandW) / tot);
           vec3 grassC = mix(vec3(0.13, 0.22, 0.05), vec3(0.24, 0.32, 0.09), macro) * (0.6 + lum * 1.5);
           col = mix(col, grassC, grassW / tot * 0.62);
@@ -209,7 +218,8 @@ export async function makeTerrain(D, asset, extraUniforms) {
           vec4 pr = texture2D(uPrints, puv);
           float pfade = 1.0 - smoothstep(uPrintsXform.w * 0.7, uPrintsXform.w, length(P.xz - uCamPos.xz));
           float printK = pr.r * pfade * (sandW + wetSandW) / tot;
-          col *= 1.0 - printK * 0.3;
+          col *= 1.0 - printK * 0.38;
+          col = mix(col, col * vec3(0.92, 0.9, 0.88), printK);
           col = mix(col, col * vec3(0.85, 0.8, 0.65), pr.g * pfade * grassW / tot * 0.5);
           col = mix(col, vec3(0.85, 0.87, 0.86), leftFoam * 0.8);
           diffuseColor = vec4(col, 1.0);
@@ -217,13 +227,18 @@ export async function makeTerrain(D, asset, extraUniforms) {
           // detail normal (UDN blend in world space): tangent frame from the terrain normal
           vec3 Tt = normalize(cross(Ng, vec3(0.0, 0.0, 1.0)));
           vec3 Bt = cross(Tt, Ng);
-          nT.xy *= mix(1.0, 0.4, fwWet);
+          nT.xy *= mix(1.0, 0.4, fwWet) * (1.0 - printK * 0.9);   // a boot flattens the ripples
           // footprint rims: gradient of the print map
           float e2 = 1.5 / 2048.0;
           float pdx = texture2D(uPrints, puv + vec2(e2, 0.0)).r - texture2D(uPrints, puv - vec2(e2, 0.0)).r;
           float pdz = texture2D(uPrints, puv + vec2(0.0, e2)).r - texture2D(uPrints, puv - vec2(0.0, e2)).r;
-          vec3 nW = normalize(Ng + Tt * nT.x * 0.9 + Bt * -nT.y * 0.9 + vec3(pdx, 0.0, pdz) * 9.0 * pfade * (sandW + wetSandW) / tot);
+          vec3 nW = normalize(Ng + Tt * nT.x * 0.9 + Bt * -nT.y * 0.9 + vec3(pdx, 0.0, pdz) * 26.0 * pfade * (sandW + wetSandW) / tot);
           fwNrm = nW;
+          // sun glints on dry sand grains, twinkling as the view moves
+          vec3 Vg = normalize(uCamPos - P);
+          float gh = fract(sin(dot(floor(P.xz * 38.0) + floor(Vg.xz * 6.0) * 17.0, vec2(12.9898, 78.233))) * 43758.5453);
+          float spec = pow(max(dot(reflect(-Vg, nW), uSunDir), 0.0), 24.0);
+          fwGlint = step(0.9965, gh) * spec * sandW / tot * (1.0 - smoothstep(15.0, 45.0, length(P - uCamPos)));
         `)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fwRough;')
         .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(fwNrm, 0.0)).xyz);')
@@ -231,7 +246,8 @@ export async function makeTerrain(D, asset, extraUniforms) {
           reflectedLight.directDiffuse *= fwShadow;
           reflectedLight.directSpecular *= fwShadow;
           reflectedLight.indirectDiffuse *= 0.35 + 0.65 * fwAO;
-          reflectedLight.indirectSpecular *= fwAO;`)
+          reflectedLight.indirectSpecular *= fwAO;
+          reflectedLight.directSpecular += uSunColor * fwGlint * 0.7 * fwShadow;`)
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = applyAtmos(gl_FragColor.rgb, vFwWorld);');
     };
     mat.customProgramCacheKey = () => 'fw-terrain';

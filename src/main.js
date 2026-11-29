@@ -11,6 +11,7 @@ import { Reflection } from './render/reflect.js';
 import { AudioEngine } from './audio/audio.js';
 import { Ambience } from './audio/ambience.js';
 import { UI } from './ui.js';
+import { createDebug } from './debug.js';
 
 const canvas = document.getElementById('game');
 const overlay = document.getElementById('overlay');
@@ -90,11 +91,14 @@ async function start() {
   if (params.has('x')) ctl.spawn(+params.get('x'), +params.get('z'), world, +(params.get('yaw') || 0));
   cam.yaw = ctl.yaw + Math.PI; cam.pitch = 0.08;
   cam.focus.copy(ctl.pos);
+  window.__fw_steps = 0;
   hero.onFoot = (side, p, c) => {
+    window.__fw_steps++;
     const surf = world.surfaceAt(p.x, p.z);
     audio.step(surf, c.speed, side, c.wadeDepth);
     if (c.wadeDepth > 0.03) world.interact.splash(p.x, p.z, 0.35, 0.25 + c.speed * 0.05);
-    else if (surf === 'sand' || surf === 'wetsand') world.interact.footprint(p.x, p.z, c.yaw, surf === 'wetsand' ? 1 : 0.8, 0);
+    // the print sits under the sole, a little ahead of the ankle
+    else if (surf === 'sand' || surf === 'wetsand') world.interact.footprint(p.x + Math.sin(c.yaw) * 0.05, p.z + Math.cos(c.yaw) * 0.05, c.yaw, surf === 'wetsand' ? 1 : 0.85, 0);
     else if (surf === 'grass') world.interact.footprint(p.x, p.z, c.yaw, 0.1, 1);
   };
   hero.onStroke = () => { audio.swimStroke(); world.interact.splash(ctl.pos.x, ctl.pos.z, 0.7, 0.16); };
@@ -103,10 +107,15 @@ async function start() {
   let last = performance.now(), fpsT = 0, frames = 0, fps = 0;
   let perfT = 0, perfN = 0, perfSum = 0, wakeT = 0, idleT = 0, lookT = 0, whisperNow = null;
   const wind = new THREE.Vector3(1.4, 0, 0.5);
-  window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags: { clouds: true } };
+  const flags = { clouds: true, reflections: true };
+  renderer.info.autoReset = false;
+  window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags };
+  const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms() });
   renderer.setAnimationLoop(() => {
     const now = performance.now();
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const rawDt = Math.min(0.05, (now - last) / 1000); last = now;
+    renderer.info.reset();
+    const dt = rawDt * dbg.timeScale;
     // whispers: only if the traveler has not moved / looked around for a while after starting
     if (started) {
       idleT = (ctl.speed > 0.3) ? -1e9 : idleT + dt;
@@ -115,7 +124,13 @@ async function start() {
       if (want !== whisperNow) { ui.whisper(want); whisperNow = want; }
     }
     world.update(dt, camera.position, camera.getWorldDirection(_camDir), ctl.pos, camera);
-    ctl.update(dt, input, cam, world);
+    if (dbg.fly) {
+      // fly mode: move freely through the world, no physics
+      const ax = input.axis(), f = cam.forward(), r = cam.right(), sp = (input.down('ShiftLeft') ? 40 : 10) * rawDt;
+      ctl.pos.addScaledVector(f, ax.y * sp).addScaledVector(r, ax.x * sp);
+      if (input.down('Space')) ctl.pos.y += sp; if (input.down('KeyC')) ctl.pos.y -= sp;
+      ctl.vel.set(0, 0, 0); ctl.speed = 0; ctl.grounded = true; ctl.events.length = 0;
+    } else ctl.update(dt, input, cam, world);
     for (const e of ctl.events) {
       if (e === 'jump') audio.jump();
       if (e === 'land') audio.land(ctl.landImpact, world.surfaceAt(ctl.pos.x, ctl.pos.z), ctl.wadeDepth);
@@ -141,15 +156,16 @@ async function start() {
     sun.target.position.set(fx, ctl.pos.y, fz);
     sun.position.set(fx + sd.x * 120, ctl.pos.y + sd.y * 120, fz + sd.z * 120);
     world.syncCamera(camera);
-    reflection.render(scene, camera, post.W, post.H, world.noReflect);
+    if (flags.reflections) reflection.render(scene, camera, post.W, post.H, world.noReflect); else reflection.uniforms.uReflOn.value = 0;
     input.endFrame();
     post.render(scene, camera, now / 1000, (rt) => { if (window.__fw.flags.clouds) clouds.render(rt, camera); });
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) toast.classList.remove('on'); }
-    frames++; fpsT += dt;
+    frames++; fpsT += rawDt;
+    dbg.update(rawDt, fps);
     if (fpsT > 0.5) { fps = Math.round(frames / fpsT); frames = 0; fpsT = 0; }
     // dynamic resolution: hold ~60 fps by trading render resolution
-    perfSum += dt; perfN++; perfT += dt;
-    if (perfT > 1.5 && !params.has('scale')) {
+    perfSum += rawDt; perfN++; perfT += rawDt;
+    if (perfT > 1.5 && !params.has('scale') && !flags.fixedScale) {
       const avg = perfSum / perfN; perfT = perfSum = perfN = 0;
       let sc = post.scale;
       if (avg > 1 / 50 && sc > 0.55) sc = Math.max(0.55, sc - 0.1);

@@ -1124,6 +1124,27 @@ def pose_swim(t, T):
     out['_loc'] = V((0, 0.0, 0.0))
     return out
 
+def pose_swim_idle(t, T):
+    """Treading water: upright, slow alternating bicycle kicks, arms sculling out to the sides,
+    chin up above the surface."""
+    p = t / T
+    ph = TAU * p
+    out = {'hips': (14 + 2 * math.sin(ph * 2), 0, 1.5 * math.sin(ph)), 'spine': (4, 0, -1.0 * math.sin(ph)), 'chest': (3 + 1.5 * math.sin(ph * 2), 0, 0),
+           'neck': (-10, 3 * math.sin(ph * 0.5), 0), 'head': (-12, 4 * math.sin(ph * 0.5), 0), 'skirt_B': (-20, 0, 0)}
+    for s, L in S.items():
+        k = math.sin(ph + (0 if s == 1 else math.pi))
+        out[f'thigh.{L}'] = (38 + 18 * k, 0, s * 8)
+        out[f'shin.{L}'] = (-72 - 22 * math.sin(ph + 0.6 + (0 if s == 1 else math.pi)), 0, 0)
+        out[f'foot.{L}'] = (-25 + 12 * k, 0, 0)
+        out[f'toe.{L}'] = (0, 0, 0)
+        scull = math.sin(ph * 2 + (0 if s == 1 else 0.4))
+        out[f'shoulder.{L}'] = (2, 0, s * 4)
+        out[f'upper_arm.{L}'] = (22 + 6 * scull, -s * 10 * scull, s * 42)
+        out[f'forearm.{L}'] = (55 + 8 * scull, s * 28 * scull, 0)
+        out[f'hand.{L}'] = (-8, 0, s * -10 * scull)
+    out['_loc'] = V((0, 0.0, 0.0))
+    return out
+
 def pose_wade(t, T):
     o = pose_walk(t, T)
     for s, L in S.items():  # lift the knees more, arms held out for balance
@@ -1190,6 +1211,7 @@ CLIPS = [  # name, duration (s), pose fn, loop
     ('fall', 0.9, pose_fall, True),
     ('land', 0.5, pose_land, False),
     ('swim', 1.7, pose_swim, True),
+    ('swim_idle', 2.2, pose_swim_idle, True),
     ('jump_run', 0.4, pose_jump_run, False),
     ('land_run', 0.55, pose_land_run, False),
     ('run_stop', 0.7, pose_run_stop, False),

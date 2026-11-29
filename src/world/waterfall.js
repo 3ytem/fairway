@@ -146,15 +146,15 @@ export function makeMist(base, radius, count = 24) {
 
 // ---------------------------------------------------------------- pool + streams (fresh water)
 const FRESH_VS = /* glsl */ `
-attribute float aFlow; attribute vec2 aDir;
-varying vec3 vW; varying float vFlow; varying vec2 vDir;
-void main(){ vW = position; vFlow = aFlow; vDir = aDir; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
+attribute float aFlow; attribute vec2 aDir; attribute float aFade;
+varying vec3 vW; varying float vFlow; varying vec2 vDir; varying float vFade;
+void main(){ vW = position; vFlow = aFlow; vDir = aDir; vFade = aFade; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
 const FRESH_FS = /* glsl */ `
 ${TERRAIN_SAMPLE_GLSL}
 ${ATM_GLSL}
 uniform sampler2D uDetail; uniform sampler2D uFoam; uniform vec3 uImpact;
 uniform sampler2D uRipple; uniform vec4 uRippleXform;
-varying vec3 vW; varying float vFlow; varying vec2 vDir;
+varying vec3 vW; varying float vFlow; varying vec2 vDir; varying float vFade;
 void main(){
   float hT = terrainH(vW.xz);
   float th = vW.y - hT;
@@ -185,18 +185,19 @@ void main(){
   vec3 fc = vec3(0.9, 0.94, 0.95) * (uSunColor * 0.3 * shadow + skyColor(vec3(0, 1, 0)) * 0.75);
   col = mix(col, fc, foam); a = max(a, foam);
   col = applyAtmos(col, vW);
-  gl_FragColor = vec4(col * smoothstep(0.0, 0.02, th), a * smoothstep(0.0, 0.02, th));
+  float k = smoothstep(0.0, 0.02, th) * vFade;
+  gl_FragColor = vec4(col * k, a * k);
 }`;
 
 export function makeFreshWater(D, meta, oceanTex, rippleU, impact) {
-  const pos = [], flow = [], dirs = [], idx = [];
+  const pos = [], flow = [], dirs = [], idx = [], fade = [];
   // pool: a disc slightly larger than the basin (the terrain test trims it)
   const p = meta.pool, segs = 48, rings = 6;
   const base0 = 0;
-  pos.push(p.x, p.level, p.z); flow.push(0.1); dirs.push(0, 1);
+  pos.push(p.x, p.level, p.z); flow.push(0.1); dirs.push(0, 1); fade.push(1);
   for (let r = 1; r <= rings; r++) for (let s = 0; s < segs; s++) {
     const a = (s / segs) * Math.PI * 2, rr = (r / rings) * (p.r + 10);
-    pos.push(p.x + Math.cos(a) * rr, p.level, p.z + Math.sin(a) * rr / 1.1); flow.push(0.1 + 0.2 * (1 - r / rings)); dirs.push(Math.cos(a), Math.sin(a));
+    pos.push(p.x + Math.cos(a) * rr, p.level, p.z + Math.sin(a) * rr / 1.1); flow.push(0.1 + 0.2 * (1 - r / rings)); dirs.push(Math.cos(a), Math.sin(a)); fade.push(1);
   }
   for (let s = 0; s < segs; s++) idx.push(base0, base0 + 1 + ((s + 1) % segs), base0 + 1 + s);
   for (let r = 1; r < rings; r++) for (let s = 0; s < segs; s++) {
@@ -211,9 +212,12 @@ export function makeFreshWater(D, meta, oceanTex, rippleU, impact) {
       const [x, z] = st.pts[i];
       const [x2, z2] = st.pts[Math.min(i + 1, n - 1)], [x0, z0] = st.pts[Math.max(i - 1, 0)];
       let dx = x2 - x0, dz = z2 - z0; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-      const w = st.width * 0.5 + 2.5;
+      const w = st.width * 0.5 + 1.2;
+      const remain = (n - 1 - i) * 4;              // metres left to the end
+      const endsAtSea = st.surf[n - 1] < 0.5;
+      const fd = endsAtSea ? Math.min(1, remain / 36) : 1;
       const slope = Math.max(0, (st.surf[Math.max(i - 1, 0)] - st.surf[Math.min(i + 1, n - 1)]) / 8);
-      for (const s of [-1, 0, 1]) { pos.push(x - dz * w * s, st.surf[i], z + dx * w * s); flow.push(Math.min(1, 0.25 + slope * 6)); dirs.push(dx, dz); }
+      for (const s of [-1, 0, 1]) { pos.push(x - dz * w * s, st.surf[i], z + dx * w * s); flow.push(Math.min(1, 0.25 + slope * 6)); dirs.push(dx, dz); fade.push(fd); }
     }
     for (let i = 0; i < n - 1; i++) for (let s = 0; s < 2; s++) {
       const a = start + i * 3 + s, b = a + 1, c = a + 3, d = c + 1;
@@ -224,11 +228,12 @@ export function makeFreshWater(D, meta, oceanTex, rippleU, impact) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 1));
   g.setAttribute('aDir', new THREE.Float32BufferAttribute(dirs, 2));
+  g.setAttribute('aFade', new THREE.Float32BufferAttribute(fade, 1));
   g.setIndex(idx);
   const m = premul(new THREE.ShaderMaterial({
     uniforms: { ...atmUniforms(), ...rippleU, uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore }, uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
       uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN }, uDetail: { value: oceanTex.detail }, uFoam: { value: oceanTex.foam }, uImpact: { value: new THREE.Vector3(...impact) } },
-    vertexShader: FRESH_VS, fragmentShader: FRESH_FS,
+    vertexShader: FRESH_VS, fragmentShader: FRESH_FS, side: THREE.DoubleSide,
   }));
   m.depthWrite = true;
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 11;

@@ -64,6 +64,7 @@ export class World {
     w.time = 0;
     w.waterfalls = w.fallInfo.map((f) => ({ pos: [f.end.x, f.end.y + 6, f.end.z], size: f.name === 'bay' ? 2.0 : 1.6 }));
     w.seaLevel = 0;
+    w.waveScale = 1;
     return w;
   }
 
@@ -111,9 +112,10 @@ export class World {
   }
   // FFT swell height: exact (GPU probe) near the probed points, otherwise the CPU approximation
   swellAt(x, z, t) {
-    if (this.probes) for (const p of this.probes) if (Math.abs(p.x - x) < 0.35 && Math.abs(p.z - z) < 0.35) return p.h;
-    return this.fft.height(x, z, t);
+    if (this.probes) for (const p of this.probes) if (Math.abs(p.x - x) < 0.35 && Math.abs(p.z - z) < 0.35) return p.h * this.waveScale;
+    return this.fft.height(x, z, t) * this.waveScale;
   }
+  setWaveScale(v) { this.waveScale = v; this.ocean.shared.uWaveScale.value = v; }
   isSea(x, z) { return this.D.h(x, z) < 0.2 && this.D.sd(x, z) > -20; }
   surfaceAt(x, z) {
     const D = this.D, h = D.h(x, z);

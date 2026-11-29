@@ -88,12 +88,12 @@ const VERT = /* glsl */ `
 ${TERRAIN_SAMPLE_GLSL}
 uniform vec3 uCamPos; uniform float uTime;
 uniform mat4 uInvProj; uniform mat4 uInvView;
-uniform sampler2D uFftDisp; uniform float uFftSize;
+uniform sampler2D uFftDisp; uniform float uFftSize; uniform float uWaveScale;
 ${WAVES_GLSL}
-varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd; varying float vAtt;
+varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd; varying float vAtt; varying float vPh; varying float vDepth;
 void main() {
   // cast this grid point from the screen onto the sea plane
-  vec2 ndc = vec2(mix(-1.12, 1.12, position.x), mix(-1.25, 1.02, position.y));
+  vec2 ndc = vec2(mix(-1.45, 1.45, position.x), mix(-2.2, 1.02, position.y));
   vec4 v = uInvProj * vec4(ndc, 1.0, 1.0); v /= v.w;
   vec3 dir = normalize((uInvView * vec4(v.xyz, 0.0)).xyz);
   vec3 ro = uCamPos; ro.y = max(ro.y, 0.4);           // project from just above the swell
@@ -104,7 +104,11 @@ void main() {
   float depth = max(0.0, -h);
   float dist = length(wp - uCamPos.xz);
   float att = smoothstep(0.6, 9.0, depth) * smoothstep(-2.0, 40.0, sd) * (1.0 - smoothstep(3000.0, 9000.0, dist));
-  vec3 disp = textureLod(uFftDisp, wp / uFftSize, 0.0).xyz * att;
+  // sample the waves band-limited to this vertex's spacing so the surface never crawls as the grid moves
+  float spacing = tt * 0.0052 / max(-dir.y, 0.015);
+  float lod = log2(max(spacing / (uFftSize / 256.0), 1.0));
+  vec3 disp = textureLod(uFftDisp, wp / uFftSize, lod).xyz * att * uWaveScale;
+  disp.xz *= smoothstep(1.5, 14.0, tt);              // no sideways chop right at the lens (keeps the mesh edge off screen)
   vec2 sw = shoreWave(wp, uTime, sd, depth);
   float y = disp.y + sw.x;
   if (sd < 45.0) {
@@ -112,7 +116,8 @@ void main() {
     y = max(y * smoothstep(-4.0, 25.0, sd), R * (1.0 - smoothstep(10.0, 45.0, sd)) + y * smoothstep(10.0, 45.0, sd));
   }
   vec3 P = vec3(wp.x + disp.x, y, wp.y + disp.z);
-  vW = P; vBreak = sw.y; vSwell = disp.y; vSd = sd; vAtt = att;
+  vW = P; vBreak = sw.y; vSwell = disp.y; vSd = sd; vAtt = att; vDepth = depth;
+  { float ph = sd / SH_LAMBDA + uTime / SH_PERIOD + shoreOff(wp); float g = fract(ph); vPh = g > 0.5 ? g - 1.0 : g; }
   // normals: swell analytically, shore waves from the slope along the shore distance field
   vec3 n = vec3(0.0, 1.0, 0.0);
   float ex = 3.0;
@@ -133,8 +138,8 @@ uniform sampler2D uDetailA; uniform sampler2D uDetailB; uniform sampler2D uFoam;
 uniform sampler2D uRefl; uniform mat4 uReflMatrix; uniform float uReflOn;
 vec3 wn(vec2 uv) { return texture2D(uWaterN, uv).rbg * 2.0 - 1.0; }
 uniform sampler2D uRipple; uniform vec4 uRippleXform;  // origin xz, 1/size, radius
-uniform vec3 uInner; uniform sampler2D uFftNrm; uniform float uFftSize;
-varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd; varying float vAtt;
+uniform vec3 uInner; uniform sampler2D uFftNrm; uniform float uFftSize; uniform float uWaveScale;
+varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd; varying float vAtt; varying float vPh; varying float vDepth;
 void main() {
   vec3 P = vW;
   float hT = terrainH(P.xz);
@@ -149,6 +154,7 @@ void main() {
   vec4 f2n = texture2D(uFftNrm, mat2(0.8, -0.6, 0.6, 0.8) * P.xz / (uFftSize * 2.7) + 0.31);
   float farK = smoothstep(150.0, 900.0, dist);
   vec3 fn = normalize(mix(f1n.xyz, normalize(f1n.xyz + f2n.xyz), farK * 0.6));
+  fn = normalize(vec3(fn.x * uWaveScale, fn.y, fn.z * uWaveScale));
   float jac = mix(f1n.w, min(f1n.w, f2n.w + 0.2), farK);
   vec3 N = normalize(mix(vec3(0.0, 1.0, 0.0), fn, vAtt) + vec3(vN.x, 0.0, vN.z));
   float dfade = 1.0 - smoothstep(60.0, 900.0, dist);
@@ -210,10 +216,16 @@ void main() {
   float big = texture2D(uFoam, P.xz / 11.0 + flow * uTime * 0.03 + 0.71).r;
   // a) breaking crests
   float foam = vBreak * smoothstep(0.15, 0.65, bubbles + big * 0.3 + 0.25) * 1.6;
+  // a2) broken waves: a band of churning white water that rolls toward the beach behind each crest
+  float brokenZone = smoothstep(2.4, 0.7, vDepth) * smoothstep(-3.0, 4.0, sd) * (1.0 - smoothstep(55.0, 85.0, sd));
+  float bore = brokenZone * smoothstep(-0.05, 0.0, vPh) * (1.0 - smoothstep(0.04, 0.32, vPh));
+  foam += bore * smoothstep(0.05, 0.55, bubbles * 0.8 + big * 0.6) * 1.4;
   // b) swash front: dense where the sheet is thin, strongest while running up
   float edge = 1.0 - smoothstep(0.0, 0.10 + 0.22 * (1.0 - tau), th);
   float runUp = 1.0 - smoothstep(0.15, 0.45, tau);
-  foam += onBeach * edge * smoothstep(0.1, 0.55, bubbles * 0.8 + big * 0.5 + runUp * 0.5) * (0.8 + 0.6 * runUp);
+  foam += onBeach * edge * smoothstep(0.05, 0.5, bubbles * 0.8 + big * 0.5 + runUp * 0.6) * (1.0 + 0.6 * runUp);
+  // the sheet itself is aerated and milky while it runs up
+  foam += onBeach * runUp * (1.0 - smoothstep(0.0, 0.5, th)) * smoothstep(0.25, 0.7, bubbles + big * 0.4) * 0.7;
   // c) lace left on the sheet as it drains
   foam += onBeach * smoothstep(0.35, 0.8, bubbles * 0.7 + big * 0.5) * smoothstep(0.05, 0.4, tau) * (1.0 - smoothstep(0.65, 0.98, tau)) * (1.0 - smoothstep(0.0, 0.6, th)) * 1.1;
   // d) churned water in the surf zone
@@ -253,7 +265,7 @@ export function makeOcean(D, uniformsExtra, waterNormals, fft) {
     uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
     uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN },
     uDetailA: { value: detailA }, uDetailB: { value: detailB }, uFoam: { value: foam }, uWaterN: { value: waterNormals },
-    uFftDisp: { value: fft.disp.texture }, uFftNrm: { value: fft.nrm.texture }, uFftSize: { value: fft.size },
+    uFftDisp: { value: fft.disp.texture }, uFftNrm: { value: fft.nrm.texture }, uFftSize: { value: fft.size }, uWaveScale: { value: 1 },
     ...uniformsExtra,
   };
   const group = new THREE.Group();
@@ -264,11 +276,11 @@ export function makeOcean(D, uniformsExtra, waterNormals, fft) {
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
   });
-  const mesh = new THREE.Mesh(gridGeometry(320, 240), m);
+  const mesh = new THREE.Mesh(gridGeometry(384, 288), m);
   mesh.frustumCulled = false; mesh.renderOrder = 10;
   group.add(mesh);
   return {
-    group, foamTex: foam, detailTex: detailA,
+    group, foamTex: foam, detailTex: detailA, shared,
     update(camera) {
       lu.uInvProj.value.copy(camera.projectionMatrixInverse);
       lu.uInvView.value.copy(camera.matrixWorld);

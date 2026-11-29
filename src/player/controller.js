@@ -20,7 +20,9 @@ export class Controller {
     this.groundN = new THREE.Vector3(0, 1, 0);
   }
   spawn(x, z, world, yaw = 0) {
-    this.pos.set(x, world.groundHeight(x, z), z);
+    const g = world.groundHeight(x, z), w = world.waterSurface(x, z);
+    this.pos.set(x, isFinite(w) && w - g > 1.4 ? w - 1.3 : g, z);
+    this.wsSmooth = undefined;
     this.vel.set(0, 0, 0); this.yaw = yaw;
   }
   update(dt, input, cam, world) {
@@ -100,8 +102,11 @@ export class Controller {
     // vertical
     if (this.swimming) {
       // ride the swell: follow the raw surface gently so the body bobs with the waves
-      const floatY = (isFinite(ws) ? ws * 0.6 + wsS * 0.4 : wsS) - 1.05;
+      // treading water sits lower (water at the chin); swimming lies along the surface
+      const sub = THREE.MathUtils.lerp(1.42, 1.2, THREE.MathUtils.smoothstep(Math.hypot(this.vel.x, this.vel.z), 0.25, 1.0));
+      const floatY = (isFinite(ws) ? ws * 0.6 + wsS * 0.4 : wsS) - sub;
       this.vel.y += (floatY - this.pos.y) * 7 * dt - this.vel.y * 3.5 * dt;
+      this.vel.y = THREE.MathUtils.clamp(this.vel.y, -3, 2.5);
       this.grounded = false; this.airT = 0;
     } else if (!this.grounded) {
       const drag = this.wadeDepth > 0.2 ? 3.0 : 0.0;

@@ -33,8 +33,8 @@ export class Ambience {
     const ocean_cliffs = shoreK * (0.25 + 0.75 * (1 - beachy)) * 0.85 + (near < 1e8 ? 0.12 : 0);
     // ---- in the water
     const wade = ctl.wadeDepth;
-    const water_lap = ctl.swimming ? 0.9 : smooth(0.02, 0.5, wade) * 0.8;
-    const rock_lap = shoreK * world.rockyShore(p.x, p.z) * 0.8;
+    const water_lap = 0;   // the lake-dock trickle sounded wrong on the traveler; the sea beds carry it
+    const rock_lap = Math.max(shoreK * world.rockyShore(p.x, p.z) * 0.8, ctl.swimming ? 0.55 : smooth(0.05, 0.6, wade) * 0.4);
     // ---- land beds
     const grass = world.grassAround(p.x, p.z);
     const forest = world.forestAround(p.x, p.z);

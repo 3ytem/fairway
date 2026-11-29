@@ -147,11 +147,27 @@ for f in sorted(glob.glob(os.path.join(SRC, 'oga', 'gravel', '*', '*gravel_0*.fl
 manifest['shots']['step_gravel'] = names
 
 print('Water')
-names = []
+def lowpass(a, hz):
+    k = 1 - np.exp(-2 * np.pi * hz / SR); out = np.zeros_like(a); acc = np.zeros(a.shape[1])
+    for i in range(len(a)): acc += (a[i] - acc) * k; out[i] = acc
+    return out
+def repitch(a, rate):
+    idx = np.arange(0, len(a) - 1, rate); i0 = idx.astype(int); f = (idx - i0)[:, None]
+    return a[i0] * (1 - f) + a[i0 + 1] * f
+names, wades = [], []
 for f in sorted(glob.glob(os.path.join(SRC, 'oga', 'splash1', '*', '*.flac'))):
-    a = oneshot(decode(f, 1), -3.0, max_s=1.4)
+    raw = decode(f, 1)
+    a = oneshot(lowpass(raw, 5000), -4.0, max_s=1.2)
     n = f'splash_{len(names) + 1}'; encode(a, n, 64); names.append(f'sfx/{n}.m4a')
+    # a short low slosh: only the impact, darker and deeper, quick decay (wading steps, strokes)
+    w = oneshot(raw, -6.0, max_s=0.32)
+    w = repitch(lowpass(w, 1800), 0.8)
+    env = np.exp(-np.arange(len(w)) / (0.09 * SR))[:, None]; w = w * env
+    w[:int(0.004 * SR)] *= np.linspace(0, 1, int(0.004 * SR))[:, None]
+    w = w / (np.max(np.abs(w)) + 1e-9) * 10 ** (-6 / 20)
+    n = f'wade_{len(wades) + 1}'; encode(w, n, 64); wades.append(f'sfx/{n}.m4a')
 manifest['shots']['splash'] = names
+manifest['shots']['wade'] = wades
 names = []
 for f in sorted(glob.glob(os.path.join(SRC, 'oga', 'wave_0*.flac'))):
     a = decode(f, 2); a = level(a, -18); a[-int(0.5 * SR):] *= np.linspace(1, 0, int(0.5 * SR))[:, None]

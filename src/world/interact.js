@@ -77,7 +77,7 @@ export class Interaction {
   }
   footprint(x, z, yaw, depth = 1, grass = 1) {
     const m = this.stampMat.uniforms;
-    m.uS.value.set((0.075 / PRINT_SIZE) * 2, (0.16 / PRINT_SIZE) * 2);
+    m.uS.value.set((0.085 / PRINT_SIZE) * 2, (0.17 / PRINT_SIZE) * 2);
     m.uRot.value = yaw; m.uK.value.set(depth, 0, 0, 0); m.uShape.value = 0;
     this.draw(this.prints, this.stampScene, this.printClip(x, z));
     // trample a wider patch of grass

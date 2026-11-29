@@ -126,7 +126,7 @@ export function generate(seed = 7, onProgress = () => {}) {
 
   // ------------------------------------------------------------------ streams + waterfalls
   // Stream A: plateau -> waterfall over the cliff -> pool -> through the meadow -> into the bay
-  const pathA = [[-420, -640], [-370, -500], [-330, -390], [-300, -300]];
+  const pathA = [[-372, -505], [-345, -430], [-322, -365], [-300, -300]];
   // walk south from the last point to find the cliff edge
   let edgeA = null;
   {
@@ -149,7 +149,7 @@ export function generate(seed = 7, onProgress = () => {}) {
   // extend B until it reaches the sea
   {
     let [x, z] = pathB[pathB.length - 1];
-    for (let k = 0; k < 60 && hAt(x, z) > -0.5; k++) { z += 10; x += 3; }
+    for (let k = 0; k < 60 && hAt(x, z) > -1.2; k++) { z += 10; x += 3; }
     pathB.push([x, z]);
   }
   // Stream C on the headland, falling straight into the bay (the great sea-facing waterfall)
@@ -173,17 +173,23 @@ export function generate(seed = 7, onProgress = () => {}) {
   const streams = [];
   function carvePath(path, width, depth, startLevel, endLevel, isPlateau) {
     const pts = resample(path, 4);
-    // water surface: terrain along the path, forced to keep descending
-    let lvl = startLevel ?? hAt(pts[0][0], pts[0][1]) - 0.6;
-    const surf = [];
-    for (let k = 0; k < pts.length; k++) {
-      const g = hAt(pts[k][0], pts[k][1]) - (isPlateau ? 0.9 : 0.7);
-      lvl = Math.min(lvl - 0.02, g);
-      if (endLevel !== undefined && k === pts.length - 1) lvl = Math.min(lvl, endLevel);
-      surf.push(lvl);
+    const n = pts.length;
+    // water surface: follow the smoothed trend of the land, always descending, never stepping
+    const g = pts.map(([x, z]) => hAt(x, z));
+    const avg = (arr, w) => arr.map((_, k) => { let s = 0, c = 0; for (let q = Math.max(0, k - w); q <= Math.min(arr.length - 1, k + w); q++) { s += arr[q]; c++; } return s / c; });
+    let prof = avg(g, 15).map((v) => v - (isPlateau ? 1.0 : 0.85));
+    if (startLevel !== undefined) prof = prof.map((v, k) => k < 14 ? startLevel + (v - startLevel) * smoothstep(0, 13, k) : v);
+    if (endLevel !== undefined) {
+      // spread the descent along the whole river (it cuts a gentle valley instead of plunging at the coast)
+      const s0 = prof[0];
+      prof = prof.map((v, k) => { const lin = s0 + (endLevel - s0) * Math.pow(k / (n - 1), 1.15); return Math.min(v, v * 0.4 + lin * 0.6); });
+      prof = prof.map((v, k) => { const t = smoothstep(n - 22, n - 1, k); return v + (endLevel - v) * t; });
     }
-    const r = width * 0.5 + 8;
-    // carve
+    const mono = (arr) => { for (let k = 1; k < arr.length; k++) arr[k] = Math.min(arr[k], arr[k - 1] - 0.004); return arr; };
+    prof = mono(prof); prof = mono(avg(prof, 4)); prof = mono(avg(prof, 3));
+    if (endLevel !== undefined) prof[n - 1] = Math.min(prof[n - 1], endLevel);
+    const surf = prof;
+    const half = width * 0.5, r = half + 16;
     let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
     for (const [x, z] of pts) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }
     const i0 = toIdx(minx - r), i1 = toIdx(maxx + r), j0 = toIdx(minz - r), j1 = toIdx(maxz + r);
@@ -191,13 +197,17 @@ export function generate(seed = 7, onProgress = () => {}) {
       const x = -HALF + i * CELL, z = -HALF + j * CELL;
       const { d, k, t } = polyDist(pts, x, z);
       if (d > r) continue;
-      const s = surf[k] + (surf[Math.min(k + 1, surf.length - 1)] - surf[k]) * t;
-      const bed = s - depth * (1 - smoothstep(0, width * 0.5, d)) ** 0.7;
-      const bank = smoothstep(width * 0.5, r, d);
-      const idx = j * N + i;
-      const target = mix(bed, Math.max(H[idx], s + 0.3), bank);
-      if (d < width * 0.5 + 1) H[idx] = Math.min(H[idx], target);
-      else H[idx] = mix(Math.min(H[idx], target), H[idx], bank * bank);
+      const sv = surf[k] + (surf[Math.min(k + 1, n - 1)] - surf[k]) * t;
+      const idx = j * N + i, H0 = H[idx];
+      let Hn;
+      if (d < half) Hn = Math.min(H0, sv - depth * (1 - (d / half) ** 2) - 0.05);
+      else {
+        const u = smoothstep(half, half + 5, d);
+        const bank = sv + 0.5 * u;                                 // banks always stand above the water
+        if (H0 > bank) Hn = bank + (H0 - bank) * smoothstep(half, r, d);   // cut down: a sloping valley side
+        else Hn = d < half + 5 ? bank : bank + (H0 - bank) * smoothstep(half + 5, r, d);   // low ground: a gentle levee
+      }
+      H[idx] = Hn;
     }
     const s = { pts, surf, width };
     streams.push(s);
@@ -218,7 +228,7 @@ export function generate(seed = 7, onProgress = () => {}) {
       H[idx] = mix(Math.min(H[idx], bed), H[idx], k);
     }
   }
-  const sB = carvePath(pathB, 7, 1.3, pool.level, -0.4, false);
+  const sB = carvePath(pathB, 8, 1.4, pool.level, 0.02, false);
   const sC = carvePath(pathC, 8, 2.0, undefined, undefined, true);
 
   const waterfalls = [
