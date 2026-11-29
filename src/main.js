@@ -14,6 +14,7 @@ import { UI } from './ui.js';
 import { createDebug } from './debug.js';
 import { makeAirship } from './world/airship.js';
 import { DayNight } from './world/daynight.js';
+import { makeWorms } from './world/worm.js';
 
 const canvas = document.getElementById('game');
 const overlay = document.getElementById('overlay');
@@ -52,7 +53,10 @@ const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
 let world, post, clouds, reflection, airship;
-let mode = 'walk', climb = null, helmW = 0;     // walk | climb (rope ladder) | pilot (at the airship's wheel)
+let mode = 'walk', climb = null, helmW = 0, swallow = null;
+const fadeEl = document.createElement('div');
+fadeEl.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:40;transition:none';
+document.body.appendChild(fadeEl);     // walk | climb (rope ladder) | pilot (at the airship's wheel)
 // the ground the traveler stands on: the island, or the airship's deck when aboard
 const env = {
   groundHeight(x, z) {
@@ -112,6 +116,8 @@ async function start() {
   status.textContent = 'Watching the sky…';
   airship = await makeAirship(asset, scene, world, audio).catch((e) => { console.warn('airship', e); return null; });
   world.airship = airship;
+  status.textContent = 'Listening to the sand…';
+  world.worms = await makeWorms(asset, scene, world, audio).catch((e) => { console.warn('worms', e); return null; });
   if (airship) cam.collideHook = (f, p) => airship.cameraClip(f, p);
   scene.add(hero.root);
   const sp = world.meta.spawn;
@@ -168,6 +174,29 @@ async function start() {
       lampLight.intensity = 3.2 * glow;
     }
     world.update(dt, camera.position, camera.getWorldDirection(_camDir), ctl.pos, camera);
+    // ---- the sandworm
+    if (world.worms) {
+      const W = world.worms.W;
+      world.worms.update(dt, ctl.pos, mode === 'walk' && ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z) < 6);
+      world.terrain.uniforms.uMound.value.copy(world.worms.mound);
+      cam.quake = W.shake;
+      if (W.swallowed && !swallow) {
+        // taken: the world goes dark, and the traveler wakes on the shore at the edge of the wastes
+        swallow = { t: 0 };
+        W.swallowed = false;
+      }
+    }
+    if (swallow) {
+      swallow.t += dt;
+      fadeEl.style.opacity = String(Math.min(1, swallow.t / 0.5) * (1 - THREE.MathUtils.smoothstep(swallow.t, 3.2, 4.5)));
+      if (swallow.t > 0.6 && !swallow.moved) {
+        swallow.moved = true;
+        let x = ctl.pos.x, z = ctl.pos.z;
+        for (let k = 0; k < 400 && world.D.sd(x, z) < -12; k++) z += 15;     // walk south to the coast
+        ctl.spawn(x, z - 18, world, ctl.yaw); cam.focus.copy(ctl.pos);
+      }
+      if (swallow.t > 4.6) { swallow = null; fadeEl.style.opacity = '0'; }
+    }
     // ---- the airship moves first; whoever stands on it is carried along
     if (airship) {
       airship.walker = ctl.pos;

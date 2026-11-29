@@ -58,6 +58,12 @@ export class OrbitCam {
     // look slightly above the head so the horizon sits higher in frame
     const look = this.focus.clone(); look.y += 0.25 + Math.max(0, -this.pitch) * 0.6;
     this.cam.lookAt(look);
+    if (this.quake > 0.01) {   // the ground itself heaving (a sandworm close by)
+      const q = this.quake, t = performance.now() * 0.001;
+      this.cam.position.x += (Math.sin(t * 23.1) + Math.sin(t * 37.7)) * 0.09 * q;
+      this.cam.position.y += (Math.sin(t * 29.3) + Math.sin(t * 17.9)) * 0.12 * q;
+      this.cam.position.z += (Math.sin(t * 31.7) + Math.sin(t * 13.3)) * 0.09 * q;
+    }
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt * 3);
       this.cam.position.y += (Math.random() - 0.5) * 0.03 * this.shake;

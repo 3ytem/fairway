@@ -74,6 +74,7 @@ export class Ambience {
       waterfall_near: { v: wf_near * 1.1, pan: wfPan },
       waterfall_far: { v: wf_far * (1 - wf_near * 0.4), pan: wfPan * 0.6, lp: 600 + 4000 * wf_far },
       airship_engine: { v: engine * 0.9, pan: engPan, lp: 900 + 9000 * engine },
+      worm_rumble: { v: (world.worms?.W.rumble ?? 0) * 1.2, lp: 300 + 900 * (world.worms?.W.rumble ?? 0) },
     };
     audio.setMix(this.mix, dt);
   }

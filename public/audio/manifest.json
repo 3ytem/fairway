@@ -10,7 +10,8 @@
   "wind_strong": "sfx/wind_strong.m4a",
   "waterfall_far": "sfx/waterfall_far.m4a",
   "waterfall_near": "sfx/waterfall_near.m4a",
-  "airship_engine": "sfx/airship_engine.m4a"
+  "airship_engine": "sfx/airship_engine.m4a",
+  "worm_rumble": "sfx/worm_rumble.m4a"
  },
  "shots": {
   "step_sand": [
@@ -70,6 +71,18 @@
    "sfx/gear_4.m4a",
    "sfx/gear_5.m4a",
    "sfx/gear_6.m4a"
+  ],
+  "worm_roar": [
+   "sfx/worm_roar.m4a"
+  ],
+  "sand_burst": [
+   "sfx/sand_burst.m4a"
+  ],
+  "scorp_hiss": [
+   "sfx/scorp_hiss.m4a"
+  ],
+  "scorp_snap": [
+   "sfx/scorp_snap_1.m4a"
   ]
  },
  "music": [

@@ -75,7 +75,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
   const [alb, nrm] = await Promise.all([loadArray(asset, 'd'), loadArray(asset, 'n')]);
   const u = atmUniforms();
   const shared = {
-    ...D.uniforms,
+    ...D.uniforms, uMound: { value: new THREE.Vector4(0, 0, 0, 1) },
     uAlb: { value: alb }, uNrm: { value: nrm },
     ...extraUniforms,
   };
@@ -94,6 +94,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           ${TERRAIN_SAMPLE_GLSL}
           uniform vec3 uCamPos;
           uniform vec2 uLevelCenter; uniform float uLevelS; uniform float uLevelHalf;
+          uniform vec4 uMound;   // a sandworm swimming shallow: x, z, height, radius
           varying vec3 vFwWorld; varying vec3 vTerrN;`)
         .replace('#include <beginnormal_vertex>', `
           vec2 wp = position.xz * uLevelS + uLevelCenter;
@@ -103,6 +104,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           vec2 gg = wp / uLevelS;
           wp -= (fract(gg * 0.5) * 2.0) * uLevelS * morph;
           float th = terrainH(wp);
+          { float md = length(wp - uMound.xy) / uMound.w; th += uMound.z * exp(-md * md * 2.0) * (1.0 - 0.35 * exp(-pow((md - 1.1) * 3.0, 2.0))); }
           float e = max(uLevelS, 1.6);
           vec3 objectNormal = normalize(vec3(terrainH(wp - vec2(e, 0.0)) - terrainH(wp + vec2(e, 0.0)), 2.0 * e,
                                              terrainH(wp - vec2(0.0, e)) - terrainH(wp + vec2(0.0, e))));
@@ -264,7 +266,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
     levels.push({ s, mesh, lu });
   });
   return {
-    group,
+    group, uniforms: shared,
     update(cam) {
       for (let L = 0; L < levels.length; L++) {
         const { s, lu } = levels[L];
