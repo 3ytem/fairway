@@ -70,6 +70,9 @@ mat('M_Brass',     srgb('#b48c48'), 0.35, 1.0)
 mat('M_Lens',      srgb('#1d2a2c'), 0.05, 0.3)
 mat('M_Glass',     srgb('#f3c983'), 0.1, 0.0, emit=srgb('#ffb45a'))
 mat('M_Sole',      srgb('#241a13'), 0.8)
+mat('M_CloakRed',  srgb('#8a2a1e'), 0.95)   # the long traveller's cloak
+mat('M_CloakOchre', srgb('#b78a42'), 0.95)  # the mantle
+mat('M_CloakBand', srgb('#d6a446'), 0.6)    # woven band along a hem
 
 # ---------------------------------------------------------------- skeleton (rest pose)
 S = {+1: 'L', -1: 'R'}
@@ -92,6 +95,10 @@ for s, L in S.items():
     bone(f'foot.{L}', (s * 0.104, 0.028, 0.088), (s * 0.108, -0.098, 0.026), f'shin.{L}')
     bone(f'toe.{L}', (s * 0.108, -0.098, 0.026), (s * 0.11, -0.172, 0.022), f'foot.{L}')
 bone('skirt_B', (0, 0.13, 0.98), (0, 0.205, 0.48), 'hips')
+# the coat skirt's front panels hang from their own bones: the game makes them follow the thighs only partway and
+# keeps them out of whatever is in front (a ladder, a wall) instead of dragging the cloth through it
+for s_, L_ in ((1, 'L'), (-1, 'R')):
+    bone(f'skirt_F.{L_}', (s_ * 0.085, -0.10, 0.98), (s_ * 0.11, -0.17, 0.48), 'hips')
 bone('pack', (0, 0.27, 1.12), (0, 0.27, 1.42), 'chest')
 bone('lantern', (0.232, 0.265, 1.335), (0.232, 0.265, 1.215), 'pack')
 # scarf tail chain: from the back of the neck, over the pack top, down behind it
@@ -591,11 +598,11 @@ def build_coat():
         t = clamp((WAIST - p.z) / (WAIST - HEM))
         back = smooth(-0.02, 0.12, p.y)
         side = clamp(0.5 + p.x / 0.22)
-        legk = t ** 1.2 * mix(0.75, 0.35, back)
+        legk = t ** 1.2 * mix(0.85, 0.35, back)
         wl, wr = legk * side, legk * (1 - side)
         wb = t * back * 0.5
         wh = max(0.0, 1 - wl - wr - wb)
-        return [('hips', wh), ('thigh.L', wl), ('thigh.R', wr), ('skirt_B', wb)]
+        return [('hips', wh), ('skirt_F.L', wl), ('skirt_F.R', wr), ('skirt_B', wb)]
     new_obj('CoatSkirt', bm, 'M_Coat', ('func', skirt_rule), [('sub', 1), ('solid', 0.011, 1)])
     # front facing strip (lapels / button placket on the upper body)
     for s in (1, -1):
@@ -645,6 +652,63 @@ def build_cape():
     new_obj('Collar', loft(rings, True), 'M_Cape', ('rigid', 'chest'), [('solid', 0.01, 1)])
     return ob
 CAPE = build_cape()
+
+# ---------------------------------------------------------------- cloak variants (the game swaps them; the capelet is the default)
+def build_back_cloak(name, z_hem, mat, band_mat, flare=1.0):
+    """A cloak that covers the shoulders and hangs down the back behind the arms (so they never pass through it),
+    between the body and the pack, flaring toward the hem; a woven band along the hem."""
+    rows, cols = 16, 36
+    grid = []
+    for i in range(rows + 1):
+        t = i / rows
+        z = mix(1.50, z_hem, t)
+        cover = math.radians(mix(165, 82, smooth(1.47, 1.28, z)) + 12 * smooth(1.0, z_hem, z) * flare)   # half-angle about the back
+        sh = smooth(1.50, 1.395, z)
+        if z > 1.30:
+            rx = 0.105 + 0.155 * sh + 0.03 * smooth(1.395, 1.30, z); ryb = 0.11 + 0.075 * smooth(1.50, 1.38, z); ryf = 0.10 + 0.07 * smooth(1.50, 1.38, z)
+        else:
+            w, df, db = coat_dims(max(z, HEM))
+            k = smooth(1.30, z_hem, z)
+            rx = mix(0.27, 0.30 + 0.06 * flare, k); ryb = mix(0.17, 0.19 + 0.06 * flare, k) if z < 0.95 else max(db + 0.045, 0.165); ryf = 0.12
+        row = []
+        for j in range(cols + 1):
+            a = math.pi / 2 + mix(-cover, cover, j / cols)
+            ca, sa = math.cos(a), math.sin(a)
+            folds = 1 + (0.035 * math.sin(a * 9 + 0.5) + 0.02 * math.sin(a * 15 + 1.7)) * t ** 1.2
+            ry = ryb if sa > 0 else ryf
+            zz = z + (0.012 * math.sin(a * 6 + 0.8) if i == rows else 0) - 0.02 * abs(ca) * t
+            row.append(V((rx * ca * folds, 0.006 + ry * sa * folds, zz)))
+        grid.append(row)
+    def mesh(r0, r1, off=0.0):
+        bm = bmesh.new()
+        vs = [[bm.verts.new(p + V((p.x, p.y - 0.006, 0)).normalized() * off * (1 if p.length > 0 else 0)) for p in row] for row in grid[r0:r1 + 1]]
+        for i in range(len(vs) - 1):
+            for j in range(cols):
+                bm.faces.new((vs[i][j], vs[i][j + 1], vs[i + 1][j + 1], vs[i + 1][j]))
+        bm.normal_update()
+        sc = sum(f.normal.dot(V((f.calc_center_median().x, f.calc_center_median().y - 0.006, 0))) for f in bm.faces)
+        if sc < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+        return bm
+    def rule(p):
+        t = smooth(1.32, z_hem, p.z)
+        side = 'L' if p.x > 0 else 'R'
+        top = 1 - t
+        sidek = smooth(0.12, 0.26, abs(p.x)) * smooth(1.42, 1.2, p.z) * 0.5 * top
+        back = smooth(0.0, 0.12, p.y)
+        wb = 0.65 * t ** 1.2 * back
+        wthigh = 0.18 * t * smooth(0.08, 0.25, abs(p.x))
+        wch = top ** 1.5 * (1 - sidek)
+        wh = max(0.0, 1 - wch - sidek - wb - wthigh)
+        return [('chest', wch), (f'upper_arm.{side}', sidek * 0.8), (f'shoulder.{side}', sidek * 0.2), ('hips', wh), ('skirt_B', wb), (f'thigh.{side}', wthigh)]
+    a = new_obj(name, mesh(0, rows), mat, ('func', rule), [('sub', 1), ('solid', 0.012, 1)])
+    b = new_obj(name + '_Band', mesh(rows - 2, rows, 0.004), band_mat, ('func', rule), [('sub', 1), ('solid', 0.006, 1)])
+    return [a.name, b.name]
+
+CLOAKS = {
+    'capelet': ['Cape', 'Collar'],
+    'cloak': build_back_cloak('Cloak_Long', 0.40, 'M_CloakRed', 'M_CloakBand', 1.0) + ['Collar'],
+    'mantle': build_back_cloak('Cloak_Mantle', 0.96, 'M_CloakOchre', 'M_LeatherDk', 0.4) + ['Collar'],
+}
 
 # ---------------------------------------------------------------- sleeves, gloves
 def arm_path(s, a, b, k):
@@ -909,15 +973,22 @@ for ob, rule in PARTS:
             groups[n].add([v.index], w / tot, 'REPLACE')
 
 # ---------------------------------------------------------------- join into one mesh
-bpy.ops.object.select_all(action='DESELECT')
-objs = [ob for ob, _ in PARTS]
-for ob in objs:
-    ob.select_set(True)
-bpy.context.view_layer.objects.active = objs[0]
-bpy.ops.object.join()
-body = bpy.context.view_layer.objects.active
-body.name = 'Traveler'
-body.data.name = 'Traveler'
+cloak_names = {n for v in CLOAKS.values() for n in v}
+def join_named(objs, name):
+    bpy.ops.object.select_all(action='DESELECT')
+    for ob in objs: ob.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active; ob.name = name; ob.data.name = name
+    return ob
+# the collar is shared: give each cloak its own copy before joining
+for k in CLOAKS:
+    if 'Collar' in CLOAKS[k] and k != 'capelet':
+        src = bpy.data.objects['Collar']; cp = src.copy(); cp.data = src.data.copy(); cp.name = f'Collar_{k}'
+        for md in src.modifiers: pass
+        bpy.context.collection.objects.link(cp); CLOAKS[k] = [n if n != 'Collar' else cp.name for n in CLOAKS[k]]
+body = join_named([ob for ob, _ in PARTS if ob.name not in cloak_names], 'Traveler')
+cloak_meshes = {k: join_named([bpy.data.objects[n] for n in v], f'Cloak_{k}') for k, v in CLOAKS.items()}
 
 # vertex colour: baked ambient occlusion x dust toward the hem / boots
 def bake_vertex_ao(ob, rays=20, dist=0.35):
@@ -955,9 +1026,15 @@ for v in body.data.vertices:
     col.data[v.index].color = (*c, 1.0)
 body.data.color_attributes.active_color = col
 
-mod = body.modifiers.new('Armature', 'ARMATURE')
-mod.object = arm
-body.parent = arm
+for ob in [body, *cloak_meshes.values()]:
+    if ob is not body:
+        ao2 = bake_vertex_ao(ob)
+        c2 = ob.data.color_attributes.new('Col', 'BYTE_COLOR', 'POINT')
+        for v in ob.data.vertices: a = ao2[v.index]; c2.data[v.index].color = (a, a, a, 1.0)
+        ob.data.color_attributes.active_color = c2
+    mod = ob.modifiers.new('Armature', 'ARMATURE')
+    mod.object = arm
+    ob.parent = arm
 
 # ---------------------------------------------------------------- animation
 FPS = 30
@@ -1303,6 +1380,7 @@ print('TRAVELER tris:', tri_count(body), 'verts:', len(body.data.vertices), 'mat
 def export_glb():
     bpy.ops.object.select_all(action='DESELECT')
     arm.select_set(True); body.select_set(True)
+    for ob in cloak_meshes.values(): ob.select_set(True)
     props = bpy.ops.export_scene.gltf.get_rna_type().properties.keys()
     kw = dict(filepath=OUT_GLB, export_format='GLB', use_selection=True, export_yup=True, export_apply=False,
               export_animations=True, export_skins=True, export_morph=False)

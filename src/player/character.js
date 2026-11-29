@@ -56,6 +56,20 @@ export class Character {
     this.springs = this.makeSprings();
     this.handIK = { L: null, R: null };   // {p: world target, w: 0..1, pole: world point the elbow aims at, q: world hand rotation}
     this.drive = null;                    // an outside driver (the ladder): {hips, rot, feet: {L: {p, w, q}}, ...}, applied after the clips
+    // cloaks: separate skinned meshes on the same skeleton (blender/traveler.py CLOAKS); one is worn at a time
+    this.cloakMeshes = {};
+    for (const k of ['capelet', 'cloak', 'mantle']) { const o = this.model.getObjectByName(`Cloak_${k}`); if (o) this.cloakMeshes[k] = o; }
+    this.cloaks = [...Object.keys(this.cloakMeshes), 'none'];
+    this.setCloak(localStorage.getItem('fairway.cloak') || 'capelet');
+    // the coat skirt's front panels: rest direction in the hips' frame, length
+    this.skirtF = {};
+    for (const s of ['L', 'R']) {
+      const b = this.bone(`skirt_F.${s}`); if (!b) continue;
+      const hips = this.bone('hips');
+      const h = b.getWorldPosition(new V3()), tipLocal = new V3(0, 1, 0).applyQuaternion(b.getWorldQuaternion(new Q()));
+      this.skirtF[s] = { b, restDirHips: tipLocal.applyQuaternion(hips.getWorldQuaternion(new Q()).invert()), len: 0.5, dir: null, vel: new V3() };
+    }
+    this.skirtPlanes = [];                // obstacles the skirt must stay in front of: {p: world point, n: world normal toward us}
     // rest orientations (the root is still at the origin, unrotated): lets drivers ask for "the foot flat and
     // pointing forward" or "the palm facing that way, fingers this way" in world terms
     this.model.updateMatrixWorld(true);
@@ -76,6 +90,48 @@ export class Character {
   }
 
   bone(n) { return this.bones[n.replace(/\./g, '')]; }
+  setCloak(name) {
+    if (!this.cloaks.includes(name)) name = this.cloaks[0];
+    this.cloak = name; localStorage.setItem('fairway.cloak', name);
+    for (const [k, o] of Object.entries(this.cloakMeshes)) o.visible = k === name;
+  }
+  // the coat skirt's front panels follow the thighs (fully when the knee comes forward, so the cloth lies over
+  // it; partly when the leg swings back), lag a little, and are pushed back out of any obstacle plane
+  updateSkirt(dt) {
+    const hipsQ = this.bone('hips').getWorldQuaternion(new Q());
+    for (const s of ['L', 'R']) {
+      const S = this.skirtF[s]; if (!S) continue;
+      const th = this.bone(`thigh.${s}`), sh = this.bone(`shin.${s}`);
+      th.updateMatrixWorld(true);
+      const hip = th.getWorldPosition(new V3()), knee = sh.getWorldPosition(new V3());
+      const thighDir = knee.sub(hip).normalize();
+      const rest = S.restDirHips.clone().applyQuaternion(hipsQ);
+      // forward of the rest line = knee lifting: follow it fully (plus a touch in front); behind: follow less
+      const fwd = new V3(0, 0, 1).applyQuaternion(this.root.getWorldQuaternion(new Q()));
+      const ahead = thighDir.dot(fwd) - rest.dot(fwd);
+      const follow = ahead > 0 ? 0.95 : 0.4;
+      let want = rest.clone().lerp(thighDir, follow).normalize();
+      if (ahead > 0) want.addScaledVector(fwd, 0.08).normalize();
+      // a little lag so it swings
+      if (!S.dir) S.dir = want.clone();
+      const acc = want.clone().sub(S.dir).multiplyScalar(260).addScaledVector(S.vel, -24);
+      S.vel.addScaledVector(acc, Math.min(dt, 1 / 30)); S.dir.addScaledVector(S.vel, Math.min(dt, 1 / 30)).normalize();
+      // obstacles: keep the hem (and its middle) on our side of each plane
+      const head = S.b.getWorldPosition(new V3());
+      for (const P of this.skirtPlanes) {
+        for (const f of [1.0, 0.6]) {
+          const tip = head.clone().addScaledVector(S.dir, S.len * f);
+          const d = tip.clone().sub(P.p).dot(P.n) - 0.03;
+          if (d < 0) { tip.addScaledVector(P.n, -d); S.dir.copy(tip.sub(head).normalize()); S.vel.multiplyScalar(0.5); }
+        }
+      }
+      // aim the bone (its +Y) along dir
+      const cur = new V3(0, 1, 0).applyQuaternion(S.b.getWorldQuaternion(new Q()));
+      _q.setFromUnitVectors(cur, S.dir);
+      const ang = 2 * Math.acos(Math.min(1, Math.abs(_q.w)));
+      if (ang > 1e-4) this.rotWorld(`skirt_F.${s}`, new V3(_q.x, _q.y, _q.z).normalize().multiplyScalar(Math.sign(_q.w) || 1), ang);
+    }
+  }
 
   upgradeMaterial(m) {
     const name = m.name || '';
@@ -258,6 +314,7 @@ export class Character {
       if (h.q) this.setWorldQuat(`hand.${s}`, h.q, h.qw ?? h.w);
     }
 
+    this.updateSkirt(dt);
     this.updateSprings(dt, ctl, ctx.wind);
     this._world = ctx.world;
     if (!ctx.force) this.detectFootsteps(ctl);

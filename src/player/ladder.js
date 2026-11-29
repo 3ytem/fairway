@@ -46,7 +46,7 @@ export class Ladder {
   }
   end() {
     this.st = null; const h = this.hero;
-    h.drive = null; h.handIK.L = h.handIK.R = null; h.lookEnabled = true;
+    h.drive = null; h.handIK.L = h.handIK.R = null; h.lookEnabled = true; h.skirtPlanes = [];
   }
 
   // world positions / directions of ship-space ones
@@ -218,5 +218,8 @@ export class Ladder {
       hero.handIK[s] = { p: hero.wristFor(g, D, N), w, pole: null, poleLocal: [SIDE[s] * 0.75, 0.85, -0.15], q: hero.handQ(s, D, N), qw: w };
     }
     hero.drive = drive;
+    // the coat's front must stay out of the ladder and the hull behind it
+    const pp = this.W(new V3(L.x, y, L.z - 0.02)), nn = this.Wd(new V3(0, 0, -1));
+    hero.skirtPlanes = over ? [] : [{ p: pp, n: nn }];
   }
 }

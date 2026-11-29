@@ -1,7 +1,7 @@
 // Rope ladder climb, frame by frame: node tools/ladder.mjs [view] [slow] -> tools/out/ladder_<n>.png
 //   view: side (along the hull) | back (behind the climber) | close (hands/feet on the rungs)
 import puppeteer from 'puppeteer-core';
-const view = process.argv[2] || 'side', slow = +(process.argv[3] || 0.5), down = process.argv[4] === 'down';
+const view = process.argv[2] || 'side', slow = +(process.argv[3] || 0.5), down = process.argv[4] === 'down', cloak = process.env.CLOAK;
 const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal'] });
 const p = await b.newPage(); await p.setViewport({ width: 720, height: 720 });
 const errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('404')) errs.push(m.text()); });
@@ -9,6 +9,7 @@ await p.goto('http://localhost:5173/?scale=1&hour=11', { waitUntil: 'load' });
 await p.waitForFunction(() => document.getElementById('status')?.textContent.includes('Click'), { timeout: 180000 });
 await p.evaluate(() => { document.getElementById('overlay').classList.add('hidden'); });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+if (cloak) await p.evaluate((c) => window.__fw.hero.setCloak(c), cloak);
 // a camera that tracks the climber at a fixed angle to the ship
 await p.evaluate((view) => {
   const f = window.__fw, a = f.world.airship;

@@ -21,6 +21,7 @@ import { Ladder } from './player/ladder.js';
 import { SandKick } from './world/sandkick.js';
 import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
+import { makeCloakStands } from './world/cloakstands.js';
 
 const canvas = document.getElementById('game');
 const overlay = document.getElementById('overlay');
@@ -79,7 +80,7 @@ const env = {
   },
   waterSurface(x, z) { return world.waterSurface(x, z); },
   groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
-  collide(pos, r) { airship?.collide(pos, r); world.props?.collide(pos, r); },
+  collide(pos, r) { airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); },
   surfaceAt(x, z) { if (onTimber()) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
 };
@@ -138,6 +139,7 @@ async function start() {
   world.worms = await makeWorms(asset, scene, world, audio).catch((e) => { console.warn('worms', e); return null; });
   world.scorpions = await makeScorpions(asset, scene, world, audio).catch((e) => { console.warn('scorpions', e); return null; });
   world.props = await makeProps(asset, scene, world).catch((e) => { console.warn('props', e); return null; });
+  world.cloakStands = makeCloakStands(scene, world, hero.cloaks);
   if (airship) cam.collideHook = (f, p) => airship.cameraClip(f, p);
   scene.add(hero.root);
   mapScroll = new MapScroll(hero, world, camera, canvas);
@@ -256,8 +258,12 @@ async function start() {
       else if (onDeck && Math.hypot(lt.x - ctl.pos.x, lt.z - ctl.pos.z) < 1.0) canDo = 'climbDown';
       else if (onDeck && Math.hypot(hw.x - ctl.pos.x, hw.z - ctl.pos.z) < 1.3) canDo = 'helm';
     } else if (mode === 'pilot') canDo = 'leaveHelm';
+    // a cloak stand within reach: F wears that cloak
+    const stand = !canDo && mode === 'walk' && ctl.grounded ? world.cloakStands?.near(ctl.pos) : null;
+    if (stand && stand.name !== hero.cloak) canDo = 'cloak';
     ui.prompt(canDo && mode !== 'climb');
-    if (input.hit('KeyF') && canDo) {
+    if (input.hit('KeyF') && canDo === 'cloak') { hero.setCloak(stand.name); audio.shot('cloth', { vol: 0.7 }); }
+    else if (input.hit('KeyF') && canDo) {
       if (canDo === 'climbUp') { mode = 'climb'; ladder.begin(1, ctl); audio.shot('gear', { vol: 0.4 }); }
       else if (canDo === 'climbDown') { mode = 'climb'; ladder.begin(-1, ctl); audio.shot('gear', { vol: 0.5 }); }
       else if (canDo === 'helm') { mode = 'pilot'; airship.S.piloted = true; cam.override = { dist: 46, height: 0, target: airship.centerWorld() }; cam.distT = 46; cam.pitch = 0.22; cam.yaw = Math.atan2(-Math.cos(airship.S.yaw), Math.sin(airship.S.yaw)); audio.shot('gear', { vol: 0.6 }); }
