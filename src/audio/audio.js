@@ -20,7 +20,7 @@ export class AudioEngine {
     this.master.connect(comp).connect(ctx.destination);
     this.amb = ctx.createGain(); this.amb.gain.value = 0; this.amb.connect(this.master);
     this.sfx = ctx.createGain(); this.sfx.gain.value = 0.9; this.sfx.connect(this.master);
-    this.mus = ctx.createGain(); this.mus.gain.value = 0.5; this.mus.connect(this.master);
+    this.mus = ctx.createGain(); this.mus.gain.value = 0.68; this.mus.connect(this.master);
     this.amb.gain.setTargetAtTime(1, ctx.currentTime + 0.2, 2.5);   // fade the world in
     this.manifest = await (await fetch(BASE + 'manifest.json')).json();
     // ambient beds load first so the world is audible quickly

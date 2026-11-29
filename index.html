@@ -4,15 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Fairway</title>
+  <link rel="icon" href="data:," />
   <link rel="stylesheet" href="./src/style.css" />
 </head>
 <body>
   <canvas id="game"></canvas>
   <div id="overlay">
-    <div class="title">Fairway</div>
-    <div class="sub" id="status">Loading…</div>
-    <div class="hint">Click to begin · WASD to move · Mouse to look · Shift to run · Space to jump · Scroll to zoom · Esc to release the mouse · M toggles music</div>
+    <img id="logo" src="ui/logo.png" alt="Fairway" />
+    <div class="sub" id="status">…</div>
   </div>
+  <div id="pause" class="hidden"></div>
+  <div id="whisper"></div>
   <div id="hud"></div>
   <div id="toast"></div>
   <script type="module" src="./src/main.js"></script>

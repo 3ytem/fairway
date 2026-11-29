@@ -7,7 +7,7 @@ import { atmUniforms, ATM_GLSL } from './atmosphere.js';
 const K = 128;                 // cells per level side
 const LEVELS = [1, 2, 4, 8, 16, 32];
 
-const LAYERS = ['aerial_beach_01', 'damp_beach_sand', 'forrest_ground_01', 'cliff_side', 'rock_face_03', 'ganges_river_pebbles', 'mossy_rock'];
+const LAYERS = ['aerial_beach_01', 'damp_beach_sand', 'forrest_ground_01', 'cliff_side', 'rock_face_03', 'ganges_river_pebbles', 'mossy_rock', 'leafy_grass'];
 
 async function loadArray(asset, suffix, size = 1024) {
   const imgs = await Promise.all(LAYERS.map((id) => new Promise((res, rej) => {
@@ -164,7 +164,9 @@ export async function makeTerrain(D, asset, extraUniforms) {
           #define ADDP(LAYER, UV, W, R) if (W > 0.002) { col += samp(uAlb, UV, LAYER, m1).rgb * W; nT += unpackN(samp(uNrm, UV, LAYER, m1)) * W; rough += R * W; }
           ADDP(0.0, uvS, sandW, 0.93)
           ADDP(1.0, uvS * 1.3, wetSandW, 0.32)
-          ADDP(2.0, uvG, grassW, 0.92)
+          float leafyK = smoothstep(0.35, 0.7, fbm2(P.xz * 0.05 + 7.0));
+          ADDP(2.0, uvG, grassW * (1.0 - leafyK), 0.92)
+          ADDP(7.0, uvG * 0.8, grassW * leafyK, 0.9)
           ADDP(5.0, uvP, pebW, 0.8)
           // rock: triplanar, strata run horizontally on the cliff faces
           vec3 rockC = vec3(0.0); vec3 rockN = vec3(0.0);
@@ -190,8 +192,8 @@ export async function makeTerrain(D, asset, extraUniforms) {
           float lum = dot(col, vec3(0.299, 0.587, 0.114));
           vec3 sandTint = vec3(1.18, 1.03, 0.80);
           col = mix(col, col * sandTint, (sandW + wetSandW) / tot);
-          vec3 grassC = mix(vec3(0.20, 0.30, 0.08), vec3(0.32, 0.38, 0.12), macro) * (0.55 + lum * 1.4);
-          col = mix(col, grassC, grassW / tot * 0.7);
+          vec3 grassC = mix(vec3(0.13, 0.22, 0.05), vec3(0.24, 0.32, 0.09), macro) * (0.6 + lum * 1.5);
+          col = mix(col, grassC, grassW / tot * 0.62);
           col = mix(col, col * vec3(0.78, 0.86, 0.72), msk.a * grassW / tot);   // forest floor shade
           col *= 0.88 + 0.24 * macro;
           col *= mix(1.0, 0.66, fwWet * (1.0 - rockW));
@@ -207,7 +209,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           vec4 pr = texture2D(uPrints, puv);
           float pfade = 1.0 - smoothstep(uPrintsXform.w * 0.7, uPrintsXform.w, length(P.xz - uCamPos.xz));
           float printK = pr.r * pfade * (sandW + wetSandW) / tot;
-          col *= 1.0 - printK * 0.22;
+          col *= 1.0 - printK * 0.3;
           col = mix(col, col * vec3(0.85, 0.8, 0.65), pr.g * pfade * grassW / tot * 0.5);
           col = mix(col, vec3(0.85, 0.87, 0.86), leftFoam * 0.8);
           diffuseColor = vec4(col, 1.0);
@@ -217,10 +219,10 @@ export async function makeTerrain(D, asset, extraUniforms) {
           vec3 Bt = cross(Tt, Ng);
           nT.xy *= mix(1.0, 0.4, fwWet);
           // footprint rims: gradient of the print map
-          float e2 = 1.0 / 512.0;
+          float e2 = 1.5 / 2048.0;
           float pdx = texture2D(uPrints, puv + vec2(e2, 0.0)).r - texture2D(uPrints, puv - vec2(e2, 0.0)).r;
           float pdz = texture2D(uPrints, puv + vec2(0.0, e2)).r - texture2D(uPrints, puv - vec2(0.0, e2)).r;
-          vec3 nW = normalize(Ng + Tt * nT.x * 0.9 + Bt * -nT.y * 0.9 + vec3(pdx, 0.0, pdz) * 2.5 * pfade);
+          vec3 nW = normalize(Ng + Tt * nT.x * 0.9 + Bt * -nT.y * 0.9 + vec3(pdx, 0.0, pdz) * 9.0 * pfade * (sandW + wetSandW) / tot);
           fwNrm = nW;
         `)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fwRough;')

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 //  - prints: world-locked, wrapping every PRINT_SIZE metres. R = boot print depth, G = trampled grass.
 //    A slow fade pass lets old prints soften and the grass stand back up.
 //  - ripples: a wave-equation simulation around the traveler (R height, G previous, B churned foam).
-const PRINT_SIZE = 128, PRINT_RES = 1024;
+const PRINT_SIZE = 64, PRINT_RES = 2048;   // 3 cm per texel: a boot print is ~5 x 11 texels
 const RIP_SIZE = 48, RIP_RES = 256;
 
 const quadVS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -14,7 +14,7 @@ export class Interaction {
   constructor(renderer) {
     this.r = renderer;
     const rtOpt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-    this.prints = new THREE.WebGLRenderTarget(PRINT_RES, PRINT_RES, rtOpt);
+    this.prints = new THREE.WebGLRenderTarget(PRINT_RES, PRINT_RES, { ...rtOpt, type: THREE.UnsignedByteType });
     this.prints.texture.wrapS = this.prints.texture.wrapT = THREE.RepeatWrapping;
     this.rip = [0, 1].map(() => { const t = new THREE.WebGLRenderTarget(RIP_RES, RIP_RES, rtOpt); t.texture.wrapS = t.texture.wrapT = THREE.RepeatWrapping; return t; });
     this.ripI = 0;
@@ -41,10 +41,10 @@ export class Interaction {
     this.stampMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.stampMat);
     this.stampScene = new THREE.Scene(); this.stampScene.add(this.stampMesh);
     this.fadeMat = new THREE.ShaderMaterial({
-      uniforms: { uK: { value: new THREE.Vector2(0.996, 0.985) } }, vertexShader: quadVS,
-      fragmentShader: `uniform vec2 uK; void main(){ gl_FragColor = vec4(uK.x, uK.y, 1.0, 1.0); }`,
+      uniforms: { uK: { value: new THREE.Vector2(1 / 255, 3 / 255) } }, vertexShader: quadVS,
+      fragmentShader: `uniform vec2 uK; void main(){ gl_FragColor = vec4(uK.x, uK.y, 0.0, 0.0); }`,
       transparent: true, depthTest: false, depthWrite: false,
-      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
+      blending: THREE.CustomBlending, blendEquation: THREE.ReverseSubtractEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
     });
     this.simMat = new THREE.ShaderMaterial({
       uniforms: { uPrev: { value: null }, uTex: { value: 1 / RIP_RES }, uImp: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uN: { value: 0 } },
@@ -54,10 +54,10 @@ export class Interaction {
           vec4 c = texture2D(uPrev, vUv);
           float l = texture2D(uPrev, vUv + vec2(-uTex, 0.0)).r, r = texture2D(uPrev, vUv + vec2(uTex, 0.0)).r;
           float d = texture2D(uPrev, vUv + vec2(0.0, -uTex)).r, u = texture2D(uPrev, vUv + vec2(0.0, uTex)).r;
-          float h = (2.0 * c.r - c.g + 0.42 * (l + r + d + u - 4.0 * c.r)) * 0.986;
-          float foam = c.b * 0.992;
+          float h = (2.0 * c.r - c.g + 0.40 * (l + r + d + u - 4.0 * c.r)) * 0.972;
+          float foam = c.b * 0.975;
           for (int i = 0; i < 8; i++) { if (i >= uN) break; vec2 dd = vUv - uImp[i].xy; dd -= floor(dd + 0.5);
-            float k = exp(-dot(dd, dd) / (uImp[i].z * uImp[i].z)); h += uImp[i].w * k; foam = max(foam, k * min(1.0, abs(uImp[i].w) * 6.0)); }
+            float k = exp(-dot(dd, dd) / (uImp[i].z * uImp[i].z)); h += uImp[i].w * k; foam = max(foam, k * min(0.7, abs(uImp[i].w) * 3.0)); }
           gl_FragColor = vec4(clamp(h, -1.0, 1.0), c.r, foam, 1.0); }`,
       depthTest: false, depthWrite: false,
     });
@@ -100,7 +100,7 @@ export class Interaction {
     r.autoClear = false;
     // slow fade of prints/trampling
     this.fadeT += dt;
-    if (this.fadeT > 0.25) {
+    if (this.fadeT > 0.5) {
       this.fadeT = 0; this.quad.material = this.fadeMat;
       r.setRenderTarget(this.prints); r.render(this.scene, this.cam);
     }

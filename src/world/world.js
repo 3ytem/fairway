@@ -6,22 +6,27 @@ import { makeSky, atmUniforms } from './atmosphere.js';
 import { seaHeight } from './waves.js';
 import { polyDist } from './gen.js';
 import { Interaction } from './interact.js';
-import { makeGrass } from './grass.js';
+import { OceanFFT } from './fft.js';
+import { makeFlora } from './flora.js';
 import { makeFar } from './far.js';
 import { fallPath, makeFallMesh, makeMist, makeFreshWater } from './waterfall.js';
 
 // The first region: the island, its sea and sky. Also answers the traveler's questions about the ground.
 export class World {
-  static async create(renderer, scene, asset, onProgress) {
+  static async create(renderer, scene, asset, onProgress, reflectU) {
     const w = new World();
     w.D = await loadWorldData(asset, onProgress);
     w.meta = w.D.meta;
     w.interact = new Interaction(renderer);
     onProgress?.(0.7, 'Laying the sand');
-    w.ocean = makeOcean(w.D, w.interact.uniforms);
+    const wn = await new THREE.TextureLoader().loadAsync(asset('textures/water/waternormals.jpg'));
+    wn.wrapS = wn.wrapT = THREE.RepeatWrapping; wn.anisotropy = 8;
+    w.fft = new OceanFFT(renderer);
+    w.fft.update(0);
+    w.ocean = makeOcean(w.D, { ...w.interact.uniforms, ...reflectU }, wn, w.fft);
     onProgress?.(0.85, 'Laying the sand');
     w.terrain = await makeTerrain(w.D, asset, { ...w.interact.uniforms, uFoam: { value: w.ocean.foamTex } });
-    w.grass = makeGrass(w.D, w.interact.uniforms, w.quality ?? 1);
+    w.flora = makeFlora(w.D, w.interact.uniforms, w.quality ?? 1);
     onProgress?.(0.9, 'Raising the far mountains');
     w.far = makeFar();
     scene.add(w.far.mesh);
@@ -33,12 +38,15 @@ export class World {
       const pts = fallPath(f.top, f.bottom[1], f.dir, f.name === 'bay' ? 3.2 : 2.6, H, 1.4);
       const fm = makeFallMesh(pts, f.width, f.width * 1.7, foam);
       const end = pts[pts.length - 1];
-      scene.add(fm.mesh, makeMist([end.x, end.y, end.z], f.width * 1.5, 28));
+      const mist = makeMist([end.x, end.y, end.z], f.width * 1.5, 28);
+      scene.add(fm.mesh, mist);
+      (w.fx = w.fx || []).push(fm.mesh, mist);
       w.fallInfo.push({ name: f.name, end, pts });
     }
     const meadowEnd = w.fallInfo.find((f) => f.name === 'meadow')?.end;
     w.fresh = makeFreshWater(w.D, w.meta, { detail: w.ocean.detailTex, foam }, w.interact.uniforms, meadowEnd ? [meadowEnd.x, meadowEnd.z, 16] : [0, 0, 1]);
     scene.add(w.fresh);
+    w.noReflect = [w.ocean.group, w.flora.group, w.fresh, ...(w.fx || [])];
     // the giant fall off the eastern mesa, 900 m tall, melting into mist before it lands
     {
       const FH = (x, z) => w.far.height(x, z);
@@ -52,23 +60,35 @@ export class World {
       }
     }
     w.sky = makeSky();
-    scene.add(w.sky, w.terrain.group, w.ocean.group, w.grass.group);
+    scene.add(w.sky, w.terrain.group, w.ocean.group, w.flora.group);
     w.time = 0;
     w.waterfalls = w.fallInfo.map((f) => ({ pos: [f.end.x, f.end.y + 6, f.end.z], size: f.name === 'bay' ? 2.0 : 1.6 }));
     w.seaLevel = 0;
     return w;
   }
 
-  update(dt, camPos, camDir, player) {
+  update(dt, camPos, camDir, player, camera) {
+    this.camera = camera;
     this.time += dt;
     const u = atmUniforms();
     u.uTime.value = this.time;
-    u.uCamPos.value.copy(camPos);
-    this.terrain.update(camPos);
-    this.ocean.update(camPos);
-    if (player) this.grass.update(camPos, camDir, player);
+    this.fft.update(this.time);
+    // exact wave heights where it matters: under the traveler and under the camera
+    if (player && this.camera) {
+      const pts = [[player.x, player.z], [this.camera.position.x, this.camera.position.z], [player.x + 1.5, player.z], [player.x, player.z + 1.5]];
+      const hs = this.fft.probe(pts);
+      this.probes = pts.map((p, i) => ({ x: p[0], z: p[1], h: hs[i] }));
+    }
+    if (player) this.flora.update(player);
   }
 
+  // call after the camera has moved this frame, right before rendering
+  syncCamera(camera) {
+    camera.updateMatrixWorld();
+    atmUniforms().uCamPos.value.copy(camera.position);
+    this.terrain.update(camera.position);
+    this.ocean.update(camera);
+  }
   groundHeight(x, z) { return this.D.h(x, z); }
   groundNormal(x, z, out) {
     const e = 0.8, D = this.D;
@@ -86,8 +106,13 @@ export class World {
   }
   waterSurface(x, z) {
     const h = this.D.h(x, z), sd = this.D.sd(x, z);
-    const sea = sd > -60 ? seaHeight(x, z, this.time, h, sd) : -Infinity;
+    const sea = sd > -60 ? seaHeight(x, z, this.time, h, sd, this._swell || (this._swell = (a, b, t) => this.swellAt(a, b, t))) : -Infinity;
     return Math.max(sea, this.freshWater(x, z));
+  }
+  // FFT swell height: exact (GPU probe) near the probed points, otherwise the CPU approximation
+  swellAt(x, z, t) {
+    if (this.probes) for (const p of this.probes) if (Math.abs(p.x - x) < 0.35 && Math.abs(p.z - z) < 0.35) return p.h;
+    return this.fft.height(x, z, t);
   }
   isSea(x, z) { return this.D.h(x, z) < 0.2 && this.D.sd(x, z) > -20; }
   surfaceAt(x, z) {

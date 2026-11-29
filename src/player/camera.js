@@ -16,7 +16,7 @@ export class OrbitCam {
     const sens = 0.0022;
     const moved = Math.abs(input.mouseDX) + Math.abs(input.mouseDY) > 0;
     this.yaw -= input.mouseDX * sens;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + input.mouseDY * sens, -0.55, 1.25);
+    this.pitch = THREE.MathUtils.clamp(this.pitch + input.mouseDY * sens, player.swimming ? -0.08 : -0.55, 1.25);
     if (input.wheel) this.distT = THREE.MathUtils.clamp(this.distT * (1 + input.wheel * 0.12), 2.2, 11);
     this.dist += (this.distT - this.dist) * (1 - Math.exp(-dt * 8));
     // gentle auto-follow when the player moves and has not touched the mouse for a while
@@ -49,8 +49,8 @@ export class OrbitCam {
     const wsc = world.waterSurface(pos.x, pos.z);
     if (!isFinite(wsc)) this.camWater = -Infinity;
     else if (this.camWater === undefined || !isFinite(this.camWater)) this.camWater = wsc;
-    else this.camWater += (wsc - this.camWater) * (1 - Math.exp(-dt * 2));
-    const floor = Math.max(world.groundHeight(pos.x, pos.z) + 0.35, (isFinite(this.camWater) ? this.camWater : -1e9) + 0.6);
+    else this.camWater += (wsc - this.camWater) * (1 - Math.exp(-dt * (wsc > this.camWater ? 14 : 1.5)));
+    const floor = Math.max(world.groundHeight(pos.x, pos.z) + 0.35, (isFinite(this.camWater) ? this.camWater : -1e9) + 0.75);
     if (pos.y < floor) pos.y = floor;
     this.cam.position.copy(pos);
     // look slightly above the head so the horizon sits higher in frame

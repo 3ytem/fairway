@@ -33,7 +33,7 @@ export function generate(seed = 7, onProgress = () => {}) {
     e = Math.max(e, isl(1260, 860, 120, 150, 0.16) + 0.03 * B.fbm(x * 0.012, z * 0.012, 3));  // SE island
     // a sandbar from the beach out to the sandy islet (walkable in the shallows)
     const sb = segDist(x, z, -105, 330, -150, 560);
-    e = Math.max(e, -0.014 + 0.012 * (1 - smoothstep(0, 22, sb)) * (1 - smoothstep(0.0, 1.0, 0)));
+    if (sb < 40) e = Math.max(e, -0.014 + 0.012 * (1 - smoothstep(0, 22, sb)) - 0.2 * smoothstep(22, 40, sb));
     return e;
   }
   function cliffZ(x) { return -225 + 70 * Math.sin(x * 0.0031 + 0.6) + 45 * A.fbm(x * 0.004, 7.7, 3); }

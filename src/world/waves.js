@@ -13,7 +13,7 @@ export const SWELL = [ // dirX, dirZ, wavelength, amplitude, steepness
   [-0.72, -0.69, 8.5, 0.035, 0.6],
   [0.15, 0.99, 5.2, 0.02, 0.55],
 ];
-export const SHORE = { lambda: 30, period: 8.8, amp: 0.5 };
+export const SHORE = { lambda: 32, period: 8.8, amp: 0.68 };
 
 const G = 9.81;
 const fract = (x) => x - Math.floor(x);
@@ -34,14 +34,17 @@ export function runup(tau, rmax) {
 }
 
 // height of the sea surface at (x,z), given terrain height h and shore distance sd
-export function seaHeight(x, z, t, h, sd) {
+export function seaHeight(x, z, t, h, sd, swellFn) {
   const depth = Math.max(0, -h);
   // 1. swell, fading in the shallows
   const att = smooth(0.6, 9, depth) * smooth(-2, 40, sd);
   let y = 0;
-  if (att > 0) for (const [dx, dz, L, A, Q] of SWELL) {
-    const k = (2 * Math.PI) / L, w = Math.sqrt(G * k);
-    y += A * att * Math.sin(k * (dx * x + dz * z) - w * t);
+  if (att > 0) {
+    if (swellFn) y += swellFn(x, z, t) * att;
+    else for (const [dx, dz, L, A, Q] of SWELL) {
+      const k = (2 * Math.PI) / L, w = Math.sqrt(G * k);
+      y += A * att * Math.sin(k * (dx * x + dz * z) - w * t);
+    }
   }
   // 2. shore waves
   const off = shoreOff(x, z);

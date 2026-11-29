@@ -69,52 +69,42 @@ function foamTex(size = 512) {
   return t;
 }
 
-function levelGeometry(L) {
-  const pos = [], idx = [], n = K + 1;
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) pos.push(i - K / 2, 0, j - K / 2);
-  const hole = L === 0 ? -1 : K / 4 - 2;
-  for (let j = 0; j < K; j++) for (let i = 0; i < K; i++) {
-    const ci = i - K / 2 + 0.5, cj = j - K / 2 + 0.5;
-    if (Math.abs(ci) < hole && Math.abs(cj) < hole) continue;
-    const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
-    if ((i + j) % 2) idx.push(a, c, b, b, c, d); else idx.push(a, c, d, a, d, b);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-  return g;
-}
-function skirtGeometry(r0, r1) {
-  const pos = [], idx = [], seg = 64, rings = [r0, r0 * 1.6, r0 * 3, r1];
-  for (const r of rings) for (let k = 0; k <= seg; k++) { const a = (k / seg) * Math.PI * 2; pos.push(Math.cos(a) * r, 0, Math.sin(a) * r); }
-  for (let j = 0; j < rings.length - 1; j++) for (let k = 0; k < seg; k++) {
-    const a = j * (seg + 1) + k, b = a + 1, c = a + seg + 1, d = c + 1;
+// Projected grid: a fixed grid in screen space, each vertex cast onto the sea plane. One continuous mesh,
+// dense near the viewer and sparse toward the horizon, never any seams or holes, constant cost.
+function gridGeometry(cols, rows) {
+  const pos = new Float32Array((cols + 1) * (rows + 1) * 3), idx = [];
+  let k = 0;
+  for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) { pos[k++] = i / cols; pos[k++] = j / rows; pos[k++] = 0; }
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const a = j * (cols + 1) + i, b = a + 1, c = a + cols + 1, d = c + 1;
     idx.push(a, b, c, b, d, c);
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
   return g;
 }
 
 const VERT = /* glsl */ `
 ${TERRAIN_SAMPLE_GLSL}
 uniform vec3 uCamPos; uniform float uTime;
-uniform vec2 uLevelCenter; uniform float uLevelS; uniform float uLevelHalf; uniform float uSkirt;
+uniform mat4 uInvProj; uniform mat4 uInvView;
+uniform sampler2D uFftDisp; uniform float uFftSize;
 ${WAVES_GLSL}
-varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd;
+varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd; varying float vAtt;
 void main() {
-  vec2 wp;
-  if (uSkirt > 0.5) { wp = position.xz + uCamPos.xz; }
-  else {
-    wp = position.xz * uLevelS + uLevelCenter;
-    vec2 dd = abs(wp - uCamPos.xz); float rr = max(dd.x, dd.y);
-    float morph = smoothstep(uLevelHalf * 0.55, uLevelHalf - 3.0 * uLevelS, rr);
-    wp -= (fract(wp / uLevelS * 0.5) * 2.0) * uLevelS * morph;
-  }
+  // cast this grid point from the screen onto the sea plane
+  vec2 ndc = vec2(mix(-1.12, 1.12, position.x), mix(-1.25, 1.02, position.y));
+  vec4 v = uInvProj * vec4(ndc, 1.0, 1.0); v /= v.w;
+  vec3 dir = normalize((uInvView * vec4(v.xyz, 0.0)).xyz);
+  vec3 ro = uCamPos; ro.y = max(ro.y, 0.4);           // project from just above the swell
+  dir.y = min(dir.y, -0.0012);                        // rows above the horizon pile up on it, far away
+  float tt = min(ro.y / -dir.y, 70000.0);
+  vec2 wp = ro.xz + dir.xz * tt;
   float h = terrainH(wp), sd = shoreSD(wp);
   float depth = max(0.0, -h);
   float dist = length(wp - uCamPos.xz);
   float att = smoothstep(0.6, 9.0, depth) * smoothstep(-2.0, 40.0, sd) * (1.0 - smoothstep(3000.0, 9000.0, dist));
-  vec3 disp = swellDisp(wp, uTime, att);
+  vec3 disp = textureLod(uFftDisp, wp / uFftSize, 0.0).xyz * att;
   vec2 sw = shoreWave(wp, uTime, sd, depth);
   float y = disp.y + sw.x;
   if (sd < 45.0) {
@@ -122,9 +112,9 @@ void main() {
     y = max(y * smoothstep(-4.0, 25.0, sd), R * (1.0 - smoothstep(10.0, 45.0, sd)) + y * smoothstep(10.0, 45.0, sd));
   }
   vec3 P = vec3(wp.x + disp.x, y, wp.y + disp.z);
-  vW = P; vBreak = sw.y; vSwell = disp.y; vSd = sd;
+  vW = P; vBreak = sw.y; vSwell = disp.y; vSd = sd; vAtt = att;
   // normals: swell analytically, shore waves from the slope along the shore distance field
-  vec3 n = swellNormal(wp, uTime, att);
+  vec3 n = vec3(0.0, 1.0, 0.0);
   float ex = 3.0;
   vec2 gsd = vec2(shoreSD(wp + vec2(ex, 0.0)) - sd, shoreSD(wp + vec2(0.0, ex)) - sd) / ex;
   float sl = shoreWaveSlope(wp, uTime, sd, depth);
@@ -139,32 +129,41 @@ const FRAG = /* glsl */ `
 ${TERRAIN_SAMPLE_GLSL}
 ${ATM_GLSL}
 ${WAVES_GLSL}
-uniform sampler2D uDetailA; uniform sampler2D uDetailB; uniform sampler2D uFoam;
+uniform sampler2D uDetailA; uniform sampler2D uDetailB; uniform sampler2D uFoam; uniform sampler2D uWaterN;
+uniform sampler2D uRefl; uniform mat4 uReflMatrix; uniform float uReflOn;
+vec3 wn(vec2 uv) { return texture2D(uWaterN, uv).rbg * 2.0 - 1.0; }
 uniform sampler2D uRipple; uniform vec4 uRippleXform;  // origin xz, 1/size, radius
-uniform vec3 uInner;
-varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd;
+uniform vec3 uInner; uniform sampler2D uFftNrm; uniform float uFftSize;
+varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd; varying float vAtt;
 void main() {
   vec3 P = vW;
-  if (uInner.z > 0.0 && all(lessThan(abs(P.xz - uInner.xy), vec2(uInner.z - 0.02)))) discard;
   float hT = terrainH(P.xz);
   float th = P.y - hT;                 // water thickness above the ground
-  if (th < 0.0) discard;
+  if (th < -0.02) discard;
+  th = max(th, 0.0);
   float sd = vSd;
   vec3 toCam = uCamPos - P; float dist = length(toCam); vec3 V = toCam / dist;
   // ---- normal: wave field by finite differences + two scrolling detail layers + player ripples
-  vec3 N = normalize(vN);
+  // FFT normal (two scales to hide tiling far away) with the shore-wave tilt from the vertex stage
+  vec4 f1n = texture2D(uFftNrm, P.xz / uFftSize);
+  vec4 f2n = texture2D(uFftNrm, mat2(0.8, -0.6, 0.6, 0.8) * P.xz / (uFftSize * 2.7) + 0.31);
+  float farK = smoothstep(150.0, 900.0, dist);
+  vec3 fn = normalize(mix(f1n.xyz, normalize(f1n.xyz + f2n.xyz), farK * 0.6));
+  float jac = mix(f1n.w, min(f1n.w, f2n.w + 0.2), farK);
+  vec3 N = normalize(mix(vec3(0.0, 1.0, 0.0), fn, vAtt) + vec3(vN.x, 0.0, vN.z));
   float dfade = 1.0 - smoothstep(60.0, 900.0, dist);
-  vec2 da = texture2D(uDetailA, P.xz / 9.0 + uTime * vec2(0.021, -0.034)).xy * 2.0 - 1.0;
-  vec2 db = texture2D(uDetailB, P.xz / 3.1 + uTime * vec2(-0.045, 0.03)).xy * 2.0 - 1.0;
-  vec2 dc = texture2D(uDetailA, P.xz / 41.0 + uTime * vec2(0.006, 0.011)).xy * 2.0 - 1.0;
-  vec2 det = (da * 0.5 + db * 0.35 * dfade) * (0.35 + 0.65 * dfade) + dc * 0.4;
+  vec3 n1 = wn(P.xz / 31.0 + uTime * vec2(0.010, 0.007));
+  vec3 n2 = wn(P.xz / 11.0 + uTime * vec2(-0.016, 0.012));
+  vec3 n3 = wn(P.xz / 4.3 + uTime * vec2(0.022, -0.027));
+  vec3 n4 = wn(P.xz / 1.7 + uTime * vec2(-0.03, -0.02));
+  vec2 det = n1.xz * 0.5 + n2.xz * 0.45 + (n3.xz * 0.35 + n4.xz * 0.2) * dfade;
   // ripples the traveler makes
   vec2 ruv = (P.xz - uRippleXform.xy) * uRippleXform.z;
   float rk = 1.0 - smoothstep(uRippleXform.w * 0.6, uRippleXform.w, length(P.xz - uCamPos.xz));
   vec2 tx = vec2(1.0 / 256.0, 0.0);
   vec4 rp = texture2D(uRipple, ruv);
-  vec2 rg = vec2(texture2D(uRipple, ruv - tx).r - texture2D(uRipple, ruv + tx).r, texture2D(uRipple, ruv - tx.yx).r - texture2D(uRipple, ruv + tx.yx).r) * 6.0 * rk;
-  N = normalize(N + vec3(det.x, 0.0, det.y) * 0.22 + vec3(rg.x, 0.0, rg.y) * 1.6);
+  vec2 rg = vec2(texture2D(uRipple, ruv - tx).r - texture2D(uRipple, ruv + tx).r, texture2D(uRipple, ruv - tx.yx).r - texture2D(uRipple, ruv + tx.yx).r) * 2.5 * rk;
+  N = normalize(N + vec3(det.x, 0.0, det.y) * 0.16 + vec3(rg.x, 0.0, rg.y) * 0.6);
   float NdV = max(dot(N, V), 0.0);
   float F = 0.02 + 0.98 * pow(clamp(1.0 - NdV, 0.0, 1.0), 5.0);
   vec2 wuv = worldUV(P.xz);
@@ -172,6 +171,13 @@ void main() {
   // ---- reflection: the sky (same model as the dome), with a horizon lift
   vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02;
   vec3 refl = skyColor(R) * 0.85;
+  {
+    vec4 rc = uReflMatrix * vec4(P.x, 0.0, P.z, 1.0);
+    vec2 rv = rc.xy / rc.w + N.xz * 0.035 * (1.0 - smoothstep(200.0, 2500.0, dist) * 0.7);
+    vec3 rt = texture2D(uRefl, clamp(rv, 0.001, 0.999)).rgb * 0.9;
+    vec2 eg = smoothstep(vec2(0.0), vec2(0.06), rv) * smoothstep(vec2(1.0), vec2(0.94), rv);
+    refl = mix(refl, rt, uReflOn * eg.x * eg.y);
+  }
   // ---- sun: tight highlight + broad glitter
   vec3 Hh = normalize(uSunDir + V);
   float nh = max(dot(N, Hh), 0.0);
@@ -186,7 +192,7 @@ void main() {
   float sunAmt = max(uSunDir.y, 0.0) * 0.8 + 0.25;
   body *= (0.45 + 0.55 * shadow) * sunAmt * 1.6;
   // light through the wave crests
-  float crest = clamp(vSwell * 1.2 + 0.2, 0.0, 1.0);
+  float crest = clamp(vSwell * 0.9 + 0.3, 0.0, 1.0);
   float back = pow(max(dot(V, -uSunDir) * 0.5 + 0.5, 0.0), 4.0);
   body += vec3(0.04, 0.24, 0.20) * crest * (0.35 + back * 1.6) * shadow * (1.0 - smoothstep(2.0, 30.0, depth) * 0.3);
   // transparency over the seabed (thin water is clear)
@@ -215,10 +221,10 @@ void main() {
   foam += surf * smoothstep(0.45, 0.85, bubbles * 0.7 + big * 0.45) * 0.65;
   // e) contact foam at rocks / cliffs where there is no beach
   foam += (1.0 - smoothstep(0.0, 0.35, th)) * smoothstep(0.4, 0.8, bubbles) * 0.6 * (1.0 - onBeach * 0.5);
-  // f) whitecaps on steep swell
-  foam += smoothstep(0.62, 0.9, vSwell) * smoothstep(0.6, 0.9, f1) * 0.35;
+  // f) whitecaps where the FFT surface folds over (Jacobian < 1)
+  foam += smoothstep(0.55, 0.15, jac) * vAtt * smoothstep(0.4, 0.8, bubbles + big * 0.35) * 0.8;
   // g) churn around the traveler
-  foam += rp.b * rk * smoothstep(0.2, 0.7, bubbles) * 1.4;
+  foam += rp.b * rk * smoothstep(0.35, 0.8, bubbles) * 0.8;
   foam = clamp(foam, 0.0, 1.0) * (1.0 - smoothstep(300.0, 1500.0, dist) * 0.7);
   vec3 foamC = vec3(0.92, 0.95, 0.95) * (uSunColor * max(dot(N, uSunDir), 0.0) * 0.32 * shadow + skyColor(vec3(0.0, 1.0, 0.0)) * 0.75);
   // ---- compose (premultiplied: dst * (1 - a) + src)
@@ -231,50 +237,41 @@ void main() {
   col *= smoothstep(0.0, 0.012, th);
   col = applyAtmos(col, P) * (a > 0.0 ? 1.0 : 0.0);
   // fog needs to be applied to the full colour, then premultiply by alpha-ish coverage
+  if (!gl_FrontFacing) {
+    // seen from below (a crest passing over the camera): the underside of the surface
+    vec3 up = vec3(0.02, 0.13, 0.15) * (0.6 + 0.4 * shadow) * 1.4 + foamC * foam * 0.3;
+    col = applyAtmos(up, P); a = 0.92;
+  }
   gl_FragColor = vec4(col, a);
 }`;
 
-export function makeOcean(D, uniformsExtra) {
+export function makeOcean(D, uniformsExtra, waterNormals, fft) {
   const u = atmUniforms();
   const detailA = periodicNormalTex(256, 3, 70, 9), detailB = periodicNormalTex(256, 17, 60, 14), foam = foamTex(512);
   const shared = {
     uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore },
     uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
     uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN },
-    uDetailA: { value: detailA }, uDetailB: { value: detailB }, uFoam: { value: foam },
+    uDetailA: { value: detailA }, uDetailB: { value: detailB }, uFoam: { value: foam }, uWaterN: { value: waterNormals },
+    uFftDisp: { value: fft.disp.texture }, uFftNrm: { value: fft.nrm.texture }, uFftSize: { value: fft.size },
     ...uniformsExtra,
   };
   const group = new THREE.Group();
-  const levels = [];
-  const mk = (geo, lu) => {
-    const m = new THREE.ShaderMaterial({
-      uniforms: { ...u, ...shared, ...lu }, vertexShader: VERT, fragmentShader: FRAG,
-      transparent: true, depthWrite: true,
-      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-    });
-    const mesh = new THREE.Mesh(geo, m);
-    mesh.frustumCulled = false; mesh.renderOrder = 10;
-    group.add(mesh);
-    return mesh;
-  };
-  LEVELS.forEach((s, L) => {
-    const lu = { uLevelCenter: { value: new THREE.Vector2() }, uLevelS: { value: s }, uLevelHalf: { value: (K / 2) * s }, uSkirt: { value: 0 }, uInner: { value: new THREE.Vector3(0, 0, -1) } };
-    mk(levelGeometry(L), lu);
-    levels.push({ s, lu });
+  const lu = { uInvProj: { value: new THREE.Matrix4() }, uInvView: { value: new THREE.Matrix4() }, uInner: { value: new THREE.Vector3(0, 0, -1) } };
+  const m = new THREE.ShaderMaterial({
+    uniforms: { ...u, ...shared, ...lu }, vertexShader: VERT, fragmentShader: FRAG,
+    transparent: true, depthWrite: true, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
   });
-  const outer = (K / 2) * LEVELS[LEVELS.length - 1] - 2 * LEVELS[LEVELS.length - 1];
-  const skirtU = { uLevelCenter: { value: new THREE.Vector2() }, uLevelS: { value: 1 }, uLevelHalf: { value: 1 }, uSkirt: { value: 1 }, uInner: { value: new THREE.Vector3(0, 0, -1) } };
-  mk(skirtGeometry(outer, 80000), skirtU);
+  const mesh = new THREE.Mesh(gridGeometry(320, 240), m);
+  mesh.frustumCulled = false; mesh.renderOrder = 10;
+  group.add(mesh);
   return {
     group, foamTex: foam, detailTex: detailA,
-    update(cam) {
-      levels.forEach(({ s, lu }, L) => {
-        lu.uLevelCenter.value.set(Math.round(cam.x / (2 * s)) * 2 * s, Math.round(cam.z / (2 * s)) * 2 * s);
-        if (L > 0) { const i = levels[L - 1]; lu.uInner.value.set(i.lu.uLevelCenter.value.x, i.lu.uLevelCenter.value.y, (K / 2) * i.s); }
-      });
-      const last = levels[levels.length - 1];
-      skirtU.uInner.value.set(last.lu.uLevelCenter.value.x, last.lu.uLevelCenter.value.y, (K / 2) * last.s);
+    update(camera) {
+      lu.uInvProj.value.copy(camera.projectionMatrixInverse);
+      lu.uInvView.value.copy(camera.matrixWorld);
     },
   };
 }

@@ -7,8 +7,10 @@ import { World } from './world/world.js';
 import { ATM, atmUniforms, makeEnvMap, patchMaterial } from './world/atmosphere.js';
 import { Post } from './render/post.js';
 import { Clouds } from './render/clouds.js';
+import { Reflection } from './render/reflect.js';
 import { AudioEngine } from './audio/audio.js';
 import { Ambience } from './audio/ambience.js';
+import { UI } from './ui.js';
 
 const canvas = document.getElementById('game');
 const overlay = document.getElementById('overlay');
@@ -42,26 +44,40 @@ const ctl = new Controller();
 const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
-let world, post, clouds;
+let world, post, clouds, reflection;
+const DEBUG = params.has('debug');
+if (!DEBUG) hud.style.display = 'none';
 const _camDir = new THREE.Vector3();
 
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   post?.resize(innerWidth, innerHeight, renderer.getPixelRatio());
 });
-const begin = () => { input.lock(); audio.init(); };
+const begin = () => { input.lock(); audio.init().then(() => applySettings(ui.s)); started = true; };
 overlay.addEventListener('click', begin);
 canvas.addEventListener('click', () => { if (!input.locked) begin(); });
-input.onLockChange = (l) => overlay.classList.toggle('hidden', l);
+let started = false;
+const ui = new UI((s) => applySettings(s));
+document.getElementById('pause').addEventListener('click', () => begin());
+input.onLockChange = (l) => { if (l) overlay.classList.add('hidden'); ui.showPause(!l && started); };
+function applySettings(s) {
+  if (audio.mus) { audio.mus.gain.value = 0.68 * (s.music / 3); audio.musicOn = s.music > 0; }
+  if (audio.amb) audio.amb.gain.value = s.world / 4;
+  maxScale = [0.5, 0.6, 0.75, 1.0, 1.0, 1.0][s.detail] ?? 1;
+  if (clouds) clouds.mat.uniforms.uSteps.value = [16, 20, 26, 34, 44, 56][s.detail] ?? 34;
+  if (renderer) renderer.setPixelRatio(Math.min(devicePixelRatio, s.detail >= 5 ? 1.5 : 1));
+}
+let maxScale = 1;
 
 let toastT = 0;
 function showToast(text, secs = 7) { toast.textContent = text; toast.classList.add('on'); toastT = secs; }
-audio.onTrack = (t) => showToast(`${t.title}\n${t.performer} · public domain recording`);
+audio.onTrack = (t) => { if (DEBUG) showToast(`${t.title}\n${t.performer}`); };
 
 async function start() {
   status.textContent = 'Reading the land…';
   scene.environment = makeEnvMap(renderer);
-  world = await World.create(renderer, scene, asset, (p, m) => { status.textContent = m + '…'; });
+  reflection = new Reflection(renderer, 0.33);
+  world = await World.create(renderer, scene, asset, (p, m) => { status.textContent = m + '…'; }, reflection.uniforms);
   post = new Post(renderer);
   if (params.has('scale')) { post.scale = +params.get('scale'); post.resize(innerWidth, innerHeight, renderer.getPixelRatio()); }
   clouds = new Clouds(renderer, params.has('cloudscale') ? +params.get('cloudscale') : 0.4);
@@ -78,30 +94,42 @@ async function start() {
     const surf = world.surfaceAt(p.x, p.z);
     audio.step(surf, c.speed, side, c.wadeDepth);
     if (c.wadeDepth > 0.03) world.interact.splash(p.x, p.z, 0.35, 0.25 + c.speed * 0.05);
-    else if (surf === 'sand' || surf === 'wetsand') world.interact.footprint(p.x, p.z, -c.yaw, surf === 'wetsand' ? 1 : 0.75, 0);
-    else if (surf === 'grass') world.interact.footprint(p.x, p.z, -c.yaw, 0.15, 1);
+    else if (surf === 'sand' || surf === 'wetsand') world.interact.footprint(p.x, p.z, c.yaw, surf === 'wetsand' ? 1 : 0.8, 0);
+    else if (surf === 'grass') world.interact.footprint(p.x, p.z, c.yaw, 0.1, 1);
   };
-  hero.onStroke = () => { audio.swimStroke(); world.interact.splash(ctl.pos.x, ctl.pos.z, 0.8, 0.5); };
-  status.textContent = 'Click to begin';
+  hero.onStroke = () => { audio.swimStroke(); world.interact.splash(ctl.pos.x, ctl.pos.z, 0.7, 0.16); };
+  status.textContent = 'Click';
+  applySettings(ui.s);
   let last = performance.now(), fpsT = 0, frames = 0, fps = 0;
-  let perfT = 0, perfN = 0, perfSum = 0;
+  let perfT = 0, perfN = 0, perfSum = 0, wakeT = 0, idleT = 0, lookT = 0, whisperNow = null;
   const wind = new THREE.Vector3(1.4, 0, 0.5);
   window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags: { clouds: true } };
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (input.hit('KeyM') && audio.ctx) showToast(audio.toggleMusic() ? 'Music on' : 'Music off', 2);
-    world.update(dt, camera.position, camera.getWorldDirection(_camDir), ctl.pos);
+    // whispers: only if the traveler has not moved / looked around for a while after starting
+    if (started) {
+      idleT = (ctl.speed > 0.3) ? -1e9 : idleT + dt;
+      lookT = (Math.abs(input.mouseDX) + Math.abs(input.mouseDY) > 0) ? -1e9 : lookT + dt;
+      const want = idleT > 6 ? 'move' : lookT > 14 && idleT < 0 ? 'look' : null;
+      if (want !== whisperNow) { ui.whisper(want); whisperNow = want; }
+    }
+    world.update(dt, camera.position, camera.getWorldDirection(_camDir), ctl.pos, camera);
     ctl.update(dt, input, cam, world);
     for (const e of ctl.events) {
       if (e === 'jump') audio.jump();
       if (e === 'land') audio.land(ctl.landImpact, world.surfaceAt(ctl.pos.x, ctl.pos.z), ctl.wadeDepth);
-      if (e === 'land' && ctl.wadeDepth > 0.05) world.interact.splash(ctl.pos.x, ctl.pos.z, 0.9, 0.9);
-      if (e === 'enterSwim') { audio.enterWater(Math.min(1, Math.abs(ctl.vel.y) / 6)); world.interact.splash(ctl.pos.x, ctl.pos.z, 1.2, 1.0); }
+      if (e === 'land' && ctl.wadeDepth > 0.05) world.interact.splash(ctl.pos.x, ctl.pos.z, 0.8, 0.35);
+      if (e === 'enterSwim') { audio.enterWater(Math.min(1, Math.abs(ctl.vel.y) / 6)); world.interact.splash(ctl.pos.x, ctl.pos.z, 1.0, 0.4); }
       if (e === 'land' && ctl.landImpact > 0.6) cam.shake = ctl.landImpact;
     }
     // body moving through water leaves a wake
-    if ((ctl.wadeDepth > 0.15 || ctl.swimming) && ctl.speed > 0.4 && Math.random() < dt * 20) world.interact.splash(ctl.pos.x, ctl.pos.z, 0.5, 0.12 * Math.min(ctl.speed, 3));
+    wakeT -= dt;
+    if ((ctl.wadeDepth > 0.15 || ctl.swimming) && ctl.speed > 0.4 && wakeT <= 0) {
+      wakeT = 0.14;
+      const bx = ctl.pos.x - Math.sin(ctl.yaw) * 0.3, bz = ctl.pos.z - Math.cos(ctl.yaw) * 0.3;
+      world.interact.splash(bx, bz, 0.45, 0.035 * Math.min(ctl.speed, 3));
+    }
     hero.update(dt, ctl, { world, camYaw: cam.yaw, camPitch: cam.pitch, wind });
     cam.update(dt, input, ctl, world);
     world.interact.update(dt, ctl.pos);
@@ -112,6 +140,8 @@ async function start() {
     const fx = Math.round(ctl.pos.x / snap) * snap, fz = Math.round(ctl.pos.z / snap) * snap;
     sun.target.position.set(fx, ctl.pos.y, fz);
     sun.position.set(fx + sd.x * 120, ctl.pos.y + sd.y * 120, fz + sd.z * 120);
+    world.syncCamera(camera);
+    reflection.render(scene, camera, post.W, post.H, world.noReflect);
     input.endFrame();
     post.render(scene, camera, now / 1000, (rt) => { if (window.__fw.flags.clouds) clouds.render(rt, camera); });
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) toast.classList.remove('on'); }
@@ -123,7 +153,8 @@ async function start() {
       const avg = perfSum / perfN; perfT = perfSum = perfN = 0;
       let sc = post.scale;
       if (avg > 1 / 50 && sc > 0.55) sc = Math.max(0.55, sc - 0.1);
-      else if (avg < 1 / 58 && sc < 1) sc = Math.min(1, sc + 0.05);
+      else if (avg < 1 / 58 && sc < maxScale) sc = Math.min(maxScale, sc + 0.05);
+      if (sc > maxScale) sc = maxScale;
       if (sc !== post.scale) { post.scale = sc; post.resize(innerWidth, innerHeight, renderer.getPixelRatio()); }
     }
     hud.textContent = `${fps} fps · ${Math.round(post.scale * 100)}%${ctl.swimming ? ' · swimming' : ctl.wadeDepth > 0.2 ? ' · wading' : ''}${audio.ctx ? '' : ' · click for sound'}`;
