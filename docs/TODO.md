@@ -3,9 +3,9 @@
 Rule from the user: stay on the environment + character until they say it's good. Check work with screenshots.
 
 ## Environment
-- [ ] Water must behave like real water, not a plane (FFT ocean + shore waves + swash; restart if needed)
-- [ ] Ripples: subtle, only around the traveler; wake when wading/swimming
-- [ ] Footprints in sand must actually show
+- [~] Water must behave like real water, not a plane (FFT ocean + shore waves + swash; restart if needed)  (first pass done 2026-11-28, awaiting feedback)
+- [~] Ripples: subtle, only around the traveler; wake when wading/swimming  (first pass done 2026-11-28, awaiting feedback)
+- [~] Footprints in sand must actually show  (first pass done 2026-11-28, awaiting feedback)
 - [ ] Clouds: fix visual bug (halos/noise at silhouettes)
 - [ ] Day/night cycle (sun, moon, stars, dynamic terrain shadows)
 - [ ] Terrain needs to look better (cliffs, sand, rock detail)
@@ -27,6 +27,6 @@ Rule from the user: stay on the environment + character until they say it's good
 - [ ] Limbs clip through clothes
 
 ## Presentation
-- [ ] Very little UI, Journey-like; let the game explain
-- [ ] Use the user's better title screen (in ~/Downloads)
+- [~] Very little UI, Journey-like; let the game explain  (first pass done 2026-11-28, awaiting feedback)
+- [~] Use the user's better title screen (in ~/Downloads)  (first pass done 2026-11-28, awaiting feedback)
 - [ ] A fun, creative, very simple settings screen
