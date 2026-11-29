@@ -1,5 +1,12 @@
 # Fairway — session handover (2026-11-29)
 
+> **Update (2026-11-29 evening):** much of §3–§5 below is done or superseded. The island and mainland are
+> deleted; the world is now the **test ground** (`src/world/testmap.js`), editable in game (debug panel F3 →
+> Terrain editor; saved in IndexedDB, export/import `.fwmap`). Terrain uses placeholder materials (no photo
+> textures). The art direction is **stylized** (Journey + a painterly reference); the airship stays stylized
+> (the user likes it). See `docs/TODO.md` "Latest requests" for what is open, and the README changelog for
+> what changed. Before building terrain from the user's own map, ask them its format.
+
 Everything a fresh session needs to carry on: the brief, every request so far (word for word), what
 exists and where, what is broken, and what to do next.
 
