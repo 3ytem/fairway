@@ -95,12 +95,12 @@ addEventListener('resize', () => {
 });
 const begin = () => { input.lock(); audio.init().then(() => applySettings(ui.s)); started = true; };
 overlay.addEventListener('click', begin);
-canvas.addEventListener('click', () => { if (!input.locked && !editor?.on && !dbgRef?.open) begin(); });
+canvas.addEventListener('click', () => { if (!input.locked && !editor?.on && !dbgRef?.open && !mapScroll?.busy) begin(); });
 let started = false;
 const ui = new UI((s) => applySettings(s));
 document.getElementById('pause').addEventListener('click', () => begin());
 let editor = null, dbgRef = null;
-input.onLockChange = (l) => { if (l) overlay.classList.add('hidden'); ui.showPause(!l && started && !editor?.on && !dbgRef?.open); };
+input.onLockChange = (l) => { if (l) overlay.classList.add('hidden'); ui.showPause(!l && started && !editor?.on && !dbgRef?.open && !mapScroll?.busy); };
 function applySettings(s) {
   if (audio.mus) { audio.mus.gain.value = 0.68 * (s.music / 3); audio.musicOn = s.music > 0; }
   if (audio.amb) audio.amb.gain.value = s.world / 4;
@@ -140,7 +140,11 @@ async function start() {
   world.props = await makeProps(asset, scene, world).catch((e) => { console.warn('props', e); return null; });
   if (airship) cam.collideHook = (f, p) => airship.cameraClip(f, p);
   scene.add(hero.root);
-  mapScroll = new MapScroll(hero, world);
+  mapScroll = new MapScroll(hero, world, camera, canvas);
+  mapScroll.prewarm();
+  // reading the map frees the mouse; putting it away (M or Escape, a key press) takes it back
+  mapScroll.onOpen = () => document.exitPointerLock?.();
+  addEventListener('keydown', (e) => { if ((e.code === 'KeyM' || e.code === 'Escape') && mapScroll.open) { mapScroll.close(); input.lock(); } });
   setTimeout(() => mapScroll.ensureArt(), 4000);     // paint the chart while nothing much is happening
   const sp = world.meta.spawn;
   ctl.spawn(sp[0], sp[2], world, Math.PI * 0.95);
@@ -175,7 +179,7 @@ async function start() {
   const wind = new THREE.Vector3(1.4, 0, 0.5);
   const flags = { clouds: true, reflections: true };
   renderer.info.autoReset = false;
-  window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas };
+  window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
   editor = new TerrainEditor({ world, camera, scene, cam, canvas });
   const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms(), dayNight, editor });
   dbgRef = dbg; window.__fw.editor = editor; window.__fw.dbg = dbg;
@@ -292,9 +296,9 @@ async function start() {
       ctl.vel.set(0, 0, 0); ctl.speed = 0; ctl.grounded = true; ctl.events.length = 0;
     } else if (mode === 'walk') {
       // the map: M takes it out or puts it away; setting off walking puts it away too
-      if (mapScroll && input.hit('KeyM') && ctl.grounded && !ctl.swimming) mapScroll.toggle(ctl);
+      if (mapScroll && input.hit('KeyM') && ctl.grounded && !ctl.swimming && !mapScroll.busy) mapScroll.toggle(ctl);
       const ax = input.axis();
-      if (mapScroll?.open && (Math.abs(ax.x) + Math.abs(ax.y) > 0 || input.hit('Space'))) mapScroll.toggle(ctl);
+      if (mapScroll?.open && (Math.abs(ax.x) + Math.abs(ax.y) > 0 || input.hit('Space'))) { mapScroll.close(); input.lock(); }
       ctl.update(dt, mapScroll?.busy ? stillInput : input, cam, env);
     }
     mapScroll?.update(dt, input, cam);

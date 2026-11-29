@@ -60,8 +60,12 @@ export class OrbitCam {
     this.cam.lookAt(look);
     // a scripted view (reading the map): blend from the orbit view toward it by manual.k
     if (this.manual && this.manual.k > 0.001) {
-      const k = this.manual.k;
-      this.cam.position.lerp(this.manual.pos, k);
+      // eased (smootherstep); with a control point the camera arcs round on a curve instead of a straight line
+      const k0 = this.manual.k, k = k0 * k0 * k0 * (k0 * (k0 * 6 - 15) + 10);
+      if (this.manual.ctrl) {
+        const a = this.cam.position.clone(), c = this.manual.ctrl, b = this.manual.pos;
+        this.cam.position.copy(a.multiplyScalar((1 - k) * (1 - k))).addScaledVector(c, 2 * k * (1 - k)).addScaledVector(b, k * k);
+      } else this.cam.position.lerp(this.manual.pos, k);
       this.cam.lookAt(look.lerp(this.manual.look, k));
       if (this.manual.fov) { this.cam.fov = THREE.MathUtils.lerp(this.baseFov ?? (this.baseFov = this.cam.fov), this.manual.fov, k); this.cam.updateProjectionMatrix(); }
       return;

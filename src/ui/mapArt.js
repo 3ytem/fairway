@@ -2,8 +2,9 @@
 // Parchment, inked coasts with ripple lines out to sea, hatched mountains with snow on the high teeth,
 // dune crescents across the wastes, little trees, rivers, the floating isles with their shadows, sea
 // serpents, a compass rose, a cartouche and the names of things.
-export const MAP_BOUNDS = { x0: -600, x1: 600, z0: -844, z1: 844 };   // z0 = north (top); the test ground (redo with the real map)
-export const MAP_W = 1456, MAP_H = 2048;
+// landscape, the shape of a screen: the whole test ground and the sea round it (z0 = north, the top)
+export const MAP_BOUNDS = { x0: -996, x1: 996, z0: -560, z1: 560 };
+export const MAP_W = 3200, MAP_H = 1800;
 
 const INK = '#3a2817', INK_SOFT = 'rgba(58,40,23,0.55)', RED = '#8e2414';
 function hash(x, y) { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); }
@@ -52,9 +53,9 @@ export function paintMap(world) {
       const [x, z] = toWorld(i * S + 1, j * S + 1);
       const sand = M(x, z, 0), forest = M(x, z, 3), grass = M(x, z, 1);
       r -= 12; gg -= 16; b -= 26;
-      r += sand * 12 - forest * 22 - grass * 8; gg += sand * 2 - forest * 10 + grass * 2; b -= sand * 14 + forest * 18;
+      r += sand * 14 - forest * 22 - grass * 2; gg += sand * 4 - forest * 10; b -= sand * 16 + forest * 18 + grass * 4;
       r += shade * 26; gg += shade * 24; b += shade * 20;
-      if (h > 520) { const sn = Math.min(1, (h - 520) / 160); r += (240 - r) * sn * 0.7; gg += (236 - gg) * sn * 0.7; b += (222 - b) * sn * 0.7; }
+      if (h > 60) { const sn = Math.min(1, (h - 60) / 30); r += (240 - r) * sn * 0.7; gg += (236 - gg) * sn * 0.7; b += (222 - b) * sn * 0.7; }
     } else {
       // sea: paler, a faint cool wash in the deep
       const deep = Math.min(1, -h / 60);
@@ -88,7 +89,7 @@ export function paintMap(world) {
   contour(4, 5, 'rgba(58,40,23,0.18)', 1);          // a soft shadow along the inside of the coast
   contour(0, 2.6, INK, 0.95);
   // ---------------------------------------------------------------- glyphs on a jittered grid
-  const slope = (x, z) => { const e = 30; return Math.hypot(H(x + e, z) - H(x - e, z), H(x, z + e) - H(x, z - e)) / (2 * e); };
+  const slope = (x, z) => { const e = 8; return Math.hypot(H(x + e, z) - H(x - e, z), H(x, z + e) - H(x, z - e)) / (2 * e); };
   g.lineCap = 'round'; g.lineJoin = 'round';
   const mountain = (px, py, s, snow) => {
     const w = s * 1.25, hgt = s * (1.2 + hash(px, py) * 0.6);
@@ -117,9 +118,9 @@ export function paintMap(world) {
     const [x, z] = toWorld(jx, jy);
     const h = H(x, z); if (h < 2) continue;
     const sl = slope(x, z), sand = M(x, z, 0), fo = M(x, z, 3);
-    if (h > 230 && sl > 0.35 && hash(jx * 3, jy) < 0.7) glyphs.push(['m', jx, jy, 7 + Math.min(10, h / 90), h > 560]);
+    if (h > 22 && sl > 0.25 && hash(jx * 3, jy) < 0.7) glyphs.push(['m', jx, jy, 9 + Math.min(12, h / 8), h > 60]);
     else if (fo > 0.5 && hash(jx, jy * 5) < 0.7) glyphs.push(['t', jx, jy, 3.5 + hash(jx, jy) * 1.5]);
-    else if (sand > 0.7 && h > 15 && hash(jx * 7, jy * 2) < 0.4) glyphs.push(['d', jx, jy, 6 + hash(jx, jy) * 4]);
+    else if (sand > 0.7 && h > 4 && hash(jx * 7, jy * 2) < 0.4) glyphs.push(['d', jx, jy, 8 + hash(jx, jy) * 5]);
   }
   glyphs.sort((a, b) => a[2] - b[2]);     // paint from the top down so lower glyphs overlap
   for (const q of glyphs) { if (q[0] === 'm') mountain(q[1], q[2], q[3], q[4]); else if (q[0] === 't') tree(q[1], q[2], q[3]); else dune(q[1], q[2], q[3]); }
@@ -154,7 +155,7 @@ export function paintMap(world) {
   };
   (world.meta2?.nests || []).forEach(([x, z], i) => { if (i % 2) return; const [px, py] = toMap(x, z); scorp(px, py, 4); });
   // ---------------------------------------------------------------- the airship's berth
-  { const [px, py] = toMap(-175, 292); g.strokeStyle = INK; g.fillStyle = 'rgba(226,206,160,0.95)'; g.lineWidth = 1.3;
+  { const mo = world.meta.moor || { x: 0, z: 0 }; const [px, py] = toMap(mo.x, mo.z); g.strokeStyle = INK; g.fillStyle = 'rgba(226,206,160,0.95)'; g.lineWidth = 1.3;
     g.beginPath(); g.ellipse(px, py - 12, 14, 5.5, 0, 0, Math.PI * 2); g.fill(); g.stroke();
     g.beginPath(); g.moveTo(px - 7, py - 2); g.lineTo(px + 7, py - 2); g.lineTo(px + 5, py + 2); g.lineTo(px - 5, py + 2); g.closePath(); g.fill(); g.stroke();
     g.beginPath(); g.moveTo(px - 6, py - 8); g.lineTo(px - 5, py - 2); g.moveTo(px + 6, py - 8); g.lineTo(px + 5, py - 2); g.stroke(); }
@@ -167,7 +168,7 @@ export function paintMap(world) {
     g.lineWidth = 1; for (let k = 0; k < 5; k++) { g.beginPath(); g.moveTo(-s * 2.4 + k * s * 1.1, s * 0.15); g.quadraticCurveTo(-s * 2.0 + k * s * 1.1, s * 0.35, -s * 1.6 + k * s * 1.1, s * 0.15); g.stroke(); }
     g.restore();
   };
-  serpent(...toMap(3200, -1200), 12, false); serpent(...toMap(-3600, 600), 10, true); serpent(...toMap(2600, 1500), 9, true);
+  serpent(...toMap(760, -420), 16, false); serpent(...toMap(-780, 380), 14, true); serpent(...toMap(700, 470), 12, true);
   // ---------------------------------------------------------------- names
   const label = (text, x, z, size, opts = {}) => {
     const [px, py] = toMap(x, z);
@@ -179,15 +180,20 @@ export function paintMap(world) {
     g.fillStyle = opts.color || INK; g.fillText(spaced, 0, 0);
     g.restore();
   };
-  label('THE SUNDERING WASTES', -1500, -6300, 40, { spaced: true, rot: -0.08 });
-  label('here the earth swallows', -1500, -5900, 18);
-  label('THE HOLLOW TEETH', 2200, -8100, 36, { spaced: true, rot: 0.06 });
-  label('The Broken Stair', 600, -5400, 22, { rot: -0.9 });
-  label('The Drifting Isles', -200, -7300, 22, { color: '#4a3a20' });
-  label('THE NARROWS', 300, -2050, 22, { spaced: true });
-  label('Isle of First Light', -150, -200, 26);
-  label('THE PALE SEA', -2800, 1300, 34, { spaced: true, rot: -0.05 });
-  label('the Mooring', -175, 380, 15);
+  const Z = world.meta.zones || {};
+  const at = (k, dz = 0) => (Z[k] ? [Z[k][0], Z[k][1] + dz] : null);
+  label('THE TEST GROUNDS', 0, -160, 44, { spaced: true });
+  if (Z.swatches) label('the Swatches', ...at('swatches', -26), 22);
+  if (Z.ramps) label('the Ramps', ...at('ramps', 62), 22, { rot: -0.1 });
+  if (Z.mountain) label('the Mountain', ...at('mountain', 175), 26);
+  if (Z.dunes) label('THE DUNES', ...at('dunes', -40), 34, { spaced: true, rot: -0.06 });
+  if (Z.dunes) label('here the earth swallows', ...at('dunes', 0), 18);
+  if (Z.pond) label('the Pond', ...at('pond', 50), 20);
+  if (Z.forest) label('the Wood', ...at('forest', 0), 22);
+  if (Z.props) label('the Yard', ...at('props', 26), 18);
+  if (Z.beach) label('the Long Beach', ...at('beach', -10), 22);
+  label('THE PALE SEA', -760, 470, 34, { spaced: true, rot: -0.05 });
+  { const mo = world.meta.moor; if (mo) label('the Mooring', mo.x, mo.z + 34, 16); }
   // ---------------------------------------------------------------- compass rose
   const rose = (px, py, R) => {
     g.save(); g.translate(px, py);
@@ -203,42 +209,71 @@ export function paintMap(world) {
     g.fillText('N', 0, -R * 1.22);
     g.restore();
   };
-  rose(...toMap(3500, -300), 70);
+  rose(...toMap(820, -400), 90);
   // ---------------------------------------------------------------- cartouche with the title, and a scale
   {
-    const cx = MAP_W * 0.31, cy = MAP_H * 0.966;
+    const cx = MAP_W * 0.2, cy = MAP_H * 0.92;
     g.fillStyle = 'rgba(230,212,166,0.95)'; g.strokeStyle = INK; g.lineWidth = 2;
     g.beginPath(); g.moveTo(cx - 200, cy - 34); g.lineTo(cx + 200, cy - 34); g.quadraticCurveTo(cx + 240, cy, cx + 200, cy + 34); g.lineTo(cx - 200, cy + 34); g.quadraticCurveTo(cx - 240, cy, cx - 200, cy - 34); g.closePath(); g.fill(); g.stroke();
     for (const sx of [-1, 1]) { g.beginPath(); g.moveTo(cx + sx * 200, cy - 34); g.quadraticCurveTo(cx + sx * 260, cy - 50, cx + sx * 250, cy - 10); g.quadraticCurveTo(cx + sx * 245, cy + 10, cx + sx * 225, cy); g.stroke(); }
     g.font = '40px "Palatino Linotype", Palatino, Georgia, serif'; g.fillStyle = INK; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('F A I R W A Y', cx, cy - 4);
-    g.font = 'italic 15px "Palatino Linotype", Palatino, Georgia, serif'; g.fillText('a chart of the known world', cx, cy + 22);
+    g.font = 'italic 15px "Palatino Linotype", Palatino, Georgia, serif'; g.fillText('a chart of the test grounds', cx, cy + 22);
     // scale bar: two leagues
-    const lg = 4828 * 2, [ax] = toMap(0, 0), [bx] = toMap(lg / 2, 0), L = bx - ax;
-    const sx0 = MAP_W * 0.62, sy0 = MAP_H * 0.955;
+    const [ax] = toMap(0, 0), [bx] = toMap(200, 0), L = bx - ax;
+    const sx0 = MAP_W * 0.72, sy0 = MAP_H * 0.93;
     g.lineWidth = 1.5; g.strokeRect(sx0, sy0, L, 8);
     for (let k = 0; k < 4; k++) if (k % 2 === 0) g.fillRect(sx0 + (k * L) / 4, sy0, L / 4, 8);
-    g.font = 'italic 14px "Palatino Linotype", Palatino, Georgia, serif'; g.fillText('one league', sx0 + L / 2, sy0 + 22);
+    g.font = 'italic 14px "Palatino Linotype", Palatino, Georgia, serif'; g.fillText('two hundred paces', sx0 + L / 2, sy0 + 22);
   }
   // ---------------------------------------------------------------- border
   g.strokeStyle = INK; g.lineWidth = 3; g.strokeRect(22, 22, MAP_W - 44, MAP_H - 44);
   g.lineWidth = 1; g.strokeRect(32, 32, MAP_W - 64, MAP_H - 64);
-  for (let k = 0; k < 80; k++) { const t = k / 80; for (const [x0, y0, x1, y1] of [[32, 32, MAP_W - 32, 32], [32, MAP_H - 32, MAP_W - 32, MAP_H - 32]]) { const x = x0 + (x1 - x0) * t; g.beginPath(); g.moveTo(x, y0 - 5); g.lineTo(x + 4, y0 - 5); g.stroke(); } }
+  for (let k = 0; k < 140; k++) { const t = k / 140; for (const [x0, y0, x1, y1] of [[32, 32, MAP_W - 32, 32], [32, MAP_H - 32, MAP_W - 32, MAP_H - 32]]) { const x = x0 + (x1 - x0) * t; g.beginPath(); g.moveTo(x, y0 - 5); g.lineTo(x + 4, y0 - 5); g.stroke(); } }
   return cv;
 }
 
-// the painted map plus where the traveler stands right now
-export function composeMap(base, px, pz, yaw, out) {
-  out = out || document.createElement('canvas'); out.width = base.width; out.height = base.height;
-  const g = out.getContext('2d'); g.drawImage(base, 0, 0);
-  const [x, y] = toMap(px, pz);
+// what the sheet shows: a window onto the painted map (centre cx, cy in map pixels; zoom 1 = all of it),
+// the traveler's mark, and the pins they have placed. Out is the sheet's canvas (16:9).
+export const SHEET_PX = [1600, 900];
+export function viewRect(view) {
+  const w = MAP_W / view.zoom, h = MAP_H / view.zoom;
+  return [view.cx - w / 2, view.cy - h / 2, w, h];
+}
+export function clampView(view) {
+  view.zoom = Math.max(1, Math.min(6, view.zoom));
+  const w = MAP_W / view.zoom / 2, h = MAP_H / view.zoom / 2;
+  view.cx = Math.max(w, Math.min(MAP_W - w, view.cx)); view.cy = Math.max(h, Math.min(MAP_H - h, view.cy));
+  return view;
+}
+// sheet uv (0..1, v up) -> map pixel, and back
+export function uvToMap(view, u, v) { const [x0, y0, w, h] = viewRect(view); return [x0 + u * w, y0 + (1 - v) * h]; }
+export function mapToWorld(px, py) { return toWorld(px, py); }
+export function composeMap(base, view, px, pz, yaw, pins, out, hover) {
+  out = out || document.createElement('canvas'); out.width = SHEET_PX[0]; out.height = SHEET_PX[1];
+  const g = out.getContext('2d');
+  const [x0, y0, w, h] = viewRect(view), sx = SHEET_PX[0] / w, sy = SHEET_PX[1] / h;
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(base, x0, y0, w, h, 0, 0, SHEET_PX[0], SHEET_PX[1]);
+  const T = (wx, wz) => { const [mx, my] = toMap(wx, wz); return [(mx - x0) * sx, (my - y0) * sy]; };
+  // where they stand, and which way they face
+  const [x, y] = T(px, pz);
   g.save(); g.translate(x, y);
-  g.strokeStyle = RED; g.lineWidth = 3.2; g.lineCap = 'round';
-  g.beginPath(); g.moveTo(-9, -9); g.lineTo(9, 9); g.moveTo(9, -9); g.lineTo(-9, 9); g.stroke();
-  g.beginPath(); g.arc(0, 0, 16, 0, Math.PI * 2); g.lineWidth = 1.4; g.stroke();
-  // which way they face
+  g.strokeStyle = RED; g.lineWidth = 4; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(-10, -10); g.lineTo(10, 10); g.moveTo(10, -10); g.lineTo(-10, 10); g.stroke();
+  g.beginPath(); g.arc(0, 0, 18, 0, Math.PI * 2); g.lineWidth = 1.6; g.stroke();
   const fx = Math.sin(yaw), fz = Math.cos(yaw);
-  g.beginPath(); g.moveTo(fx * 18, fz * 18); g.lineTo(fx * 32, fz * 32); g.lineWidth = 2.4; g.stroke();
+  g.beginPath(); g.moveTo(fx * 20, fz * 20); g.lineTo(fx * 36, fz * 36); g.lineWidth = 2.6; g.stroke();
   g.restore();
+  // pins: a red-headed pin stuck in the chart, with its shadow
+  for (const p of pins) {
+    const [qx, qy] = T(p.x, p.z), big = p === hover ? 1.25 : 1;
+    g.save(); g.translate(qx, qy); g.scale(big, big);
+    g.strokeStyle = 'rgba(40,25,10,0.35)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 0); g.lineTo(10, -4); g.stroke();
+    g.strokeStyle = '#5a5248'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(0, 0); g.lineTo(-6, -22); g.stroke();
+    g.fillStyle = RED; g.strokeStyle = INK; g.lineWidth = 1.2; g.beginPath(); g.arc(-7, -25, 7, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(255,230,200,0.7)'; g.beginPath(); g.arc(-9, -27, 2.2, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
   return out;
 }
