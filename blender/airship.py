@@ -91,161 +91,91 @@ def save_img(name, arr, srgb=True, jpeg=False):
     img.pack()
     return img
 
-def bake_texture(name, size, fn, normal_strength=2.4, jpeg=True):
-    col, hgt, rough = fn(size)
-    base = save_img(name + '_base', col, True, jpeg)
-    nrm = save_img(name + '_nrm', normal_from_height(hgt, normal_strength), False, False)
-    rgh = save_img(name + '_rgh', np.repeat(rough[..., None], 3, axis=2), False, False)
-    return base, nrm, rgh
-
-def tex_canvas(size):
+# Stylized, hand-painted look (the game is stylized like Journey, not photoreal): every surface is clean
+# colour - a flat tone per plank or panel, soft seams, a gentle light-to-shade across each board - with no
+# photo textures, grain noise, normal maps or roughness maps.
+def painted_planks(size, n, base, var, seam, seed, vertical=False, butts=2, bevel=0.10, seam_w=0.035):
+    rng = np.random.default_rng(seed)
     y, x = np.mgrid[0:size, 0:size] / size
-    n = fbm(size, size, 3, 6, 3)
-    weave = 0.5 + 0.5 * np.sin(x * TAU * 62) * np.sin(y * TAU * 62)
-    stain = smoothstep(fbm(size, size, 2, 5, 9), 0.52, 0.88) * 0.85
-    streak = smoothstep(fbm(size, size, 9, 3, 12) * (0.6 + 0.4 * np.abs(np.sin(x * TAU * 23))), 0.55, 0.75)
-    patch = ((np.floor(x * 7) + np.floor(y * 5) * 3) % 11 == 0) & (fbm(size, size, 7, 2, 15) > 0.45)
-    col = rgb('#b59c72') * (0.82 + 0.24 * n[..., None])
-    col *= (0.965 + 0.05 * weave[..., None])
-    col = col * (1 - stain[..., None] * 0.45) + rgb('#5a4126') * stain[..., None] * 0.34
-    col = col * (1 - streak[..., None] * 0.12)
-    col = np.where(patch[..., None], col * 0.82 + rgb('#7d6a4a') * 0.12, col)
-    col *= (0.97 + 0.03 * np.sin(y * TAU * 3)[..., None])
-    hgt = 0.55 * n + 0.45 * weave
-    rough = 0.78 + 0.12 * n - 0.05 * stain
-    return col, hgt, rough
+    if vertical: x, y = y, x
+    row = np.floor(y * n).astype(int); p = (y * n) % 1.0
+    # boards are cut in lengths: butt joints at staggered places along each row
+    offs = rng.random((n, butts + 1))
+    seg = np.zeros_like(x, dtype=int)
+    for k in range(butts):
+        seg += (x > ((k + offs[row, k] * 0.6 + 0.2) / butts)).astype(int)
+    tone = rng.uniform(-1, 1, (n, butts + 2))
+    t = tone[row, seg]
+    col = rgb(base)[None, None, :] * (1 + var * t[..., None])
+    # each board: a little lighter at its top edge, a little darker at its bottom (a painted bevel)
+    col *= (1 + 0.06 * (1 - smoothstep(p, 0.0, 0.35)) - 0.07 * smoothstep(p, 0.65, 1.0))[..., None]
+    # seams between boards and butt joints
+    gap = 1 - smoothstep(np.minimum(p, 1 - p), 0.0, seam_w)
+    bx = np.ones_like(x)
+    for k in range(butts):
+        jx = (k + offs[row, k] * 0.6 + 0.2) / butts
+        bx = np.minimum(bx, np.abs(x - jx) * n * 3)
+    gap = np.maximum(gap, 1 - smoothstep(bx, 0.0, 0.06))
+    col = col * (1 - gap[..., None]) + rgb(seam)[None, None, :] * gap[..., None]
+    # a very soft, large wash so big surfaces aren't dead flat (painterly, not noisy)
+    col *= (0.97 + 0.06 * vnoise(size, size, 3, seed + 7))[..., None]
+    return col
 
-def tex_sail(size):
-    col, hgt, rough = tex_canvas(size)
-    col = col * 0.94 + rgb('#8f6a42') * 0.10
-    return col, hgt, rough
-
-def wood_fn(size, base_hex, dark_hex, planks, seed, weather=0.25):
+def painted_canvas(size, base, seam, seed, panels=(6, 4)):
     y, x = np.mgrid[0:size, 0:size] / size
-    grain = fbm(size, size, 2, 6, seed)
-    fine = fbm(size, size, 12, 4, seed + 5)
-    rings = 0.5 + 0.5 * np.sin((y * 5.5 + grain * 1.15 + x * 0.45) * TAU)
-    col = rgb(base_hex) * (0.86 + 0.20 * rings[..., None] + 0.14 * fine[..., None])
-    col = col * (1 - weather * 0.5) + rgb(dark_hex) * (weather * 0.5)
-    if planks:
-        p = (y * planks) % 1.0
-        gap = smoothstep(np.abs(p - 0.5), 0.455, 0.5)
-        col *= (1 - gap[..., None] * 0.72)
-        edge = smoothstep(np.abs(p - 0.5), 0.42, 0.47)
-        col *= (1 - edge[..., None] * 0.10)
-    hgt = 0.55 * rings + 0.45 * fine
-    if planks:
-        hgt = hgt * (1 - gap * 0.9)
-    rough = 0.72 + 0.12 * fine
-    return col, hgt, rough
+    col = rgb(base)[None, None, :] * (0.985 + 0.03 * vnoise(size, size, 3, seed))[..., None]
+    rng = np.random.default_rng(seed)
+    # panels: each a hair different in tone, like separate cloths
+    pid = (np.floor(x * panels[0]) * 7 + np.floor(y * panels[1]) * 3).astype(int) % 13
+    col *= (1 + 0.025 * rng.uniform(-1, 1, 13)[pid])[..., None]
+    for k, f in ((0, panels[0]), (1, panels[1])):
+        q = ((x if k == 0 else y) * f) % 1.0
+        d = np.minimum(q, 1 - q)
+        line = 1 - smoothstep(d, 0.0, 0.012)
+        stitch = line * (0.5 + 0.5 * (np.sin(((y if k == 0 else x) * 220) * TAU) > 0))
+        col = col * (1 - 0.5 * line[..., None]) + rgb(seam)[None, None, :] * 0.5 * line[..., None]
+        col *= (1 - 0.06 * stitch)[..., None]
+    return col
 
-def tex_iron(size):
+def painted_rope(size):
     y, x = np.mgrid[0:size, 0:size] / size
-    n = fbm(size, size, 4, 6, 21)
-    rust = smoothstep(fbm(size, size, 3, 4, 33), 0.58, 0.86)
-    col = rgb('#232528') * (0.78 + 0.42 * n[..., None])
-    col = col * (1 - rust[..., None] * 0.55) + rgb('#6d4127') * rust[..., None] * 0.55
-    scratch = smoothstep(fbm(size, size, 22, 2, 44), 0.72, 0.80)
-    col += scratch[..., None] * 0.06
-    hgt = 0.6 * n + 0.4 * rust
-    rough = 0.48 + 0.22 * n + 0.18 * rust
-    return col, hgt, rough
+    twist = (np.sin((x * 6 + y * 30) * TAU) * 0.5 + 0.5)
+    band = smoothstep(twist, 0.35, 0.65)
+    return rgb('#a8875a')[None, None, :] * (1 - band[..., None]) + rgb('#ccb07a')[None, None, :] * band[..., None]
 
-def tex_brass(size):
-    y, x = np.mgrid[0:size, 0:size] / size
-    n = fbm(size, size, 4, 5, 55)
-    tarnish = smoothstep(fbm(size, size, 2, 4, 66), 0.55, 0.85)
-    col = rgb('#96743a') * (0.80 + 0.32 * n[..., None])
-    col = col * (1 - tarnish[..., None] * 0.42) + rgb('#5e5636') * tarnish[..., None] * 0.42
-    streak = 0.5 + 0.5 * np.sin((y * 40 + n * 5) * TAU)
-    col *= (0.96 + 0.06 * streak[..., None])
-    hgt = 0.7 * n + 0.3 * streak
-    rough = 0.30 + 0.20 * tarnish
-    return col, hgt, rough
-
-def tex_rope(size):
-    y, x = np.mgrid[0:size, 0:size] / size
-    n = fbm(size, size, 6, 4, 77)
-    twist = 0.5 + 0.5 * np.sin((x * 7 + y * 34) * TAU)
-    col = rgb('#8a7448') * (0.76 + 0.32 * twist[..., None] + 0.12 * n[..., None])
-    col *= (0.94 + 0.08 * np.sin(y * TAU * 2)[..., None])
-    hgt = 0.7 * twist + 0.3 * n
-    rough = 0.88 + 0.08 * n
-    return col, hgt, rough
-
-def tex_deck(size):
-    return wood_fn(size, '#63513a', '#2b2116', 7, 88, 0.38)
-
-def tex_hull(size):
-    return wood_fn(size, '#5a4128', '#1d130c', 9, 91, 0.30)
-
-def tex_cabin(size):
-    return wood_fn(size, '#5e4529', '#251a0f', 5, 94, 0.24)
-
-def tex_cargo(size):
-    return wood_fn(size, '#63482c', '#2a1c11', 6, 97, 0.30)
-
-print('BAKING TEXTURES')
+print('PAINTING TEXTURES')
 TX = {}
-for name, size, fn, strength in [
-    ('canvas', 1024, tex_canvas, 1.6), ('sail', 1024, tex_sail, 1.6),
-    ('iron', 512, tex_iron, 3.0), ('brass', 512, tex_brass, 2.2),
-    ('rope', 512, tex_rope, 2.0), ('deck', 1024, tex_deck, 2.6),
-    ('hull', 1024, tex_hull, 2.6), ('cabin', 1024, tex_cabin, 2.6),
-    ('cargo', 512, tex_cargo, 2.6)]:
-    TX[name] = bake_texture(name, size, fn, strength)
-WOOD = os.path.join(ROOT, 'blender', 'tex_wood')
-def load_set(pid):
-    imgs = []
-    for suf, srgb in (('Diffuse', True), ('nor_gl', False), ('Rough', False)):
-        im = bpy.data.images.load(os.path.join(WOOD, f'{pid}_{suf}.jpg')); im.colorspace_settings.name = 'sRGB' if srgb else 'Non-Color'; im.pack(); imgs.append(im)
-    return tuple(imgs)
-TX['hull'] = load_set('weathered_brown_planks')
-TX['deck'] = load_set('planks_brown_10')
-TX['cabin'] = load_set('wood_planks_dirt')
+for name, fn in [
+    ('hull', lambda: painted_planks(512, 12, '#8e5735', 0.07, '#4a2817', 41, butts=2)),
+    ('deck', lambda: painted_planks(512, 6, '#b07b4a', 0.07, '#5e3c22', 42, butts=1, seam_w=0.035)),
+    ('cabin', lambda: painted_planks(512, 7, '#d8b47c', 0.05, '#8a6038', 43, vertical=True, butts=0, seam_w=0.03)),
+    ('cargo', lambda: painted_planks(256, 5, '#a8703f', 0.07, '#53331c', 44, butts=0)),
+    ('canvas', lambda: painted_canvas(1024, '#e6cfa3', '#b8996a', 45, (4, 1))),
+    ('sail', lambda: painted_canvas(512, '#ddb985', '#a8844f', 46, (4, 3))),
+    ('rope', lambda: painted_rope(256))]:
+    TX[name] = save_img(name + '_paint', fn(), True, False)
 print('TEXTURES DONE')
 
 # ---------------------------------------------------------------- materials
-def mat_pbr(name, tex, metallic=0.0, rough_mul=1.0, tint=None, emit=None, emit_strength=0.0):
+def mat_pbr(name, tex, metallic=0.0, rough=0.85):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
     bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
-    base, nrm, rgh = TX[tex]
-    tb = nt.nodes.new('ShaderNodeTexImage'); tb.image = base; tb.location = (-620, 300)
-    tn = nt.nodes.new('ShaderNodeTexImage'); tn.image = nrm; tn.location = (-620, 20)
-    tr = nt.nodes.new('ShaderNodeTexImage'); tr.image = rgh; tr.location = (-620, -260)
-    nm = nt.nodes.new('ShaderNodeNormalMap'); nm.location = (-330, 20)
-    nt.links.new(tn.outputs['Color'], nm.inputs['Color'])
-    nt.links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
+    tb = nt.nodes.new('ShaderNodeTexImage'); tb.image = TX[tex]; tb.location = (-620, 300)
     nt.links.new(tb.outputs['Color'], bsdf.inputs['Base Color'])
-    nt.links.new(tr.outputs['Color'], bsdf.inputs['Roughness'])
-    if tint:
-        mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'
-        mix.inputs['Factor'].default_value = tint[3]
-        mix.inputs[7].default_value = (*tint[:3], 1)
-        nt.links.new(tb.outputs['Color'], mix.inputs[6])
-        nt.links.new(mix.outputs[2], bsdf.inputs['Base Color'])
     bsdf.inputs['Metallic'].default_value = metallic
-    if emit:
-        for k in ('Emission Color', 'Emission'):
-            if k in bsdf.inputs:
-                bsdf.inputs[k].default_value = (*emit, 1); break
-        if 'Emission Strength' in bsdf.inputs:
-            bsdf.inputs['Emission Strength'].default_value = emit_strength
+    bsdf.inputs['Roughness'].default_value = rough
     return m
 
 M = {}
-M['canvas'] = mat_pbr('Canvas Envelope', 'canvas')
-M['sail'] = mat_pbr('Sail Canvas', 'sail')
-M['iron'] = mat_pbr('Forged Iron', 'iron', 0.35, tint=(0.62, 0.60, 0.58, 1.0))
-M['iron_dark'] = mat_pbr('Dark Iron', 'iron', 0.30, tint=(0.42, 0.40, 0.38, 1.0))
-M['brass'] = mat_pbr('Brass', 'brass', 0.55)
-M['rope'] = mat_pbr('Hemp Rope', 'rope')
-M['deck'] = mat_pbr('Deck Wood', 'deck')
-M['hull'] = mat_pbr('Hull Wood', 'hull')
-M['cabin'] = mat_pbr('Cabin Wood', 'cabin')
-M['cargo'] = mat_pbr('Cargo Wood', 'cargo')
+M['canvas'] = mat_pbr('Canvas Envelope', 'canvas', 0, 0.9)
+M['sail'] = mat_pbr('Sail Canvas', 'sail', 0, 0.9)
+M['rope'] = mat_pbr('Hemp Rope', 'rope', 0, 0.95)
+M['deck'] = mat_pbr('Deck Wood', 'deck', 0, 0.8)
+M['hull'] = mat_pbr('Hull Wood', 'hull', 0, 0.8)
+M['cabin'] = mat_pbr('Cabin Wood', 'cabin', 0, 0.8)
+M['cargo'] = mat_pbr('Cargo Wood', 'cargo', 0, 0.8)
 
 def mat_plain(name, color, rough=0.8, metal=0.0, emit=None, es=0.0, alpha=1.0):
     m = bpy.data.materials.new(name); m.use_nodes = True
@@ -264,8 +194,17 @@ def mat_plain(name, color, rough=0.8, metal=0.0, emit=None, es=0.0, alpha=1.0):
         m.blend_method = 'BLEND'
     return m
 
-M['glass'] = mat_plain('Lantern Glass', (1.0, 0.78, 0.45), 0.25, emit=(1.0, 0.66, 0.30), es=3.2)
-M['window'] = mat_plain('Cabin Window', (0.10, 0.13, 0.14), 0.04)   # plain glass (the game makes it see-through)
+def lin(hexstr): return tuple(float(c) ** 2.2 for c in rgb(hexstr))
+M['iron'] = mat_plain('Forged Iron', lin('#4a4a4f'), 0.55, 0.35)
+M['iron_dark'] = mat_plain('Dark Iron', lin('#34343a'), 0.6, 0.3)
+M['brass'] = mat_plain('Brass', lin('#d4a24e'), 0.35, 0.6)
+M['trim'] = mat_plain('Red Trim', lin('#a8402f'), 0.7)
+M['timber'] = mat_plain('Timber', lin('#8f5a36'), 0.75)                # posts, rails, beams, spokes: plain painted wood
+           # painted accent: gunwale cap, window and door frames
+M['glass'] = mat_plain('Lantern Glass', lin('#f2c27a'), 0.08, alpha=0.5)
+M['flame'] = mat_plain('Lantern Flame', (1.0, 0.75, 0.35), 0.5, emit=(1.0, 0.62, 0.22), es=6.0)
+M['wax'] = mat_plain('Candle Wax', lin('#efe2c4'), 0.6)
+M['window'] = mat_plain('Cabin Window', lin('#9fc4c4'), 0.04, alpha=0.35)   # the game makes it see-through
 M['dark'] = mat_plain('Soot Black', (0.045, 0.043, 0.040), 0.85)
 M['cloth'] = mat_plain('Wool Cloth', (0.36, 0.16, 0.11), 0.95)
 M['linen'] = mat_plain('Linen', (0.72, 0.66, 0.54), 0.92)
@@ -791,7 +730,7 @@ for i in range(30):
     u = 0.02 + 0.96 * i / 29
     y, z = hull_yz(u, 0.0, -1.02)
     keel_pts.append(V((hull_x(u), y, z - 0.02)))
-add_tube('Keel', keel_pts, 0.075, M['hull'], coll('Gondola'), sides=6)
+add_tube('Keel', keel_pts, 0.075, M['timber'], coll('Gondola'), sides=6)
 
 def hull_edge_pt(u, f):
     # f: 0 at gunwale, 1 at keel
@@ -813,7 +752,7 @@ for f in (0.16, 0.34, 0.52, 0.70):
             u = 0.03 + 0.94 * i / 25
             p = hull_edge_pt(u, f)
             pts.append(V((p.x, p.y * sy * 1.005, p.z)))
-        add_tube(f'Strake_{f}_{sy}', pts, 0.032, M['hull'], coll('Gondola'), sides=5)
+        add_tube(f'Strake_{f}_{sy}', pts, 0.032, M['timber'], coll('Gondola'), sides=5)
 
 # gunwale cap and rub rail
 for sy in (-1, 1):
@@ -822,7 +761,7 @@ for sy in (-1, 1):
         u = 0.01 + 0.98 * i / 39
         y, z = hull_yz(u, sy * 1.0, 0.0)
         pts.append(V((hull_x(u), y, z)))
-    add_tube(f'Gunwale_{sy}', pts, 0.095, M['hull'], coll('Gondola'), sides=8)
+    add_tube(f'Gunwale_{sy}', pts, 0.095, M['trim'], coll('Gondola'), sides=8)
     pts2 = []
     for i in range(30):
         u = 0.05 + 0.90 * i / 29
@@ -850,7 +789,7 @@ for poly in deck.data.polygons:
 # deck beams
 for bx in (-5.6, -3.6, -1.4, 0.8, 3.0, 5.2, 6.8):
     w = hull_w((bx - HULL_X0) / (HULL_X1 - HULL_X0)) - 0.05
-    box(f'Deck_Beam_{bx}', (bx, 0, DECK_Z - 0.045), (0.14, 2 * w, 0.10), M['hull'], 0.01, coll('Gondola'))
+    box(f'Deck_Beam_{bx}', (bx, 0, DECK_Z - 0.045), (0.14, 2 * w, 0.10), M['timber'], 0.01, coll('Gondola'))
 
 # railing around the open foredeck, with a gate in the port rail where the dock's gangplank meets it
 GATE_X0, GATE_X1 = 0.0, 1.4
@@ -866,7 +805,7 @@ for sy in (-1, 1):
         x += 0.92
 rail_posts = []
 for i, (x, y) in enumerate(post_pos):
-    rail_posts.append(cyl(f'Rail_Post_{i}', (x, y, DECK_Z + 0.48), 0.038, 0.96, M['hull'], 'Z', 8, coll('Gondola')))
+    rail_posts.append(cyl(f'Rail_Post_{i}', (x, y, DECK_Z + 0.48), 0.038, 0.96, M['timber'], 'Z', 8, coll('Gondola')))
 for sy in (-1, 1):
     for zz, rr in ((0.96, 0.045), (0.52, 0.034)):
         xs = [p[0] for p in post_pos if (p[1] > 0) == (sy > 0)]
@@ -878,7 +817,7 @@ for sy in (-1, 1):
                 w = hull_w(u) - 0.16
                 pts.append(V((x, sy * w, DECK_Z + zz)))
             if len(pts) > 1:
-                add_tube(f'Rail_{zz}_{sy}_{ri}', pts, rr, M['hull'], coll('Gondola'), sides=6)
+                add_tube(f'Rail_{zz}_{sy}_{ri}', pts, rr, M['timber'], coll('Gondola'), sides=6)
 # bow rail across the point
 bow_pts = []
 for k in range(9):
@@ -886,14 +825,14 @@ for k in range(9):
     u = 0.965
     w = hull_w(u) - 0.16
     bow_pts.append(V((hull_x(u) - abs(a) * 0.5, a * w, DECK_Z + 0.96)))
-add_tube('Rail_Bow', bow_pts, 0.045, M['hull'], coll('Gondola'), sides=6)
+add_tube('Rail_Bow', bow_pts, 0.045, M['timber'], coll('Gondola'), sides=6)
 
 # ship's wheel on the foredeck: a pedestal, and the wheel itself facing aft toward the helmsman
 # (axle fore-aft) with eight spokes that run out past the rim into turned hand grips
 WHEEL_C = V((-0.62, 0.0, DECK_Z + 1.08))
-box('Wheel_Pedestal', (-0.40, 0, DECK_Z + 0.52), (0.20, 0.24, 1.04), M['hull'], 0.02, coll('Gondola'))
-box('Wheel_Pedestal_Foot', (-0.40, 0, DECK_Z + 0.05), (0.42, 0.44, 0.10), M['hull'], 0.02, coll('Gondola'))
-box('Wheel_Pedestal_Cap', (-0.40, 0, DECK_Z + 1.08), (0.26, 0.30, 0.16), M['hull'], 0.02, coll('Gondola'))
+box('Wheel_Pedestal', (-0.40, 0, DECK_Z + 0.52), (0.20, 0.24, 1.04), M['timber'], 0.02, coll('Gondola'))
+box('Wheel_Pedestal_Foot', (-0.40, 0, DECK_Z + 0.05), (0.42, 0.44, 0.10), M['timber'], 0.02, coll('Gondola'))
+box('Wheel_Pedestal_Cap', (-0.40, 0, DECK_Z + 1.08), (0.26, 0.30, 0.16), M['timber'], 0.02, coll('Gondola'))
 cyl('Wheel_Axle', (-0.50, 0, WHEEL_C.z), 0.035, 0.22, M['iron'], 'X', 10, coll('Gondola'))
 wparts = []
 RIM_R = 0.40
@@ -901,7 +840,7 @@ ring_pts = []
 for k in range(33):
     a = k / 32 * TAU
     ring_pts.append(V((WHEEL_C.x, WHEEL_C.y + math.cos(a) * RIM_R, WHEEL_C.z + math.sin(a) * RIM_R)))
-wparts.append(add_tube('Wheel_Rim', ring_pts, 0.042, M['hull'], coll('Gondola'), sides=8))
+wparts.append(add_tube('Wheel_Rim', ring_pts, 0.042, M['timber'], coll('Gondola'), sides=8))
 ring2 = [V((WHEEL_C.x, WHEEL_C.y + math.cos(k / 32 * TAU) * 0.17, WHEEL_C.z + math.sin(k / 32 * TAU) * 0.17)) for k in range(33)]
 wparts.append(add_tube('Wheel_Inner_Ring', ring2, 0.022, M['brass'], coll('Gondola'), sides=6))
 def lathe(name, axis_dir, base, profile, mat, segs=10):
@@ -918,7 +857,7 @@ for k in range(8):
     a = k / 8 * TAU + TAU / 16
     d = V((0, math.cos(a), math.sin(a)))
     # spoke: hub to rim, thickening a little, then a turned grip beyond the rim
-    wparts.append(lathe(f'Wheel_Spoke_{k}', d, WHEEL_C, [(0.06, 0.020), (0.10, 0.026), (RIM_R - 0.02, 0.022), (RIM_R + 0.03, 0.024)], M['hull']))
+    wparts.append(lathe(f'Wheel_Spoke_{k}', d, WHEEL_C, [(0.06, 0.020), (0.10, 0.026), (RIM_R - 0.02, 0.022), (RIM_R + 0.03, 0.024)], M['timber']))
     wparts.append(lathe(f'Wheel_Grip_{k}', d, WHEEL_C, [(RIM_R + 0.03, 0.022), (RIM_R + 0.06, 0.030), (RIM_R + 0.09, 0.034), (RIM_R + 0.13, 0.028),
                                                         (RIM_R + 0.16, 0.032), (RIM_R + 0.19, 0.026), (RIM_R + 0.205, 0.012)], M['deck']))
 wparts.append(cyl('Wheel_Hub', WHEEL_C, 0.085, 0.14, M['brass'], 'X', 12, coll('Gondola')))
@@ -936,7 +875,7 @@ for u in (0.10, 0.27, 0.45, 0.63, 0.80, 0.92):
             pts.append(V((p.x, p.y * sy * 1.012, p.z)))
         add_tube(f'Hull_Strap_{u}_{sy}', pts, 0.048, M['iron_dark'], coll('Gondola'), sides=4)
 # bowsprit beam out over the bow
-add_tube('Hull_Bowsprit', [V((HULL_X1 - 1.4, 0, DECK_Z + 0.75)), V((HULL_X1 + 2.9, 0, DECK_Z + 1.55))], 0.12, M['hull'], coll('Gondola'), sides=8)
+add_tube('Hull_Bowsprit', [V((HULL_X1 - 1.4, 0, DECK_Z + 0.75)), V((HULL_X1 + 2.9, 0, DECK_Z + 1.55))], 0.12, M['timber'], coll('Gondola'), sides=8)
 cyl('Bowsprit_Cap', (HULL_X1 + 2.92, 0, DECK_Z + 1.56), 0.15, 0.12, M['iron_dark'], 'X', 10, coll('Gondola'))
 
 # ---------------------------------------------------------------- cabin
@@ -977,15 +916,20 @@ for sy in (-1, 1):
         box(f'Window_{sy}_{i}', (cx, (y0 + y1) / 2, (WIN_Z0 + WIN_Z1) / 2),
             (WIN_W, 0.02, WIN_Z1 - WIN_Z0), M['window'], 0, coll('Cabin'))
 
-# window frames on the outside
+# window frames on the outside: painted frames, a sill, crossed glazing bars (four panes), shutters folded back
 for sy in (-1, 1):
     for i, cx in enumerate(WIN_X):
-        yy = sy * (CY + 0.01)
-        box(f'WinFrame_T_{sy}_{i}', (cx, yy, WIN_Z1), (WIN_W + 0.12, 0.05, 0.06), M['cabin'], 0.008, coll('Cabin'))
-        box(f'WinFrame_B_{sy}_{i}', (cx, yy, WIN_Z0), (WIN_W + 0.12, 0.05, 0.06), M['cabin'], 0.008, coll('Cabin'))
-        box(f'WinFrame_L_{sy}_{i}', (cx - WIN_W / 2, yy, (WIN_Z0 + WIN_Z1) / 2), (0.06, 0.05, WIN_Z1 - WIN_Z0), M['cabin'], 0.008, coll('Cabin'))
-        box(f'WinFrame_R_{sy}_{i}', (cx + WIN_W / 2, yy, (WIN_Z0 + WIN_Z1) / 2), (0.06, 0.05, WIN_Z1 - WIN_Z0), M['cabin'], 0.008, coll('Cabin'))
-        box(f'WinMull_{sy}_{i}', (cx, yy, (WIN_Z0 + WIN_Z1) / 2), (0.045, 0.04, WIN_Z1 - WIN_Z0), M['cabin'], 0.005, coll('Cabin'))
+        yy = sy * (CY + 0.012)
+        zc = (WIN_Z0 + WIN_Z1) / 2
+        box(f'WinFrame_T_{sy}_{i}', (cx, yy, WIN_Z1 + 0.02), (WIN_W + 0.14, 0.06, 0.08), M['trim'], 0.01, coll('Cabin'))
+        box(f'WinFrame_B_{sy}_{i}', (cx, yy, WIN_Z0 - 0.01), (WIN_W + 0.10, 0.06, 0.06), M['trim'], 0.01, coll('Cabin'))
+        box(f'WinSill_{sy}_{i}', (cx, sy * (CY + 0.05), WIN_Z0 - 0.055), (WIN_W + 0.22, 0.12, 0.05), M['trim'], 0.012, coll('Cabin'))
+        for sx in (-1, 1):
+            box(f'WinFrame_{sx}_{sy}_{i}', (cx + sx * WIN_W / 2, yy, zc), (0.07, 0.06, WIN_Z1 - WIN_Z0), M['trim'], 0.01, coll('Cabin'))
+        box(f'WinMull_V_{sy}_{i}', (cx, yy, zc), (0.035, 0.035, WIN_Z1 - WIN_Z0), M['trim'], 0.005, coll('Cabin'))
+        box(f'WinMull_H_{sy}_{i}', (cx, yy, zc), (WIN_W, 0.035, 0.035), M['trim'], 0.005, coll('Cabin'))
+        # little iron latch and two shutter hinges on the frame
+        cyl(f'WinLatch_{sy}_{i}', (cx + 0.06, sy * (CY + 0.045), zc - 0.06), 0.012, 0.03, M['iron'], 'Y', 6, coll('Cabin'))
 
 # door frame and the open door
 box('DoorFrame_L', (CX1 + 0.01, DOOR_Y0, CZ0 + DOOR_H / 2), (0.08, 0.07, DOOR_H + 0.06), M['cabin'], 0.01, coll('Cabin'))
@@ -994,8 +938,11 @@ box('DoorFrame_T', (CX1 + 0.01, (DOOR_Y0 + DOOR_Y1) / 2, CZ0 + DOOR_H), (0.08, D
 door_parts = []
 door_parts.append(box('Door_Leaf', (CX1 + 0.05, DOOR_Y0 + 0.46, CZ0 + 1.0), (0.05, 0.90, 1.96), M['cabin'], 0.012, coll('Cabin')))
 for zz in (0.25, 0.75, 1.25, 1.72):
-    door_parts.append(box(f'Door_Batten_{zz}', (CX1 + 0.08, DOOR_Y0 + 0.46, CZ0 + zz), (0.02, 0.84, 0.10), M['hull'], 0.006, coll('Cabin')))
+    door_parts.append(box(f'Door_Batten_{zz}', (CX1 + 0.08, DOOR_Y0 + 0.46, CZ0 + zz), (0.02, 0.84, 0.10), M['timber'], 0.006, coll('Cabin')))
 door_parts.append(box('Door_Window', (CX1 + 0.08, DOOR_Y0 + 0.46, CZ0 + 1.58), (0.02, 0.50, 0.34), M['window'], 0, coll('Cabin')))
+door_parts.append(box('Door_WinFrame_T', (CX1 + 0.09, DOOR_Y0 + 0.46, CZ0 + 1.77), (0.03, 0.58, 0.05), M['trim'], 0.006, coll('Cabin')))
+door_parts.append(box('Door_WinFrame_B', (CX1 + 0.09, DOOR_Y0 + 0.46, CZ0 + 1.39), (0.03, 0.58, 0.05), M['trim'], 0.006, coll('Cabin')))
+door_parts.append(box('Door_WinBar', (CX1 + 0.09, DOOR_Y0 + 0.46, CZ0 + 1.58), (0.025, 0.025, 0.34), M['trim'], 0.004, coll('Cabin')))
 door_parts.append(cyl('Door_Handle', (CX1 + 0.11, DOOR_Y0 + 0.80, CZ0 + 1.02), 0.035, 0.09, M['brass'], 'X', 8, coll('Cabin')))
 door_parts.append(cyl('Door_Handle_In', (CX1 - 0.01, DOOR_Y0 + 0.80, CZ0 + 1.02), 0.035, 0.07, M['brass'], 'X', 8, coll('Cabin')))
 for zz in (0.35, 1.65):   # strap hinges on the hinge edge
@@ -1011,19 +958,19 @@ door.rotation_euler = (0, 0, 0)
 box('Cabin_Roof', ((CX0 + CX1) / 2, 0, CZ1 + 0.08), (CX1 - CX0 + 0.42, 2 * CY + 0.32, 0.16), M['cabin'], 0.02, coll('Cabin'))
 box('Cabin_Ceiling', ((CX0 + CX1) / 2, 0, CZ1 - 0.02), (CX1 - CX0 - 0.06, 2 * CY - 0.08, 0.04), M['cabin'], 0, coll('Cabin'))
 for bx in (-5.9, -4.5, -3.1, -1.7):
-    box(f'Roof_Beam_{bx}', (bx, 0, CZ1 + 0.19), (0.12, 2 * CY + 0.30, 0.09), M['hull'], 0.01, coll('Cabin'))
+    box(f'Roof_Beam_{bx}', (bx, 0, CZ1 + 0.19), (0.12, 2 * CY + 0.30, 0.09), M['timber'], 0.01, coll('Cabin'))
 
 # railed walk on the cabin roof (the stern castle)
 for i, xr in enumerate([-6.25 + k * 0.8 for k in range(7)]):
     for sy in (-1, 1):
-        cyl(f'Roof_Rail_Post_{i}_{sy}', (xr, sy * (CY + 0.08), CZ1 + 0.55), 0.035, 0.78, M['hull'], 'Z', 8, coll('Cabin'))
+        cyl(f'Roof_Rail_Post_{i}_{sy}', (xr, sy * (CY + 0.08), CZ1 + 0.55), 0.035, 0.78, M['timber'], 'Z', 8, coll('Cabin'))
 for sy in (-1, 1):
-    add_tube(f'Roof_Rail_{sy}', [V((-6.3, sy * (CY + 0.08), CZ1 + 0.92)), V((-1.35, sy * (CY + 0.08), CZ1 + 0.92))], 0.04, M['hull'], coll('Cabin'), sides=6)
-add_tube('Roof_Rail_Aft', [V((-6.3, -(CY + 0.08), CZ1 + 0.92)), V((-6.3, CY + 0.08, CZ1 + 0.92))], 0.04, M['hull'], coll('Cabin'), sides=6)
+    add_tube(f'Roof_Rail_{sy}', [V((-6.3, sy * (CY + 0.08), CZ1 + 0.92)), V((-1.35, sy * (CY + 0.08), CZ1 + 0.92))], 0.04, M['timber'], coll('Cabin'), sides=6)
+add_tube('Roof_Rail_Aft', [V((-6.3, -(CY + 0.08), CZ1 + 0.92)), V((-6.3, CY + 0.08, CZ1 + 0.92))], 0.04, M['timber'], coll('Cabin'), sides=6)
 
 # a plain roof hatch (the glazed skylight was removed)
 box('Roof_Hatch', (-4.05, 0, CZ1 + 0.22), (1.1, 0.95, 0.14), M['cabin'], 0.02, coll('Cabin'))
-box('Roof_Hatch_Lid', (-4.05, 0, CZ1 + 0.31), (1.0, 0.85, 0.05), M['hull'], 0.01, coll('Cabin'))
+box('Roof_Hatch_Lid', (-4.05, 0, CZ1 + 0.31), (1.0, 0.85, 0.05), M['timber'], 0.01, coll('Cabin'))
 cyl('Roof_Hatch_Ring', (-4.05, -0.3, CZ1 + 0.35), 0.06, 0.03, M['iron_dark'], 'Z', 10, coll('Cabin'))
 
 # ---------------------------------------------------------------- interior
@@ -1033,7 +980,7 @@ INT = coll('Interior')
 box('Int_Table_Top', (-3.55, 0.55, 9.56), (1.05, 0.66, 0.06), M['cabin'], 0.012, INT)
 for dx in (-0.44, 0.44):
     for dy in (-0.24, 0.24):
-        box(f'Int_Table_Leg_{dx}_{dy}', (-3.55 + dx, 0.55 + dy, 9.27), (0.06, 0.06, 0.56), M['hull'], 0.006, INT)
+        box(f'Int_Table_Leg_{dx}_{dy}', (-3.55 + dx, 0.55 + dy, 9.27), (0.06, 0.06, 0.56), M['timber'], 0.006, INT)
 box('Int_Table_Runner', (-3.55, 0.55, 9.50), (0.95, 0.56, 0.02), M['linen'], 0, INT)
 cyl('Int_Mug', (-3.30, 0.72, 9.64), 0.055, 0.11, M['linen'], 'Z', 10, INT)
 cyl('Int_Bottle', (-3.82, 0.40, 9.72), 0.05, 0.28, M['water'], 'Z', 10, INT)
@@ -1045,13 +992,13 @@ for sy in (-1, 1):
     box(f'Int_Bench_{sy}', (-3.55, y, 9.30), (1.95, 0.44, 0.10), M['cabin'], 0.012, INT)
     box(f'Int_Bench_Back_{sy}', (-3.55, y + sy * 0.19, 9.70), (1.95, 0.08, 0.62), M['cabin'], 0.012, INT)
     for dx in (-0.85, 0.85):
-        box(f'Int_Bench_Leg_{sy}_{dx}', (-3.55 + dx, y, 9.13), (0.08, 0.36, 0.36), M['hull'], 0.006, INT)
+        box(f'Int_Bench_Leg_{sy}_{dx}', (-3.55 + dx, y, 9.13), (0.08, 0.36, 0.36), M['timber'], 0.006, INT)
 
 # bunk in the stern
 box('Int_Bunk_Frame', (-5.45, -0.35, 9.32), (1.30, 1.02, 0.12), M['cabin'], 0.012, INT)
 for dx in (-0.58, 0.58):
     for dy in (-0.44, 0.44):
-        box(f'Int_Bunk_Leg_{dx}_{dy}', (-5.45 + dx, -0.35 + dy, 9.15), (0.09, 0.09, 0.26), M['hull'], 0.006, INT)
+        box(f'Int_Bunk_Leg_{dx}_{dy}', (-5.45 + dx, -0.35 + dy, 9.15), (0.09, 0.09, 0.26), M['timber'], 0.006, INT)
 box('Int_Mattress', (-5.45, -0.35, 9.45), (1.22, 0.94, 0.16), M['linen'], 0.03, INT)
 box('Int_Blanket', (-5.30, -0.35, 9.55), (0.90, 0.96, 0.06), M['cloth'], 0.02, INT)
 box('Int_Pillow', (-5.92, -0.35, 9.56), (0.34, 0.70, 0.14), M['linen'], 0.05, INT)
@@ -1062,7 +1009,7 @@ cyl('Int_Stove_Top', (-5.55, 0.95, 9.62), 0.28, 0.05, M['iron_dark'], 'Z', 14, I
 box('Int_Stove_Door', (-5.55, 0.95 - 0.27, 9.20), (0.20, 0.03, 0.24), M['dark'], 0, INT)
 cyl('Int_Stove_Pipe', (-5.55, 0.95, 10.45), 0.085, 1.65, M['iron'], 'Z', 10, INT)
 cyl('Int_Stove_Pipe_Cap', (-5.55, 0.95, 11.10), 0.14, 0.08, M['iron_dark'], 'Z', 10, INT)
-box('Int_Coal_Box', (-5.75, 0.35, DECK_Z + 0.18), (0.38, 0.34, 0.36), M['hull'], 0.01, INT)
+box('Int_Coal_Box', (-5.75, 0.35, DECK_Z + 0.18), (0.38, 0.34, 0.36), M['timber'], 0.01, INT)
 
 # shelf and clutter on the aft wall
 box('Int_Shelf', (-6.02, 0.0, 10.35), (0.22, 1.55, 0.05), M['cabin'], 0.008, INT)
@@ -1078,7 +1025,7 @@ cyl('Int_Lamp_Base', (-3.40, 0.15, 10.58), 0.09, 0.04, M['iron'], 'Z', 8, INT)
 
 # rug, chest, small crate
 box('Int_Rug', (-3.45, 0.10, 8.885), (1.70, 1.02, 0.02), M['cloth'], 0, INT)
-box('Int_Chest', (-2.05, -0.92, DECK_Z + 0.23), (0.72, 0.46, 0.46), M['hull'], 0.012, INT)
+box('Int_Chest', (-2.05, -0.92, DECK_Z + 0.23), (0.72, 0.46, 0.46), M['timber'], 0.012, INT)
 box('Int_Chest_Lid', (-2.05, -0.92, DECK_Z + 0.48), (0.74, 0.48, 0.06), M['cabin'], 0.01, INT)
 for dx in (-0.30, 0.30):
     box(f'Int_Chest_Band_{dx}', (-2.05 + dx, -0.92, DECK_Z + 0.26), (0.05, 0.50, 0.52), M['iron_dark'], 0.005, INT)
@@ -1121,11 +1068,11 @@ def crate(name, loc, s=0.72, rot=0.0):
                              (b, b, s + 0.01), M['hull'], 0.004, PROP))
     for dz in (b / 2, s - b / 2):
         for dy in (-1, 1):
-            parts.append(box(f'{name}_RailX_{dz}_{dy}', (0, dy * (s / 2 - b / 2), dz), (s + 0.01, b, b), M['hull'], 0.004, PROP))
+            parts.append(box(f'{name}_RailX_{dz}_{dy}', (0, dy * (s / 2 - b / 2), dz), (s + 0.01, b, b), M['timber'], 0.004, PROP))
         for dx in (-1, 1):
-            parts.append(box(f'{name}_RailY_{dz}_{dx}', (dx * (s / 2 - b / 2), 0, dz), (b, s + 0.01, b), M['hull'], 0.004, PROP))
+            parts.append(box(f'{name}_RailY_{dz}_{dx}', (dx * (s / 2 - b / 2), 0, dz), (b, s + 0.01, b), M['timber'], 0.004, PROP))
     for dz in (s * 0.28, s * 0.72):
-        parts.append(box(f'{name}_Brace_{dz}', (0, -s / 2 - 0.005, dz), (s * 0.92, 0.02, 0.075), M['hull'], 0.003, PROP))
+        parts.append(box(f'{name}_Brace_{dz}', (0, -s / 2 - 0.005, dz), (s * 0.92, 0.02, 0.075), M['timber'], 0.003, PROP))
     ob = join(parts, name)
     ob.location = loc; ob.rotation_euler = (0, 0, rot)
     box_uv(ob, 1.0)
@@ -1165,21 +1112,43 @@ def bucket(name, loc, rot=0.0):
 # ---------------------------------------------------------------- lanterns
 print('BUILDING LANTERNS')
 LANTERNS = []   # (name, eye, chain length): the game hangs its own lantern model at each of these
+def frustum(name, z0, z1, r0, r1, mat, n=6, rot=0.0, cap=True):
+    """an n-sided frustum along Z from (z0, r0) to (z1, r1), flat-shaded: stylized lantern parts"""
+    a = [rot + k * TAU / n for k in range(n)]
+    verts = [(r0 * math.cos(t), r0 * math.sin(t), z0) for t in a] + [(r1 * math.cos(t), r1 * math.sin(t), z1) for t in a]
+    faces = [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)]
+    if cap: faces += [tuple(reversed(range(n))), tuple(range(n, 2 * n))]
+    return new_obj(name, verts, faces, mat, False, None, COLL)
+
 def lantern(name, loc, chain_len, parent=None):
+    """A chunky hexagonal ship's lantern: peaked roof with a finial and carry ring, frame posts, wire guards,
+    six glass panes, a candle on its dish inside (the flame lights at night)."""
     LANTERNS.append((name, V(loc), chain_len))
     parts = []
     top = -chain_len
-    parts.append(add_tube(name + '_Chain', [(0, 0, 0), (0, 0, top + 0.20)], 0.014, M['iron'], COLL, sides=5))
-    parts.append(cyl(name + '_Ring', (0, 0, top + 0.24), 0.065, 0.03, M['brass'], 'Z', 10, COLL))
-    parts.append(cyl(name + '_Cap', (0, 0, top + 0.17), 0.27, 0.09, M['iron'], 'Z', 8, COLL, r2=0.11))
-    parts.append(cyl(name + '_CapTop', (0, 0, top + 0.18), 0.055, 0.06, M['iron'], 'Z', 8, COLL))
-    h = 0.46; w = 0.195
-    for dx in (-w, w):
-        for dy in (-w, w):
-            parts.append(box(f'{name}_Post_{dx}_{dy}', (dx, dy, top - h / 2), (0.035, 0.035, h), M['iron'], 0.004, COLL))
-    parts.append(box(name + '_Glass', (0, 0, top - h / 2), (2 * w - 0.03, 2 * w - 0.03, h - 0.03), M['glass'], 0, COLL))
-    parts.append(cyl(name + '_Base', (0, 0, top - h - 0.02), 0.25, 0.07, M['iron'], 'Z', 8, COLL, r2=0.19))
-    parts.append(cyl(name + '_Foot', (0, 0, top - h - 0.08), 0.11, 0.05, M['iron'], 'Z', 8, COLL))
+    R = 0.19; rot = math.pi / 6
+    parts.append(add_tube(name + '_Chain', [(0, 0, 0), (0, 0, top + 0.36)], 0.014, M['iron'], COLL, sides=5))
+    ring = [V((0.065 * math.sin(t), 0, top + 0.30 + 0.065 * math.cos(t))) for t in np.linspace(0, TAU, 17)]
+    parts.append(add_tube(name + '_Ring', ring, 0.013, M['brass'], COLL, sides=6))
+    parts.append(sphere(name + '_Finial', (0, 0, top + 0.225), 0.032, M['brass'], COLL, segs=10, rings=6))
+    parts.append(frustum(name + '_Roof', top + 0.045, top + 0.20, R + 0.075, 0.035, M['iron'], 6, rot))
+    parts.append(frustum(name + '_Eave', top + 0.015, top + 0.05, R + 0.06, R + 0.085, M['iron'], 6, rot))
+    parts.append(frustum(name + '_TopBand', top - 0.03, top + 0.02, R + 0.02, R + 0.02, M['brass'], 6, rot))
+    h0, h1 = top - 0.43, top - 0.03
+    parts.append(frustum(name + '_Glass', h0, h1, R - 0.012, R - 0.012, M['glass'], 6, rot))
+    for k in range(6):
+        t = rot + k * TAU / 6
+        parts.append(add_tube(f'{name}_Post_{k}', [V((R * math.cos(t), R * math.sin(t), h0)), V((R * math.cos(t), R * math.sin(t), h1))], 0.016, M['iron'], COLL, sides=5))
+    for zz in (top - 0.15, top - 0.31):   # wire guards round the glass
+        g = [V(((R + 0.025) * math.cos(rot + k * TAU / 6), (R + 0.025) * math.sin(rot + k * TAU / 6), zz)) for k in range(7)]
+        parts.append(add_tube(f'{name}_Guard_{zz:.2f}', g, 0.007, M['iron'], COLL, sides=4))
+    parts.append(frustum(name + '_BotBand', h0 - 0.03, h0 + 0.01, R + 0.025, R + 0.025, M['brass'], 6, rot))
+    parts.append(frustum(name + '_Dish', h0 - 0.10, h0 - 0.03, R - 0.06, R + 0.035, M['iron'], 6, rot))
+    parts.append(sphere(name + '_Foot', (0, 0, h0 - 0.115), 0.035, M['iron'], COLL, segs=8, rings=5))
+    # the candle and its flame (a soft teardrop)
+    parts.append(cyl(name + '_Candle', (0, 0, h0 + 0.075), 0.038, 0.15, M['wax'], 'Z', 10, COLL))
+    parts.append(cyl(name + '_Wick', (0, 0, h0 + 0.16), 0.004, 0.03, M['dark'], 'Z', 4, COLL))
+    parts.append(sphere(name + '_Flame', (0, 0, h0 + 0.205), 0.022, M['flame'], COLL, segs=10, rings=7, scale=(1, 1, 2.1)))
     ob = join(parts, name)
     ob.location = loc
     if parent: ob.parent = parent
@@ -1196,9 +1165,9 @@ OUTRIG = []
 for sy, side in ((-1, 'Starboard'), (1, 'Port')):
     y0 = sy * 1.86
     y1 = sy * 3.45
-    add_tube(f'Outrigger_{side}_Beam', [(-2.55, y0, 8.42), (-2.55, y1, 8.42)], 0.075, M['hull'], coll('Details'), sides=8)
-    add_tube(f'Outrigger_{side}_Brace', [(-1.25, y0 * 0.98, 9.10), (-2.50, y1 * 0.92, 8.45)], 0.045, M['hull'], coll('Details'), sides=6)
-    add_tube(f'Outrigger_{side}_Brace2', [(-3.75, y0 * 0.98, 9.10), (-2.62, y1 * 0.92, 8.45)], 0.045, M['hull'], coll('Details'), sides=6)
+    add_tube(f'Outrigger_{side}_Beam', [(-2.55, y0, 8.42), (-2.55, y1, 8.42)], 0.075, M['timber'], coll('Details'), sides=8)
+    add_tube(f'Outrigger_{side}_Brace', [(-1.25, y0 * 0.98, 9.10), (-2.50, y1 * 0.92, 8.45)], 0.045, M['timber'], coll('Details'), sides=6)
+    add_tube(f'Outrigger_{side}_Brace2', [(-3.75, y0 * 0.98, 9.10), (-2.62, y1 * 0.92, 8.45)], 0.045, M['timber'], coll('Details'), sides=6)
     box(f'Outrigger_{side}_Bracket', (-2.55, sy * 1.78, 8.55), (0.42, 0.24, 0.34), M['iron_dark'], 0.02, coll('Details'))
     cyl(f'Outrigger_{side}_Eye', (-2.55, y1, 8.36), 0.05, 0.10, M['iron'], 'Z', 8, coll('Details'))
     l = lantern(f'Lantern_{side}', (-2.55, y1, 8.34), 1.10)
@@ -1420,6 +1389,8 @@ if 'render' in ARGS:
     shot(cam, 'front', (70, 0, 15), (0, 0, 13.2), 70)
     shot(cam, 'back', (-74, 4, 16), (0, 0, 13.4), 70)
     shot(cam, 'deck', (6.2, 0.0, 10.15), (-2.6, 0.15, 9.55), 26, (1200, 800))
+    shot(cam, 'lantern', (12.2, -1.3, 9.9), (10.6, 0, 9.35), 40, (900, 900))
+    shot(cam, 'windows', (-3.8, 6.5, 10.2), (-3.8, 1.3, 9.95), 30, (1200, 800))
 
 if 'floatcheck' in ARGS:
     exec(open(ARGS[ARGS.index('floatcheck') + 1]).read())

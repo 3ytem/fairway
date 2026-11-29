@@ -57,11 +57,13 @@ def mat(name, base, nrm=None, rgh=None, metallic=0.0, rough=0.8, tint=None):
 
 def wood_set(pid):
     return [img(os.path.join(WOOD, f'{pid}_{s}.jpg'), s == 'Diffuse') for s in ('Diffuse', 'nor_gl', 'Rough')]
+# stylized: painted textures from blender/paint.py (no photo wood)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import paint
 M = {
-    'planks': mat('Dock Planks', *wood_set('planks_brown_10'), tint=(0.86, 0.82, 0.76)),
-    'timber': mat('Dock Timber', *wood_set('weathered_brown_planks')),
-    'iron': mat('Dock Iron', img(os.path.join(TEX, 'iron_base.jpg'), True), img(os.path.join(TEX, 'iron_nrm.png'), False), None, 0.35, 0.6, tint=(0.45, 0.43, 0.41)),
-    'rope': mat('Dock Rope', img(os.path.join(TEX, 'rope_base.jpg'), True), img(os.path.join(TEX, 'rope_nrm.png'), False), None, 0.0, 0.9),
+    'planks': paint.textured('Dock Planks', paint.save('dock_planks_paint', paint.planks(512, 6, '#b07b4a', 0.07, '#5e3c22', 61, butts=1), TEX)),
+    'timber': paint.textured('Dock Timber', paint.save('dock_timber_paint', paint.planks(256, 4, '#8f5a36', 0.05, '#5a3520', 62, butts=0, seam_w=0.02), TEX)),
+    'iron': paint.plain('Dock Iron', paint.PAL['iron'], 0.55, 0.35),
+    'rope': paint.textured('Dock Rope', paint.save('dock_rope_paint', paint.rope(256), TEX), 0.95),
 }
 
 # ---------------------------------------------------------------- helpers

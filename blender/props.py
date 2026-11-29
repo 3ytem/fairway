@@ -81,28 +81,15 @@ def tex_rope(size):
     col = rgb('#8d7649') * (0.72 + 0.34 * tw[..., None] + 0.12 * n[..., None])
     return col, 0.7 * tw + 0.3 * n, 0.88 + 0.06 * n
 
-TX = {}
-for name, fn, s in [('staves', lambda z: tex_planks(z, '#6a4a2b', '#2a1b10', 16, 3, 0, 0.35), 2.6),
-                    ('boards', lambda z: tex_planks(z, '#7a5a38', '#2d1f12', 5, 7, 0, 0.3), 2.4),
-                    ('lid', lambda z: tex_planks(z, '#6e4f30', '#2a1b10', 6, 11, 0, 0.4), 2.4),
-                    ('iron', tex_iron, 3.0), ('burlap', tex_burlap, 2.0), ('rope', tex_rope, 2.0)]:
-    col, hgt, rough = fn(512)
-    TX[name] = (save(name + '_base', col, True), save(name + '_nrm', nrm_from(hgt, s), False), save(name + '_rgh', np.repeat(rough[..., None], 3, 2), False))
-
-def material(name, tex, metal=0.0):
-    m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree
-    b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
-    base, nrm, rgh = TX[tex]
-    tb = nt.nodes.new('ShaderNodeTexImage'); tb.image = base
-    tn = nt.nodes.new('ShaderNodeTexImage'); tn.image = nrm
-    tr = nt.nodes.new('ShaderNodeTexImage'); tr.image = rgh
-    nm = nt.nodes.new('ShaderNodeNormalMap')
-    nt.links.new(tn.outputs['Color'], nm.inputs['Color']); nt.links.new(nm.outputs['Normal'], b.inputs['Normal'])
-    nt.links.new(tb.outputs['Color'], b.inputs['Base Color']); nt.links.new(tr.outputs['Color'], b.inputs['Roughness'])
-    b.inputs['Metallic'].default_value = metal
-    return m
-M = {'staves': material('Prop Staves', 'staves'), 'boards': material('Prop Boards', 'boards'), 'lid': material('Prop Lid', 'lid'),
-     'iron': material('Prop Iron', 'iron', 0.4), 'burlap': material('Prop Burlap', 'burlap'), 'rope': material('Prop Rope', 'rope')}
+# stylized: painted textures from blender/paint.py (no photo wood, no noise, no normal/roughness maps)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import paint
+TX = {'staves': paint.save('staves_paint', paint.planks(256, 12, '#a86a3c', 0.08, '#5a3520', 3, vertical=False, butts=0, seam_w=0.05), TEXDIR),
+      'boards': paint.save('boards_paint', paint.planks(256, 5, '#b98349', 0.07, '#5e3c22', 7, butts=0), TEXDIR),
+      'lid': paint.save('lid_paint', paint.planks(256, 6, '#9c6438', 0.07, '#53331c', 11, butts=0), TEXDIR),
+      'burlap': paint.save('burlap_paint', paint.cloth(256, '#cfb07a', '#9d8050', 5, (2, 2)), TEXDIR),
+      'rope': paint.save('rope_paint', paint.rope(256), TEXDIR)}
+M = {'staves': paint.textured('Prop Staves', TX['staves']), 'boards': paint.textured('Prop Boards', TX['boards']), 'lid': paint.textured('Prop Lid', TX['lid']),
+     'iron': paint.plain('Prop Iron', paint.PAL['iron'], 0.55, 0.35), 'burlap': paint.textured('Prop Burlap', TX['burlap'], 0.95), 'rope': paint.textured('Prop Rope', TX['rope'], 0.95)}
 
 # ---------------------------------------------------------------- mesh building
 class MB:

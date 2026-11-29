@@ -4,7 +4,7 @@ import puppeteer from 'puppeteer-core';
 const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal'] });
 const p = await b.newPage(); await p.setViewport({ width: 960, height: 540 });
 const errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('404')) errs.push(m.text()); });
-await p.goto('http://localhost:5173/?scale=1', { waitUntil: 'load' });
+await p.goto('http://localhost:5173/?scale=1' + (process.env.HOUR ? '&hour=' + process.env.HOUR : ''), { waitUntil: 'load' });
 await p.waitForFunction(() => document.getElementById('status')?.textContent.includes('Click'), { timeout: 180000 });
 await p.evaluate(() => { document.getElementById('overlay').classList.add('hidden'); });
 const views = JSON.parse(process.argv[2]);

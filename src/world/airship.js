@@ -69,7 +69,7 @@ export async function makeAirship(asset, scene, world, audio) {
   ]);
   const bake = world.D.textures.bake, half = world.D.half;
   // the small parts ship without textures; they share the body's materials (matched by name)
-  const shared = new Map(), lampMats = new Set();
+  const shared = new Map(), lampMats = new Set(), flameMats = new Set();
   body.scene.traverse((c) => { if (c.isMesh) for (const m of [].concat(c.material)) shared.set(m.name, m); });
   const fix = (root, key, share = false) => root.traverse((c) => {
     if (!c.isMesh) return;
@@ -78,8 +78,10 @@ export async function makeAirship(asset, scene, world, audio) {
     const m = c.material;
     if (m && m.isMeshStandardMaterial && !m.userData.fw) {
       m.userData.fw = true;
-      if (/window/i.test(m.name)) { m.transparent = true; m.opacity = 0.22; m.depthWrite = false; m.roughness = 0.04; m.metalness = 0; m.color.setRGB(0.5, 0.58, 0.62); m.envMapIntensity = 1.6; }
-      else if (/glass/i.test(m.name)) { m.color.setRGB(0.30, 0.22, 0.13); m.roughness = 0.15; m.emissive = new THREE.Color(1.0, 0.62, 0.28); m.emissiveIntensity = 0.0; lampMats.add(m); }
+      // stylized glass: tinted, glossy, see-through; by day it only catches the sky, at night the candles light it
+      if (/window/i.test(m.name)) { m.transparent = true; m.opacity = 0.3; m.depthWrite = false; m.roughness = 0.05; m.metalness = 0; m.color.setRGB(0.62, 0.78, 0.78); m.envMapIntensity = 1.4; }
+      else if (/glass/i.test(m.name)) { m.transparent = true; m.opacity = 0.42; m.depthWrite = false; m.roughness = 0.06; m.metalness = 0; m.color.setRGB(0.95, 0.72, 0.42); m.envMapIntensity = 1.3; m.emissive = new THREE.Color(1.0, 0.62, 0.28); m.emissiveIntensity = 0.0; lampMats.add(m); }
+      else if (/flame/i.test(m.name)) { m.color.setRGB(1, 0.8, 0.45); m.emissive = new THREE.Color(1.0, 0.6, 0.2); m.emissiveIntensity = 0; m.toneMapped = false; flameMats.add(m); }
       patchMaterial(m, bake, half, { key, aoStrength: '0.0' });
     }
   });
@@ -320,7 +322,12 @@ export async function makeAirship(asset, scene, world, audio) {
       return out;
     },
     // lantern glass glow (0 by day, 1 at night)
-    setLampGlow(k) { for (const m of lampMats) m.emissiveIntensity = 2.6 * k; },
+    setLampGlow(k) {
+      for (const m of lampMats) m.emissiveIntensity = 0.9 * k;
+      // the candles are lit from dusk; the flame flickers a little
+      const fl = 0.85 + 0.15 * Math.sin(performance.now() * 0.017) * Math.sin(performance.now() * 0.0063);
+      for (const m of flameMats) { m.emissiveIntensity = 5.0 * k * fl; m.visible = k > 0.04; }
+    },
     faceToward(localDir) { const d = localDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), S.yaw); return Math.atan2(d.x, d.z); },
     helmWorld() { return this.toWorld(HELM.clone()); },
     wheelWorld() { return this.toWorld(WHEEL.clone()); },
