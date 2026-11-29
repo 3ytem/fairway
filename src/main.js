@@ -15,6 +15,7 @@ import { createDebug } from './debug.js';
 import { makeAirship } from './world/airship.js';
 import { DayNight } from './world/daynight.js';
 import { makeWorms } from './world/worm.js';
+import { makeScorpions } from './world/scorpion.js';
 
 const canvas = document.getElementById('game');
 const overlay = document.getElementById('overlay');
@@ -56,7 +57,11 @@ let world, post, clouds, reflection, airship;
 let mode = 'walk', climb = null, helmW = 0, swallow = null;
 const fadeEl = document.createElement('div');
 fadeEl.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:40;transition:none';
-document.body.appendChild(fadeEl);     // walk | climb (rope ladder) | pilot (at the airship's wheel)
+document.body.appendChild(fadeEl);
+let hurtT = 0;
+const hurtEl = document.createElement('div');
+hurtEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:39;opacity:0;background:radial-gradient(ellipse at center, rgba(120,0,0,0) 45%, rgba(140,10,0,0.9) 100%)';
+document.body.appendChild(hurtEl);     // walk | climb (rope ladder) | pilot (at the airship's wheel)
 // the ground the traveler stands on: the island, or the airship's deck when aboard
 const env = {
   groundHeight(x, z) {
@@ -118,6 +123,7 @@ async function start() {
   world.airship = airship;
   status.textContent = 'Listening to the sand…';
   world.worms = await makeWorms(asset, scene, world, audio).catch((e) => { console.warn('worms', e); return null; });
+  world.scorpions = await makeScorpions(asset, scene, world, audio).catch((e) => { console.warn('scorpions', e); return null; });
   if (airship) cam.collideHook = (f, p) => airship.cameraClip(f, p);
   scene.add(hero.root);
   const sp = world.meta.spawn;
@@ -149,7 +155,7 @@ async function start() {
   const wind = new THREE.Vector3(1.4, 0, 0.5);
   const flags = { clouds: true, reflections: true };
   renderer.info.autoReset = false;
-  window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags, dayNight };
+  window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags, dayNight, mode: () => mode };
   const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms(), dayNight });
   window.__fw.dbg = dbg;
   renderer.setAnimationLoop(() => {
@@ -186,6 +192,17 @@ async function start() {
         W.swallowed = false;
       }
     }
+    if (world.scorpions) {
+      const onFoot = mode === 'walk' && ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z) < 3;
+      const hit = world.scorpions.update(dt, ctl, onFoot);
+      if (hit && !dbg.fly) {
+        // thrown by a claw or the sting
+        ctl.vel.x += hit.dir.x * 7.5 * hit.force; ctl.vel.z += hit.dir.z * 7.5 * hit.force; ctl.vel.y = 4.2 * hit.force;
+        ctl.grounded = false; ctl.airT = 0.2; cam.shake = Math.max(cam.shake, 1.2 * hit.force);
+        hurtT = 0.6;
+      }
+    }
+    if (hurtT > 0) { hurtT -= dt; hurtEl.style.opacity = String(Math.max(0, hurtT / 0.6) * 0.45); }
     if (swallow) {
       swallow.t += dt;
       fadeEl.style.opacity = String(Math.min(1, swallow.t / 0.5) * (1 - THREE.MathUtils.smoothstep(swallow.t, 3.2, 4.5)));

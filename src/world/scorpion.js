@@ -1,0 +1,128 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { patchMaterial } from './atmosphere.js';
+
+// Giant scorpions (human sized) on the rocky edges of the wastes. They wander near their nests; a
+// traveler on foot within ~30 m is noticed: a hiss, the tail goes up, the claws open, and it comes,
+// fast on the sand but a little slower than a running traveler. Caught, you are thrown by a claw or
+// the sting. Animation is procedural on the model's joints (blender/scorpion.py).
+const TAU = Math.PI * 2;
+const NOTICE = 30, GIVE_UP = 55, CHASE = 4.1, WANDER = 0.9, REACH = 2.3;
+
+export async function makeScorpions(asset, scene, world, audio) {
+  const nests = world.meta2?.nests || [];
+  if (!nests.length) return null;
+  const gltf = await new GLTFLoader().loadAsync(asset('models/scorpion.glb'));
+  gltf.scene.traverse((c) => {
+    if (!c.isMesh) return; c.castShadow = true; c.receiveShadow = true;
+    const m = c.material; if (m.isMeshStandardMaterial && !m.userData.fw) { m.userData.fw = true; if (/chitin/i.test(m.name)) { m.roughness = 0.34; m.envMapIntensity = 0.7; m.color.setRGB(0.075, 0.048, 0.028); } patchMaterial(m, world.D.textures.bake, world.D.half, { key: 'scorp', aoStrength: '0.3' }); }
+  });
+  const list = [];
+  const G = (x, z) => world.groundHeight(x, z);
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (const [nx, nz] of nests) for (let k = 0; k < 2; k++) {
+    const root = gltf.scene.clone(true);
+    const J = (n) => root.getObjectByName(n);
+    const s = {
+      root, nest: [nx, nz], pos: new THREE.Vector3(nx + (rnd() - 0.5) * 30, 0, nz + (rnd() - 0.5) * 30), yaw: rnd() * TAU,
+      speed: 0, mode: 'wander', t: rnd() * 10, target: null, gait: rnd(), alert: 0, atk: 0, atkT: 0, cool: 0, hissT: 0, chaseT: 0,
+      tail: [1, 2, 3, 4, 5].map((i) => J(`Scorp_Tail_${i}`)).concat([J('Scorp_Sting')]),
+      arms: ['L', 'R'].map((L) => ({ a1: J(`Scorp_Arm_${L}_1`), a2: J(`Scorp_Arm_${L}_2`), claw: J(`Scorp_Arm_${L}_Claw`), fing: J(`Scorp_Arm_${L}_Finger`), side: L === 'L' ? 1 : -1 })),
+      legs: [],
+      scale: 0.9 + rnd() * 0.35,
+    };
+    for (const L of ['L', 'R']) for (let i = 1; i <= 4; i++) s.legs.push({ f: J(`Scorp_Leg_${L}${i}_1`), t: J(`Scorp_Leg_${L}${i}_2`), side: L === 'L' ? 1 : -1, i, ph: ((i + (L === 'L' ? 0 : 1)) % 2) * 0.5 });
+    root.scale.setScalar(s.scale);
+    s.pos.y = G(s.pos.x, s.pos.z);
+    scene.add(root); root.visible = false;
+    list.push(s);
+  }
+  const tmpN = new THREE.Vector3();
+  const api = {
+    list,
+    // player: Controller; returns a hit {dir, force} when one connects
+    update(dt, ctl, onFoot) {
+      const P = ctl.pos;
+      let hit = null;
+      for (const s of list) {
+        const dx = P.x - s.pos.x, dz = P.z - s.pos.z, d = Math.hypot(dx, dz);
+        const near = d < 350;
+        s.root.visible = near;
+        if (!near) continue;
+        s.t += dt; s.cool -= dt;
+        const toP = Math.atan2(dx, dz);
+        // ---- mind
+        if (s.mode === 'wander') {
+          if (!s.target || Math.hypot(s.target[0] - s.pos.x, s.target[1] - s.pos.z) < 2 || s.t > 9) {
+            const a = rnd() * TAU, r = 6 + rnd() * 28; s.target = [s.nest[0] + Math.cos(a) * r, s.nest[1] + Math.sin(a) * r]; s.t = 0;
+          }
+          if (onFoot && d < NOTICE && Math.abs(P.y - s.pos.y) < 9) { s.mode = 'alert'; s.t = 0; s.chaseT = 0; audio?.shot('scorp_hiss', { vol: 0.9 * (1 - d / 60), rate: 0.9 + rnd() * 0.25 }); }
+        } else if (s.mode === 'alert') {
+          if (s.t > 0.8) { s.mode = 'chase'; s.t = 0; }
+        } else if (s.mode === 'chase') {
+          s.chaseT += dt;
+          if (!onFoot || d > GIVE_UP || s.chaseT > 26 || Math.hypot(s.pos.x - s.nest[0], s.pos.z - s.nest[1]) > 160) { s.mode = 'wander'; s.target = null; }
+          else if (d < REACH && s.cool <= 0) { s.mode = 'attack'; s.atk = rnd() < 0.55 ? 'claw' : 'sting'; s.atkT = 0; s.hitDone = false; }
+          s.hissT -= dt; if (s.hissT <= 0) { s.hissT = 3 + rnd() * 4; audio?.shot('scorp_hiss', { vol: 0.5 * (1 - d / 60), rate: 1.0 + rnd() * 0.3 }); }
+        } else if (s.mode === 'attack') {
+          s.atkT += dt;
+          const hitAt = s.atk === 'claw' ? 0.32 : 0.45;
+          if (!s.hitDone && s.atkT > hitAt) {
+            s.hitDone = true;
+            if (d < REACH + 0.8 && onFoot) hit = { dir: new THREE.Vector3(dx, 0, dz).normalize(), force: s.atk === 'sting' ? 1.0 : 0.75 };
+            audio?.shot('scorp_snap', { vol: 0.8, rate: s.atk === 'sting' ? 0.8 : 1.1 });
+          }
+          if (s.atkT > (s.atk === 'claw' ? 0.7 : 0.95)) { s.mode = 'chase'; s.cool = 1.4 + rnd(); }
+        }
+        // ---- body: turn and walk
+        let wantYaw = s.yaw, wantSpeed = 0;
+        if (s.mode === 'wander') { wantYaw = Math.atan2(s.target[0] - s.pos.x, s.target[1] - s.pos.z); wantSpeed = WANDER * (Math.sin(s.t * 0.7) > -0.3 ? 1 : 0); }
+        else if (s.mode === 'alert' || s.mode === 'attack') { wantYaw = toP; wantSpeed = 0; }
+        else if (s.mode === 'chase') { wantYaw = toP; wantSpeed = d > REACH * 0.9 ? CHASE : 0; }
+        let dy = wantYaw - s.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        s.yaw += THREE.MathUtils.clamp(dy, -4 * dt, 4 * dt);
+        s.speed += (wantSpeed * (Math.abs(dy) < 1.2 ? 1 : 0.3) - s.speed) * Math.min(1, dt * 5);
+        s.pos.x += Math.sin(s.yaw) * s.speed * dt; s.pos.z += Math.cos(s.yaw) * s.speed * dt;
+        // keep apart from the others and out of the traveler
+        for (const o of list) { if (o === s || !o.root.visible) continue; const ox = s.pos.x - o.pos.x, oz = s.pos.z - o.pos.z, od = Math.hypot(ox, oz); if (od < 2.2 && od > 1e-3) { s.pos.x += ox / od * (2.2 - od) * 0.5; s.pos.z += oz / od * (2.2 - od) * 0.5; } }
+        if (d < 1.4 && d > 1e-3) { s.pos.x -= dx / d * (1.4 - d); s.pos.z -= dz / d * (1.4 - d); }
+        s.pos.y = G(s.pos.x, s.pos.z);
+        // ---- pose: stand on the slope, gait, tail and claws
+        world.groundNormal(s.pos.x, s.pos.z, tmpN);
+        const fwd = new THREE.Vector3(Math.sin(s.yaw), 0, Math.cos(s.yaw));
+        const pitch = Math.atan2(-tmpN.dot(fwd), tmpN.y), roll = Math.atan2(tmpN.dot(new THREE.Vector3(fwd.z, 0, -fwd.x)), tmpN.y);
+        s.gait += dt * s.speed * 1.35;
+        const moving = Math.min(1, s.speed / 1.0);
+        s.root.position.set(s.pos.x, s.pos.y + Math.abs(Math.sin(s.gait * TAU)) * 0.02 * moving, s.pos.z);
+        // model forward is +X: yaw so +X points along the heading
+        s.root.rotation.set(roll * 0.8, s.yaw - Math.PI / 2, pitch * 0.8, 'YXZ');
+        for (const L of s.legs) {
+          const ph = (s.gait + L.ph) * TAU;
+          const swing = Math.sin(ph) * 0.38 * moving, lift = Math.max(0, Math.cos(ph)) * 0.45 * moving;
+          L.f.rotation.set(L.side * lift, swing * (L.i <= 2 ? 1 : 0.8), 0);
+          L.t.rotation.set(-L.side * lift * 0.6, 0, 0);
+        }
+        s.alert += ((s.mode === 'wander' ? 0 : 1) - s.alert) * Math.min(1, dt * 4);
+        const breathe = Math.sin(s.t * 1.7) * 0.04;
+        // the tail: carried low and curled when calm, high and coiled over the back when roused; the sting lashes forward to strike
+        let strike = 0;
+        if (s.mode === 'attack' && s.atk === 'sting') { const u = s.atkT / 0.95; strike = Math.sin(Math.min(1, u * 1.6) * Math.PI) * (u < 0.62 ? 1 : 0.4); }
+        s.tail.forEach((seg, k) => {
+          const curl = THREE.MathUtils.lerp(0.22, 0.62, s.alert) + breathe + Math.sin(s.t * 2.3 + k) * 0.03 - strike * (k < 2 ? 0.05 : -0.35);
+          seg.rotation.set(0, Math.sin(s.t * 0.9 + k * 0.6) * 0.06 * (1 - s.alert * 0.5), -(k === 0 ? curl * 0.8 : curl));
+        });
+        // claws: held forward, opening when roused, snapping on a claw attack
+        let snap = 0;
+        if (s.mode === 'attack' && s.atk === 'claw') { const u = s.atkT / 0.7; snap = Math.sin(Math.min(1, u * 1.4) * Math.PI); }
+        for (const A of s.arms) {
+          A.a1.rotation.set(0, A.side * (0.15 - 0.35 * snap), -0.1 * s.alert);
+          A.a2.rotation.set(0, A.side * (-0.25 + 0.4 * snap) + Math.sin(s.t * 1.3 + A.side) * 0.05, 0.05 * s.alert);
+          A.fing.rotation.set(0, A.side * (0.45 * s.alert * (1 - snap) + 0.05), 0);
+        }
+      }
+      return hit;
+    },
+  };
+  return api;
+}
