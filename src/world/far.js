@@ -121,8 +121,8 @@ export function makeFar() {
         col = mix(col, vec3(0.92, 0.94, 0.98), snow);
         float ndl = max(dot(N, uSunDir), 0.0);
         vec3 amb = skyColor(vec3(N.x, max(N.y, 0.2), N.z)) * 0.6;
-        vec3 c = col * (uSunColor * ndl * vSh * 0.33 + amb * (0.6 + 0.4 * N.y));
-        c += vec3(0.9, 0.95, 1.0) * snow * pow(max(dot(reflect(-normalize(uCamPos - vW), N), uSunDir), 0.0), 16.0) * 0.4 * vSh;
+        vec3 c = col * (uSunColor * ndl * bakeSh(vSh) * 0.33 + amb * (0.6 + 0.4 * N.y));
+        c += vec3(0.9, 0.95, 1.0) * snow * pow(max(dot(reflect(-normalize(uCamPos - vW), N), uSunDir), 0.0), 16.0) * 0.4 * bakeSh(vSh);
         gl_FragColor = vec4(applyAtmos(c, vW), 1.0);
       }`,
   });

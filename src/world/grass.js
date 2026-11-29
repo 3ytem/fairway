@@ -175,7 +175,7 @@ void main() {
   // soft contact shadow under the traveler, cast away from the sun
   vec2 sp = uPlayer.xz - uSunDir.xz / max(uSunDir.y, 0.2) * max(vW.y - uPlayer.y + 0.9, 0.0) * 0.6;
   float cs = 1.0 - (1.0 - smoothstep(0.15, 0.55, length(vW.xz - sp))) * 0.55;
-  float sh = vShadow * cs;
+  float sh = bakeSh(vShadow) * cs;
   vec3 amb = skyColor(vec3(0.0, 1.0, 0.0)) * 0.55 + vec3(0.12, 0.10, 0.06);
   vec3 col = vCol * bright * (uSunColor * (ndl + trans * vUv.y) * sh * 0.32 + amb * vAO);
   // a little specular sheen on the blade tips

@@ -247,7 +247,7 @@ export class Character {
     this.updateSprings(dt, ctl, ctx.wind);
     this._world = ctx.world;
     if (!ctx.force) this.detectFootsteps(ctl);
-    if (this.lanternMat) { const t = performance.now(); this.lanternMat.emissiveIntensity = 0.55 + 0.08 * Math.sin(t * 0.013) * Math.sin(t * 0.0071); }
+    if (this.lanternMat) { const t = performance.now(); this.lanternMat.emissiveIntensity = (0.55 + 0.08 * Math.sin(t * 0.013) * Math.sin(t * 0.0071)) * (this.lampK ?? 1); }
   }
 
   rotWorld(name, axisW, angle) {

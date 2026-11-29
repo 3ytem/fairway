@@ -13,6 +13,7 @@ import { Ambience } from './audio/ambience.js';
 import { UI } from './ui.js';
 import { createDebug } from './debug.js';
 import { makeAirship } from './world/airship.js';
+import { DayNight } from './world/daynight.js';
 
 const canvas = document.getElementById('game');
 const overlay = document.getElementById('overlay');
@@ -39,6 +40,10 @@ sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 260 });
 sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
+const dayNight = new DayNight(params.has('hour') ? +params.get('hour') : 16.0);
+// the traveler's lantern actually lights the ground around them after dark
+const lampLight = new THREE.PointLight(0xffa860, 0, 11, 1.6);
+scene.add(lampLight);
 
 const input = new Input(canvas);
 const cam = new OrbitCam(camera);
@@ -137,8 +142,8 @@ async function start() {
   const wind = new THREE.Vector3(1.4, 0, 0.5);
   const flags = { clouds: true, reflections: true };
   renderer.info.autoReset = false;
-  window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags };
-  const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms() });
+  window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags, dayNight };
+  const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms(), dayNight });
   window.__fw.dbg = dbg;
   renderer.setAnimationLoop(() => {
     const now = performance.now();
@@ -151,6 +156,15 @@ async function start() {
       lookT = (Math.abs(input.mouseDX) + Math.abs(input.mouseDY) > 0) ? -1e9 : lookT + dt;
       const want = idleT > 6 ? 'move' : lookT > 14 && idleT < 0 ? 'look' : null;
       if (want !== whisperNow) { ui.whisper(want); whisperNow = want; }
+    }
+    dayNight.update(dt, { light: sun, renderer, scene, post });
+    {
+      const glow = THREE.MathUtils.smoothstep(-dayNight.elev, -0.02, 0.09);   // lamps are lit as the sun goes down
+      airship?.setLampGlow(glow);
+      hero.lampK = 0.15 + 4.0 * glow;
+      const lb = hero.bone?.('lantern');
+      if (lb) { lb.getWorldPosition(lampLight.position); lampLight.position.y -= 0.12; }
+      lampLight.intensity = 3.2 * glow;
     }
     world.update(dt, camera.position, camera.getWorldDirection(_camDir), ctl.pos, camera);
     // ---- the airship moves first; whoever stands on it is carried along

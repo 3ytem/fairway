@@ -177,7 +177,7 @@ void main() {
   float NdV = max(dot(N, V), 0.0);
   float F = 0.02 + 0.98 * pow(clamp(1.0 - NdV, 0.0, 1.0), 5.0);
   vec2 wuv = worldUV(P.xz);
-  float shadow = texture2D(uBakeTex, wuv).g;
+  float shadow = bakeSh(texture2D(uBakeTex, wuv).g);
   // ---- reflection: the sky (same model as the dome), with a horizon lift
   vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02;
   vec3 refl = skyColor(R) * 0.85;
@@ -199,12 +199,13 @@ void main() {
   vec3 shalC = vec3(0.06, 0.28, 0.26);
   vec3 body = mix(shalC, midC, smoothstep(0.3, 4.0, depth));
   body = mix(body, deepC, smoothstep(4.0, 26.0, depth));
-  float sunAmt = max(uSunDir.y, 0.0) * 0.8 + 0.25;
+  float lightK = dayLight();
+  float sunAmt = (max(uSunDir.y, 0.0) * 0.8 + 0.25) * lightK;
   body *= (0.45 + 0.55 * shadow) * sunAmt * 1.6;
   // light through the wave crests
   float crest = clamp(vSwell * 0.9 + 0.3, 0.0, 1.0);
   float back = pow(max(dot(V, -uSunDir) * 0.5 + 0.5, 0.0), 4.0);
-  body += vec3(0.04, 0.24, 0.20) * crest * (0.35 + back * 1.6) * shadow * (1.0 - smoothstep(2.0, 30.0, depth) * 0.3);
+  body += vec3(0.04, 0.24, 0.20) * crest * (0.35 + back * 1.6) * shadow * (1.0 - smoothstep(2.0, 30.0, depth) * 0.3) * lightK;
   // transparency over the seabed (thin water is clear)
   float trans = exp(-depth * 0.38);
   trans *= 1.0 - F;
@@ -252,7 +253,7 @@ void main() {
   vec3 absorb = vec3(0.46, 0.085, 0.06);
   vec3 T3 = exp(-absorb * path);
   vec3 scatter = mix(vec3(0.012, 0.075, 0.085), vec3(0.03, 0.16, 0.15), crest * 0.6) * (0.45 + 0.55 * shadow) * sunAmt * 1.6;
-  scatter += vec3(0.04, 0.22, 0.19) * crest * back * 0.8 * shadow;
+  scatter += vec3(0.04, 0.22, 0.19) * crest * back * 0.8 * shadow * lightK;
   vec3 under = behind * T3 + scatter * (1.0 - T3);
   vec3 col = mix(under, refl, F) + spec * (1.0 - foam);
   col = mix(col, foamC, foam);

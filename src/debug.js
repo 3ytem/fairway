@@ -38,7 +38,10 @@ export function createDebug(ctx) {
     'Head look': [() => hero.lookEnabled !== false, (v) => (hero.lookEnabled = v)],
     'Fly mode (no physics)': [() => state.fly, (v) => (state.fly = v)],
   };
+  const dn = ctx.dayNight;
   const sliders = {
+    'Time of day (h)': [0, 24, 0.1, () => dn?.hour ?? 16, (v) => { if (dn) dn.hour = v; }],
+    'Day speed': [0, 30, 0.5, () => dn?.speed ?? 1, (v) => { if (dn) dn.speed = v; }],
     'Wave height': [0, 2.5, 0.05, () => world.waveScale, (v) => world.setWaveScale(v)],
     'Time scale': [0.1, 2, 0.05, () => state.timeScale, (v) => (state.timeScale = v)],
     'Fog': [0, 3, 0.05, () => atm.uFogDensity.value * 5200, (v) => (atm.uFogDensity.value = v / 5200)],
@@ -85,7 +88,7 @@ export function createDebug(ctx) {
     const p = ctl.pos, info = renderer.info.render;
     const w = Object.entries(hero.w).filter(([, v]) => v > 0.03).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ');
     statsEl.textContent = `${fps} fps · scale ${Math.round(post.scale * 100)}% · ${info.calls} calls · ${(info.triangles / 1e6).toFixed(2)}M tris
-pos ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}  ground ${world.groundHeight(p.x, p.z).toFixed(2)}
+${dn ? 'time ' + dn.label + ' · ' : ''}pos ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}  ground ${world.groundHeight(p.x, p.z).toFixed(2)}
 surface ${world.surfaceAt(p.x, p.z)}  water ${isFinite(world.waterSurface(p.x, p.z)) ? world.waterSurface(p.x, p.z).toFixed(2) : '-'}
 ${ctl.swimming ? 'swimming' : ctl.wadeDepth > 0.05 ? 'wading ' + ctl.wadeDepth.toFixed(2) : ctl.grounded ? 'grounded' : 'airborne'} · speed ${ctl.speed.toFixed(2)}
 anim: ${w}${hero.one ? ' + ' + hero.one.name : ''}

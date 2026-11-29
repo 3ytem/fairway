@@ -35,7 +35,7 @@ void main(){
   vec3 thin = vec3(0.30, 0.50, 0.52);
   vec3 col = mix(thin, white, smoothstep(0.35, 0.8, streak));
   col *= uSunColor * ndl * 0.33 + skyColor(vec3(0.0, 1.0, 0.0)) * 0.7;
-  col += vec3(0.6, 0.8, 0.8) * back * 0.4;
+  col += vec3(0.6, 0.8, 0.8) * back * 0.4 * dayLight();
   col = applyAtmos(col, vW);
   gl_FragColor = vec4(col * a, a);
 }`;
@@ -172,7 +172,7 @@ void main(){
   float F = 0.02 + 0.98 * pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 5.0);
   vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02;
   vec3 refl = skyColor(R) * 0.85;
-  float shadow = texture2D(uBakeTex, worldUV(vW.xz)).g;
+  float shadow = bakeSh(texture2D(uBakeTex, worldUV(vW.xz)).g);
   vec3 H = normalize(uSunDir + V);
   vec3 spec = uSunColor * pow(max(dot(N, H), 0.0), 500.0) * 6.0 * shadow;
   vec3 body = mix(vec3(0.05, 0.22, 0.20), vec3(0.01, 0.06, 0.07), smoothstep(0.3, 3.5, th)) * (0.5 + 0.5 * shadow) * 1.3;
@@ -192,7 +192,7 @@ void main(){
   vec3 behind = texture2D(uScene, clamp(suv + N.xz * 0.04 * clamp(th, 0.0, 1.5) / (1.0 + dist * 0.05), 0.001, 0.999)).rgb;
   vec3 straight = texture2D(uScene, suv).rgb;
   vec3 T3 = exp(-vec3(0.55, 0.14, 0.12) * path);
-  vec3 scatter = vec3(0.02, 0.08, 0.07) * (0.5 + 0.5 * shadow) * 1.4;
+  vec3 scatter = vec3(0.02, 0.08, 0.07) * (0.5 + 0.5 * shadow) * 1.4 * dayLight();
   vec3 col = mix(behind * T3 + scatter * (1.0 - T3), refl, F) + spec * (1.0 - foam);
   vec3 fc = vec3(0.9, 0.94, 0.95) * (uSunColor * 0.3 * shadow + skyColor(vec3(0, 1, 0)) * 0.75);
   col = mix(col, fc, foam);

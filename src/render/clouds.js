@@ -147,7 +147,8 @@ void main() {
       float beer = exp(-ld * 1.1);
       float powder = 1.0 - exp(-d * 2.0 * 90.0);
       float hf = clamp((p.y - BASE) / (TOP - BASE), 0.0, 1.0);
-      vec3 amb = mix(vec3(0.20, 0.25, 0.32), skyColor(vec3(0.0, 1.0, 0.0)) * 0.9, hf) * 0.9;
+      vec3 amb0 = vec3(0.20, 0.25, 0.32) * clamp(length(uZenith) / 0.41, 0.015, 1.0) + uHorizWarm * 0.22 * uDusk;
+      vec3 amb = mix(amb0, skyColor(vec3(0.0, 1.0, 0.0)) * 0.9, hf) * 0.9;
       vec3 S = sunC * beer * mix(1.0, powder, 0.55) * phase + amb;
       float a = exp(-d * dt);
       L += T * S * (1.0 - a);

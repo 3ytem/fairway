@@ -127,7 +127,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           vec2 wuv = worldUV(P.xz);
           vec4 msk = texture2D(uMaskTex, wuv);
           vec4 bk = texture2D(uBakeTex, wuv);
-          fwAO = bk.r; fwShadow = bk.g;
+          fwAO = bk.r; fwShadow = bakeSh(bk.g);
           float slope = 1.0 - Ng.y;
           float macro = fbm2(P.xz * 0.012);
           float mid = fbm2(P.xz * 0.09);
