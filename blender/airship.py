@@ -265,7 +265,7 @@ def mat_plain(name, color, rough=0.8, metal=0.0, emit=None, es=0.0, alpha=1.0):
     return m
 
 M['glass'] = mat_plain('Lantern Glass', (1.0, 0.78, 0.45), 0.25, emit=(1.0, 0.66, 0.30), es=3.2)
-M['window'] = mat_plain('Cabin Window', (1.0, 0.72, 0.40), 0.2, emit=(1.0, 0.62, 0.26), es=1.6)
+M['window'] = mat_plain('Cabin Window', (0.10, 0.13, 0.14), 0.04)   # plain glass (the game makes it see-through)
 M['dark'] = mat_plain('Soot Black', (0.045, 0.043, 0.040), 0.85)
 M['cloth'] = mat_plain('Wool Cloth', (0.36, 0.16, 0.11), 0.95)
 M['linen'] = mat_plain('Linen', (0.72, 0.66, 0.54), 0.92)
@@ -850,10 +850,11 @@ for poly in deck.data.polygons:
 # deck beams
 for bx in (-5.6, -3.6, -1.4, 0.8, 3.0, 5.2, 6.8):
     w = hull_w((bx - HULL_X0) / (HULL_X1 - HULL_X0)) - 0.05
-    box(f'Deck_Beam_{bx}', (bx, 0, DECK_Z - 0.06), (0.14, 2 * w, 0.10), M['hull'], 0.01, coll('Gondola'))
+    box(f'Deck_Beam_{bx}', (bx, 0, DECK_Z - 0.045), (0.14, 2 * w, 0.10), M['hull'], 0.01, coll('Gondola'))
 
 # railing around the open foredeck, with a gate in the port rail where the dock's gangplank meets it
 GATE_X0, GATE_X1 = 0.0, 1.4
+LADGATE_X0, LADGATE_X1 = 2.6, 3.4   # the rope ladder comes up between two rail posts here
 post_pos = []
 for sy in (-1, 1):
     x = -1.15
@@ -869,7 +870,7 @@ for i, (x, y) in enumerate(post_pos):
 for sy in (-1, 1):
     for zz, rr in ((0.96, 0.045), (0.52, 0.034)):
         xs = [p[0] for p in post_pos if (p[1] > 0) == (sy > 0)]
-        runs = [[x for x in xs if x < GATE_X0], [x for x in xs if x > GATE_X1]] if sy > 0 else [xs]
+        runs = [[x for x in xs if x < GATE_X0], [x for x in xs if GATE_X1 < x < LADGATE_X0], [x for x in xs if x > LADGATE_X1]] if sy > 0 else [xs]
         for ri, run in enumerate(runs):
             pts = []
             for x in run:
@@ -1061,7 +1062,7 @@ cyl('Int_Stove_Top', (-5.55, 0.95, 9.62), 0.28, 0.05, M['iron_dark'], 'Z', 14, I
 box('Int_Stove_Door', (-5.55, 0.95 - 0.27, 9.20), (0.20, 0.03, 0.24), M['dark'], 0, INT)
 cyl('Int_Stove_Pipe', (-5.55, 0.95, 10.45), 0.085, 1.65, M['iron'], 'Z', 10, INT)
 cyl('Int_Stove_Pipe_Cap', (-5.55, 0.95, 11.10), 0.14, 0.08, M['iron_dark'], 'Z', 10, INT)
-box('Int_Coal_Box', (-5.75, 0.35, 9.08), (0.38, 0.34, 0.36), M['hull'], 0.01, INT)
+box('Int_Coal_Box', (-5.75, 0.35, DECK_Z + 0.18), (0.38, 0.34, 0.36), M['hull'], 0.01, INT)
 
 # shelf and clutter on the aft wall
 box('Int_Shelf', (-6.02, 0.0, 10.35), (0.22, 1.55, 0.05), M['cabin'], 0.008, INT)
@@ -1077,11 +1078,11 @@ cyl('Int_Lamp_Base', (-3.40, 0.15, 10.58), 0.09, 0.04, M['iron'], 'Z', 8, INT)
 
 # rug, chest, small crate
 box('Int_Rug', (-3.45, 0.10, 8.885), (1.70, 1.02, 0.02), M['cloth'], 0, INT)
-box('Int_Chest', (-2.05, -0.92, 9.15), (0.72, 0.46, 0.46), M['hull'], 0.012, INT)
-box('Int_Chest_Lid', (-2.05, -0.92, 9.40), (0.74, 0.48, 0.06), M['cabin'], 0.01, INT)
+box('Int_Chest', (-2.05, -0.92, DECK_Z + 0.23), (0.72, 0.46, 0.46), M['hull'], 0.012, INT)
+box('Int_Chest_Lid', (-2.05, -0.92, DECK_Z + 0.48), (0.74, 0.48, 0.06), M['cabin'], 0.01, INT)
 for dx in (-0.30, 0.30):
-    box(f'Int_Chest_Band_{dx}', (-2.05 + dx, -0.92, 9.20), (0.05, 0.50, 0.52), M['iron_dark'], 0.005, INT)
-box('Int_Books_Stack', (-2.15, 0.95, 9.42), (0.34, 0.26, 0.14), M['cloth'], 0.01, INT)
+    box(f'Int_Chest_Band_{dx}', (-2.05 + dx, -0.92, DECK_Z + 0.26), (0.05, 0.50, 0.52), M['iron_dark'], 0.005, INT)
+box('Int_Books_Stack', (-2.10, -0.92, DECK_Z + 0.58), (0.34, 0.26, 0.14), M['cloth'], 0.01, INT)
 
 # interior lights (for the Blender render)
 for nm, loc, power, col in [('Cabin_Light', (-3.60, 0.15, 10.60), 18, (1.0, 0.62, 0.32)),
@@ -1185,10 +1186,10 @@ def lantern(name, loc, chain_len, parent=None):
     return ob
 
 # bow lantern on a bridle from the nose spike
-BOW_EYE = V((16.15, 0, Z_ENV - 4.35))
-add_tube('Bow_Bridle_1', [(16.55, 0, Z_ENV - 0.05), BOW_EYE], 0.028, M['rope'], coll('Rigging'), sides=6)
-add_tube('Bow_Bridle_2', [env_p(0.915, math.pi) + env_n(0.915, math.pi) * 0.02, BOW_EYE], 0.028, M['rope'], coll('Rigging'), sides=6)
-lantern('Lantern_Bow', BOW_EYE, 3.40)
+# bow lantern on a hook under the bowsprit's iron cap
+BOW_EYE = V((HULL_X1 + 2.80, 0, DECK_Z + 1.40))
+cyl('Bow_Lamp_Hook', BOW_EYE + V((0, 0, 0.06)), 0.018, 0.12, M['iron'], 'Z', 6, coll('Gondola'))
+lantern('Lantern_Bow', BOW_EYE, 0.55)
 
 # outriggers and their lanterns
 OUTRIG = []
@@ -1220,7 +1221,9 @@ for (top, bot, sag) in rope_specs:
     add_tube('Rig_Main', [top, bot], 0.055, M['rope'], RIG, sides=7, sag=sag * 1.6)
 # nose and stern stays
 for sy in (-1, 1):
-    add_tube('Rig_Nose', [V((15.6, sy * 0.25, Z_ENV - 0.2)), V((7.55, sy * 0.55, DECK_Z + 0.35))],
+    BS = V((9.6, 0, DECK_Z + 1.345))       # on the bowsprit beam
+    box(f'Rig_Nose_Eye_{sy}', BS + V((0, sy * 0.11, 0)), (0.10, 0.05, 0.16), M['iron_dark'], 0.01, coll('Gondola'))
+    add_tube('Rig_Nose', [env_p(0.90, math.pi - sy * 0.45) + env_n(0.90, math.pi - sy * 0.45) * 0.01, BS + V((0, sy * 0.12, 0.02))],
              0.032, M['rope'], RIG, sides=6, sag=0.05)
     add_tube('Rig_Stern', [V((-12.9, sy * 0.6, Z_ENV - 1.2)), V((-6.6, sy * 0.62, DECK_Z + 0.4))],
              0.032, M['rope'], RIG, sides=6, sag=0.05)
@@ -1237,15 +1240,47 @@ def rope_at(t, sy, f):
 for (top, bot, sag) in rope_specs:
     box('Rig_Eye', (bot.x, bot.y, bot.z - 0.02), (0.16, 0.10, 0.10), M['iron_dark'], 0.012, coll('Gondola'))
 
-# rope ladder over the port side
-LAD_X = 3.0   # clear of the landing stage, which meets the rail gate just aft of here
-lad_pts_top = V((LAD_X, 1.86, DECK_Z + 0.95))
-for sy in (-1, 1):
-    add_tube('Ladder_Side', [lad_pts_top + V((0, sy * 0.24, 0)), lad_pts_top + V((0, sy * 0.24, -5.2))],
-             0.028, M['rope'], coll('Details'), sides=5)
-for k in range(8):
-    z = DECK_Z + 0.70 - k * 0.62
-    add_tube(f'Ladder_Rung_{k}', [(LAD_X, 1.62, z), (LAD_X, 2.10, z)], 0.026, M['hull'], coll('Details'), sides=5)
+# rope ladder over the port side, hanging flat against the hull from two iron hooks over the gunwale
+LAD_X = 3.0          # between two rail posts, clear of the landing stage
+LAD_Y = 2.02         # rope plane, just outside the gunwale
+LAD_W = 0.25         # half width
+LAD_TOP = DECK_Z + 0.02
+LAD_BOT = DECK_Z - 5.15
+for sx in (-1, 1):
+    x = LAD_X + sx * LAD_W
+    # hook: up from the rope, over the gunwale cap, down inside
+    add_tube(f'Ladder_Hook_{sx}', [V((x, LAD_Y, LAD_TOP - 0.02)), V((x, LAD_Y + 0.01, DECK_Z + 0.12)), V((x, 1.95, DECK_Z + 0.18)),
+                                   V((x, 1.84, DECK_Z + 0.17)), V((x, 1.76, DECK_Z + 0.08)), V((x, 1.75, DECK_Z + 0.02))], 0.016, M['iron_dark'], coll('Details'), sides=6)
+    box(f'Ladder_Hook_Plate_{sx}', (x, 1.80, DECK_Z + 0.05), (0.07, 0.012, 0.10), M['iron_dark'], 0.004, coll('Details'))
+    # side rope, a little slack between rungs
+    pts = [V((x, LAD_Y, LAD_TOP))]
+    for k in range(1, 40):
+        f = k / 39
+        pts.append(V((x - sx * 0.008 * math.sin(math.pi * f), LAD_Y + 0.012 * math.sin(math.pi * f), LAD_TOP + (LAD_BOT - LAD_TOP) * f)))
+    add_tube(f'Ladder_Side_{sx}', pts, 0.021, M['rope'], coll('Details'), sides=7)
+    # whipping where the rope ends
+    cyl(f'Ladder_Whip_{sx}', (x, LAD_Y, LAD_BOT - 0.03), 0.026, 0.07, M['iron_dark'], 'Z', 8, coll('Details'))
+    cyl(f'Ladder_Tail_{sx}', (x, LAD_Y, LAD_BOT - 0.14), 0.019, 0.16, M['rope'], 'Z', 7, coll('Details'))
+NR = 17
+for k in range(NR):
+    z = LAD_TOP - 0.28 - k * (LAD_TOP - 0.28 - (LAD_BOT + 0.12)) / (NR - 1)
+    last = k == NR - 1
+    r = 0.030 if last else 0.024
+    # turned rung, a touch fatter in the middle
+    prof = [(-LAD_W - 0.035, r * 0.75), (-LAD_W, r), (-0.1, r * 1.12), (0.1, r * 1.12), (LAD_W, r), (LAD_W + 0.035, r * 0.75)]
+    rings = [[V((LAD_X + d, LAD_Y + math.cos(a / 8 * TAU) * rr, z + math.sin(a / 8 * TAU) * rr)) for a in range(8)] for d, rr in prof]
+    rv, rf, ru = loft(rings, True, 1, 1, True, True)
+    new_obj(f'Ladder_Rung_{k}', rv, rf, M['deck'], True, ru, coll('Details'))
+    for sx in (-1, 1):
+        x = LAD_X + sx * LAD_W
+        # seizing: lashing wraps where the rung passes through the rope, and a knot underneath
+        cyl(f'Ladder_Seize_{k}_{sx}', (x, LAD_Y, z), 0.031, 0.065, M['rope'], 'Z', 8, coll('Details'))
+        sphere(f'Ladder_Knot_{k}_{sx}', (x, LAD_Y, z - 0.055), 0.029, M['rope'], coll('Details'), segs=8, rings=5, scale=(1, 1, 0.8))
+# grab irons on the two rail posts either side of the ladder
+for xr in (2.53, 3.45):
+    u = (xr - HULL_X0) / (HULL_X1 - HULL_X0); yy = hull_w(u) - 0.16
+    add_tube(f'Ladder_Grab_{xr}', [V((xr, yy + 0.04, DECK_Z + 0.25)), V((xr, yy + 0.10, DECK_Z + 0.30)), V((xr, yy + 0.10, DECK_Z + 0.85)), V((xr, yy + 0.04, DECK_Z + 0.90))],
+             0.016, M['iron'], coll('Gondola'), sides=6)
 
 # ---------------------------------------------------------------- separate models
 # The ship is exported as separate models, each with its origin on its own pivot:
@@ -1386,6 +1421,8 @@ if 'render' in ARGS:
     shot(cam, 'back', (-74, 4, 16), (0, 0, 13.4), 70)
     shot(cam, 'deck', (6.2, 0.0, 10.15), (-2.6, 0.15, 9.55), 26, (1200, 800))
 
+if 'floatcheck' in ARGS:
+    exec(open(ARGS[ARGS.index('floatcheck') + 1]).read())
 if 'export' in ARGS:
     export_all()
 mesh_objs = [o for o in bpy.data.objects if o.type == 'MESH']

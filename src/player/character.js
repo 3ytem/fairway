@@ -10,7 +10,7 @@ import { clothDetail } from './clothTextures.js';
 //     head look toward where the player looks, breathing that deepens after running, foot IK on slopes,
 //  4. spring bones: scarf tail, lantern, coat tail.
 const CLIP_SPEED = { walk: 1.5, run: 4.6, wade: 1.15 };
-const BASE = ['idle', 'walk', 'run', 'wade', 'swim', 'swim_idle', 'fall', 'jump', 'jump_run', 'climb'];
+const BASE = ['idle', 'walk', 'run', 'wade', 'swim', 'swim_idle', 'fall', 'jump', 'jump_run', 'climb', 'climb_top'];
 const ONESHOT = ['land', 'land_run', 'run_stop'];
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 const world_y = (ctl, p) => ctl.pos.y; // feet are measured against the root's ground height
@@ -40,7 +40,7 @@ export class Character {
     for (const clip of gltf.animations) {
       const a = this.mixer.clipAction(clip);
       a.enabled = true; a.setEffectiveWeight(0); a.play();
-      if (['jump', 'jump_run', ...ONESHOT].includes(clip.name)) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; }
+      if (['jump', 'jump_run', 'climb_top', ...ONESHOT].includes(clip.name)) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; }
       this.actions[clip.name] = a;
     }
     this.w = Object.fromEntries(BASE.map((n) => [n, n === 'idle' ? 1 : 0]));
@@ -54,6 +54,7 @@ export class Character {
     this.footState = { L: false, R: false };
     this.onFoot = null; this.onStroke = null;
     this.springs = this.makeSprings();
+    this.handIK = { L: null, R: null };   // {p: world target, w: 0..1, pole: world point the elbow aims at}
     this.legLen = {};
     for (const s of ['L', 'R']) {
       const t = this.bone(`thigh.${s}`), sh = this.bone(`shin.${s}`);
@@ -173,6 +174,8 @@ export class Character {
       this._swPh = ph;
     }
 
+    // a forced clip can be scrubbed by the caller (e.g. climbing over the rail follows the root path)
+    if (ctx.force && ctx.forceTime !== undefined && this.actions[ctx.force]) { const a = this.actions[ctx.force]; a.paused = false; a.timeScale = 0; a.time = ctx.forceTime; }
     this.mixer.update(dt);
 
     // ---------------------------------------------------------- root transform
@@ -232,6 +235,14 @@ export class Character {
     // foot IK: plant feet on slopes and steps
     if (this.actions.climb) this.actions.climb.timeScale = ctx.force === 'climb' ? (ctx.climbRate >= 0 ? 1 : -1) : 1;
     if (!ctx.force && ctx.world && this.ikEnabled !== false && (ground || ctl.wadeDepth > 0)) this.footIK(ctl, ctx.world, sp, dt);
+
+    // hands onto things (the wheel, the rail posts, the map) with arm IK
+    this.root.updateMatrixWorld(true);
+    for (const s of ['L', 'R']) {
+      const h = this.handIK[s]; if (!h || !(h.w > 0.001)) continue;
+      const p = h.local ? this.local(...h.local) : h.p, pole = h.poleLocal ? this.local(...h.poleLocal) : h.pole;
+      this.solveArm(s, p, pole, h.w);
+    }
 
     this.updateSprings(dt, ctl, ctx.wind);
     this._world = ctx.world;
@@ -313,6 +324,44 @@ export class Character {
     const ang = 2 * Math.acos(Math.min(1, Math.abs(_q.w)));
     if (ang > 1e-4) this.rotWorld(`thigh.${s}`, new V3(_q.x, _q.y, _q.z).normalize().multiplyScalar(Math.sign(_q.w) || 1), ang);
   }
+
+  // put the hand of arm s at world point target (blended by w), elbow toward pole
+  solveArm(s, target, pole, w = 1) {
+    const ua = this.bone(`upper_arm.${s}`), fa = this.bone(`forearm.${s}`), hd = this.bone(`hand.${s}`);
+    if (!ua || !fa || !hd) return;
+    const S0 = new V3(), E = new V3(), Hn = new V3();
+    ua.getWorldPosition(S0); fa.getWorldPosition(E); hd.getWorldPosition(Hn);
+    const T = Hn.clone().lerp(target, THREE.MathUtils.clamp(w, 0, 1));
+    const a = S0.distanceTo(E), b = E.distanceTo(Hn);
+    const d = THREE.MathUtils.clamp(S0.distanceTo(T), Math.abs(a - b) + 0.02, (a + b) * 0.995);
+    const angleAt = () => { fa.getWorldPosition(E); hd.getWorldPosition(Hn); return new V3().subVectors(S0, E).normalize().angleTo(new V3().subVectors(Hn, E).normalize()); };
+    const cur = angleAt();
+    const want = Math.acos(THREE.MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
+    const dk = want - cur;
+    if (Math.abs(dk) > 0.002) {
+      const hinge = new V3(1, 0, 0).applyQuaternion(fa.getWorldQuaternion(new Q())).normalize();
+      this.rotWorld(`forearm.${s}`, hinge, dk);
+      if (Math.abs(angleAt() - want) > Math.abs(cur - want)) this.rotWorld(`forearm.${s}`, hinge, -2 * dk);
+    }
+    // swing the upper arm so the hand lands on the target
+    hd.getWorldPosition(Hn);
+    _q.setFromUnitVectors(Hn.clone().sub(S0).normalize(), T.clone().sub(S0).normalize());
+    let ang = 2 * Math.acos(Math.min(1, Math.abs(_q.w)));
+    if (ang > 1e-4) this.rotWorld(`upper_arm.${s}`, new V3(_q.x, _q.y, _q.z).normalize().multiplyScalar(Math.sign(_q.w) || 1), ang);
+    // twist about the shoulder-hand line so the elbow points at the pole
+    if (pole) {
+      const ax = T.clone().sub(S0).normalize();
+      fa.getWorldPosition(E);
+      const e = E.clone().sub(S0); e.addScaledVector(ax, -e.dot(ax));
+      const pv = pole.clone().sub(S0); pv.addScaledVector(ax, -pv.dot(ax));
+      if (e.lengthSq() > 1e-6 && pv.lengthSq() > 1e-6) {
+        let tw = e.angleTo(pv); if (new V3().crossVectors(e, pv).dot(ax) < 0) tw = -tw;
+        this.rotWorld(`upper_arm.${s}`, ax, tw * w);
+      }
+    }
+  }
+  // a point in the character's own frame (x left, y up, z forward) -> world
+  local(x, y, z) { return new V3(x, y, z).applyMatrix4(this.root.matrixWorld); }
 
   updateSprings(dt, ctl, wind) {
     const tmpH = new V3(), tmpT = new V3(), q = new Q(), pq = new Q();

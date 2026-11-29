@@ -1221,6 +1221,31 @@ def pose_run_stop(t, T):
     a = lerp_pose(a, lean_fwd, over * 0.8)
     return lerp_pose(a, pose_idle(0, 4), settle)
 
+def pose_climb_top(t, T):
+    """Hauling up off the top of a rope ladder onto a deck: hands on the rail posts, pull, right knee up
+    onto the deck edge, push up over it, bring the left foot through and stand. The game moves the root
+    along the matching path (up then forward) and puts the hands on the posts with IK."""
+    def P(sp, hp, nk, thL, shL, ftL, thR, shR, ftR, ua, fa):
+        o = {'hips': (hp, 0, 0), 'spine': (sp, 0, 0), 'chest': (sp * 0.5, 0, 0), 'neck': (nk, 0, 0), 'head': (nk * 0.8, 0, 0), 'skirt_B': (0, 0, 0)}
+        for (L, th, sh, ft) in (('L', thL, shL, ftL), ('R', thR, shR, ftR)):
+            o[f'thigh.{L}'] = (th, 0, 0); o[f'shin.{L}'] = (sh, 0, 0); o[f'foot.{L}'] = (ft, 0, 0); o[f'toe.{L}'] = (0, 0, 0)
+        for s2, L in S.items():
+            o[f'shoulder.{L}'] = (4, 0, 0); o[f'upper_arm.{L}'] = (ua, 0, s2 * -6); o[f'forearm.{L}'] = (fa, 0, 0); o[f'hand.{L}'] = (8, 0, 0)
+        return o
+    K = [
+        (0.00, P(6, 4, -14, 45, -60, 12, 35, -45, 10, 150, 30)),     # on the ladder, hands high
+        (0.30, P(18, 10, -6, 22, -45, 10, 98, -118, 18, 85, 95)),     # pulling up, right knee high onto the deck
+        (0.58, P(30, 22, 4, -12, -72, 22, 72, -92, 18, 30, 65)),      # weight over the right foot, left trailing
+        (0.80, P(14, 8, 0, 52, -84, 22, 24, -30, 6, 14, 25)),         # left foot coming through
+        (1.00, P(2, 1, -1, 2, -3, 1, 2, -3, 1, 5, 12)),               # standing
+    ]
+    f = t / T
+    for i in range(len(K) - 1):
+        (f0, a), (f1, b) = K[i], K[i + 1]
+        if f <= f1 or i == len(K) - 2:
+            u = max(0.0, min(1.0, (f - f0) / (f1 - f0))); u = u * u * (3 - 2 * u)
+            return lerp_pose(a, b, u)
+
 CLIPS = [  # name, duration (s), pose fn, loop
     ('idle', 4.0, pose_idle, True),
     ('walk', 1.04, lambda t, T: pose_walk(t, T, WALK, False), True),
@@ -1232,6 +1257,7 @@ CLIPS = [  # name, duration (s), pose fn, loop
     ('swim', 1.7, pose_swim, True),
     ('swim_idle', 2.2, pose_swim_idle, True),
     ('climb', 1.1, pose_climb, True),
+    ('climb_top', 1.6, pose_climb_top, False),
     ('jump_run', 0.4, pose_jump_run, False),
     ('land_run', 0.55, pose_land_run, False),
     ('run_stop', 0.7, pose_run_stop, False),

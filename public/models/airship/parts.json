@@ -18,11 +18,11 @@
   {
    "name": "Lantern_Bow",
    "eye": [
-    16.15,
-    13.05,
+    10.6,
+    10.25,
     -0.0
    ],
-   "chain": 3.4
+   "chain": 0.55
   },
   {
    "name": "Lantern_Starboard",

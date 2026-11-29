@@ -47,7 +47,7 @@ const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
 let world, post, clouds, reflection, airship;
-let mode = 'walk', climb = null;     // walk | climb (rope ladder) | pilot (at the airship's wheel)
+let mode = 'walk', climb = null, helmW = 0;     // walk | climb (rope ladder) | pilot (at the airship's wheel)
 // the ground the traveler stands on: the island, or the airship's deck when aboard
 const env = {
   groundHeight(x, z) {
@@ -166,33 +166,50 @@ async function start() {
       const onDeck = airship.onDeck(ctl.pos);
       const lb = airship.ladderBottom(), lt = airship.ladderTopDeck(), hw = airship.helmWorld();
       if (!onDeck && Math.hypot(lb.x - ctl.pos.x, lb.z - ctl.pos.z) < 1.8 && Math.abs(lb.y - ctl.pos.y) < 2.2) canDo = 'climbUp';
-      else if (onDeck && Math.hypot(lt.x - ctl.pos.x, lt.z - ctl.pos.z) < 1.1) canDo = 'climbDown';
+      else if (onDeck && Math.hypot(lt.x - ctl.pos.x, lt.z - ctl.pos.z) < 1.0) canDo = 'climbDown';
       else if (onDeck && Math.hypot(hw.x - ctl.pos.x, hw.z - ctl.pos.z) < 1.3) canDo = 'helm';
     } else if (mode === 'pilot') canDo = 'leaveHelm';
     ui.prompt(canDo && mode !== 'climb');
     if (input.hit('KeyF') && canDo) {
       if (canDo === 'climbUp') { mode = 'climb'; climb = { s: 0, dir: 1 }; audio.shot('gear', { vol: 0.5 }); }
-      else if (canDo === 'climbDown') { mode = 'climb'; climb = { s: 1, dir: -1 }; audio.shot('gear', { vol: 0.5 }); }
+      else if (canDo === 'climbDown') { mode = 'climb'; climb = { s: 1, dir: -1, over: 1, turn: ctl.yaw }; audio.shot('gear', { vol: 0.5 }); }
       else if (canDo === 'helm') { mode = 'pilot'; airship.S.piloted = true; cam.override = { dist: 46, height: 0, target: airship.centerWorld() }; cam.distT = 46; cam.pitch = 0.22; cam.yaw = Math.atan2(-Math.cos(airship.S.yaw), Math.sin(airship.S.yaw)); audio.shot('gear', { vol: 0.6 }); }
       else if (canDo === 'leaveHelm') {
-        mode = 'walk'; airship.S.piloted = false; cam.override = null; cam.distT = 4.6; ctl.pos.copy(airship.helmWorld());
+        mode = 'walk'; airship.S.piloted = false; cam.override = null; hero.handIK.L = hero.handIK.R = null; helmW = 0; cam.distT = 4.6; ctl.pos.copy(airship.helmWorld());
         // look at the traveler from over the open deck, not from inside the cabin wall behind the wheel
         const d = new THREE.Vector3(0.6, 0, -1).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), airship.S.yaw);
         cam.yaw = Math.atan2(d.x, d.z); cam.pitch = 0.25; cam.focus.copy(ctl.pos);
       }
     }
     if (mode === 'climb') {
-      climb.s = THREE.MathUtils.clamp(climb.s + climb.dir * dt / 2.6, 0, 1);
-      ctl.pos.copy(airship.ladderAt(climb.s)); ctl.yaw = airship.faceToward(new THREE.Vector3(0, 0, 1));
+      const faceHull = airship.faceToward(new THREE.Vector3(0, 0, 1));
+      if (climb.over !== undefined) {
+        // over the rail: hands on the grab irons, haul up, knee onto the deck, stand (or the same backwards)
+        climb.over = THREE.MathUtils.clamp(climb.over + climb.dir * dt / 1.6, 0, 1);
+        ctl.pos.copy(airship.climbOverAt(climb.over));
+        if (climb.turn !== undefined) { let d = faceHull - climb.turn; d = Math.atan2(Math.sin(d), Math.cos(d)); climb.turn += d * Math.min(1, dt * 7); ctl.yaw = climb.turn; }
+        else ctl.yaw = faceHull;
+        const g = airship.ladderGrips(climb.over), hw = 1 - THREE.MathUtils.smoothstep(climb.over, 0.55, 0.85);
+        hero.handIK.L = { p: g[0], w: hw, poleLocal: [0.6, 1.0, -0.4] }; hero.handIK.R = { p: g[1], w: hw, poleLocal: [-0.6, 1.0, -0.4] };
+        if (climb.over >= 1 && climb.dir > 0) { mode = 'walk'; ctl.pos.copy(airship.ladderTopDeck()); hero.handIK.L = hero.handIK.R = null; }
+        else if (climb.over <= 0 && climb.dir < 0) { delete climb.over; delete climb.turn; climb.s = 1; hero.handIK.L = hero.handIK.R = null; }
+      } else {
+        climb.s = THREE.MathUtils.clamp(climb.s + climb.dir * dt / 2.6, 0, 1);
+        ctl.pos.copy(airship.ladderAt(climb.s)); ctl.yaw = faceHull;
+        if (climb.s >= 1 && climb.dir > 0) climb.over = 0;
+      }
       ctl.vel.set(0, 0, 0); ctl.speed = 0; ctl.grounded = true; ctl.events.length = 0;
-      if (climb.s >= 1 && climb.dir > 0) { mode = 'walk'; ctl.pos.copy(airship.ladderTopDeck()); }
-      if (climb.s <= 0 && climb.dir < 0) { mode = 'walk'; const b = airship.ladderBottom(); const out = airship.toWorld(new THREE.Vector3(3.0, 0, -3.2)); ctl.pos.set(out.x, world.groundHeight(out.x, out.z), out.z); ctl.grounded = false; }
+      if (climb.over === undefined && climb.s <= 0 && climb.dir < 0) { mode = 'walk'; const b = airship.ladderBottom(); const out = airship.toWorld(new THREE.Vector3(3.0, 0, -3.2)); ctl.pos.set(out.x, world.groundHeight(out.x, out.z), out.z); ctl.grounded = false; }
     } else if (mode === 'pilot') {
       ctl.pos.copy(airship.helmWorld()); ctl.yaw = airship.faceToward(new THREE.Vector3(1, 0, 0));
       ctl.vel.set(0, 0, 0); ctl.speed = 0; ctl.grounded = true; ctl.events.length = 0;
-      cam.override.target = airship.centerWorld();
+      if (!dbg.holdCam) cam.override.target = airship.centerWorld();
+      // both hands on the wheel's grips, turning it hand over hand
+      helmW = Math.min(1, helmW + dt * 2.5);
+      const g = airship.helmGrips(dt);
+      hero.handIK.L = { p: g.L, w: helmW, poleLocal: [0.75, 0.7, -0.45] }; hero.handIK.R = { p: g.R, w: helmW, poleLocal: [-0.75, 0.7, -0.45] };
       // the camera settles in behind the ship when the mouse is left alone
-      if (Math.abs(input.mouseDX) + Math.abs(input.mouseDY) === 0) {
+      if (Math.abs(input.mouseDX) + Math.abs(input.mouseDY) === 0 && !dbg.holdCam) {
         const behind = Math.atan2(-Math.cos(airship.S.yaw), Math.sin(airship.S.yaw));
         let d = behind - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
         cam.yaw += d * (1 - Math.exp(-dt * 0.5));
@@ -219,7 +236,7 @@ async function start() {
       const bx = ctl.pos.x - Math.sin(ctl.yaw) * 0.3, bz = ctl.pos.z - Math.cos(ctl.yaw) * 0.3;
       world.interact.splash(bx, bz, 0.45, 0.035 * Math.min(ctl.speed, 3));
     }
-    hero.update(dt, ctl, { world: env, camYaw: cam.yaw, camPitch: cam.pitch, wind, force: mode === 'climb' ? 'climb' : null, climbRate: climb ? climb.dir : 0 });
+    hero.update(dt, ctl, { world: env, camYaw: cam.yaw, camPitch: cam.pitch, wind, force: mode === 'climb' ? (climb.over !== undefined ? 'climb_top' : 'climb') : null, forceTime: mode === 'climb' && climb.over !== undefined ? climb.over * 1.6 * 0.999 : undefined, climbRate: climb ? climb.dir : 0 });
     cam.update(dt, input, ctl, env);
     world.interact.update(dt, ctl.pos);
     amb.update(dt, ctl, cam, world, audio);

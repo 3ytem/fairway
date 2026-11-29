@@ -13,10 +13,12 @@ const HULL_X0 = -6.8, HULL_X1 = 7.8;
 const HULL_W = [[0, 0.62], [0.04, 0.88], [0.10, 1.12], [0.18, 1.38], [0.28, 1.63], [0.40, 1.81], [0.52, 1.90], [0.62, 1.90], [0.72, 1.82], [0.80, 1.66], [0.87, 1.42], [0.92, 1.14], [0.96, 0.78], [0.99, 0.34], [1, 0.02]];
 const CAB = { x0: -6.15, x1: -1.45, z: 1.30, doorZ0: -0.875, doorZ1: 0.075 };
 const WHEEL = new THREE.Vector3(-0.5, DECK_Y, 0);
-const HELM = new THREE.Vector3(-1.15, DECK_Y, 0);
-const LADDER_TOP = new THREE.Vector3(3.0, DECK_Y, -1.32);       // where you step off the ladder onto the deck
-const LADDER_X = 3.0, LADDER_Z = -2.25;                        // the ladder hangs outside the port rail
-const LADDER_Y0 = DECK_Y - 4.25, LADDER_Y1 = DECK_Y + 0.4;
+const HELM = new THREE.Vector3(-1.12, DECK_Y, 0);
+const LADDER_TOP = new THREE.Vector3(3.0, DECK_Y, -1.25);       // where you stand on deck after climbing over
+const LADDER_X = 3.0, LADDER_Z = -2.02;                        // rope plane of the ladder, outside the port gunwale
+const LADDER_Y0 = DECK_Y - 4.25, LADDER_Y1 = DECK_Y - 0.9;     // the climber's feet: bottom rung .. top of the climb
+const CLIMBER_Z = LADDER_Z - 0.30;
+const LADDER_POSTS = [3.45, 2.53];                             // rail posts with grab irons (left hand, right hand)
 const GATE = { x0: 0.0, x1: 1.4 };                             // opening in the port rail for the gangplank
 const DOCK_AT = new THREE.Vector3(0.7, DECK_Y, -1.92);         // the landing stage's ship-side edge, ship-local, at the berth
 const STACKS = [new THREE.Vector3(-14.35, 17.4 + 2.97, -1.18), new THREE.Vector3(-14.35, 17.4 + 2.97, 1.18)];
@@ -55,7 +57,7 @@ export async function makeAirship(asset, scene, world, audio) {
   ]);
   const bake = world.D.textures.bake, half = world.D.half;
   // the small parts ship without textures; they share the body's materials (matched by name)
-  const shared = new Map();
+  const shared = new Map(), lampMats = new Set();
   body.scene.traverse((c) => { if (c.isMesh) for (const m of [].concat(c.material)) shared.set(m.name, m); });
   const fix = (root, key, share = false) => root.traverse((c) => {
     if (!c.isMesh) return;
@@ -64,7 +66,8 @@ export async function makeAirship(asset, scene, world, audio) {
     const m = c.material;
     if (m && m.isMeshStandardMaterial && !m.userData.fw) {
       m.userData.fw = true;
-      if (/glass|window/i.test(m.name)) { m.emissive = new THREE.Color(1.0, 0.62, 0.28); m.emissiveIntensity = 2.4; }
+      if (/window/i.test(m.name)) { m.transparent = true; m.opacity = 0.22; m.depthWrite = false; m.roughness = 0.04; m.metalness = 0; m.color.setRGB(0.5, 0.58, 0.62); m.envMapIntensity = 1.6; }
+      else if (/glass/i.test(m.name)) { m.color.setRGB(0.30, 0.22, 0.13); m.roughness = 0.15; m.emissive = new THREE.Color(1.0, 0.62, 0.28); m.emissiveIntensity = 0.0; lampMats.add(m); }
       patchMaterial(m, bake, half, { key, aoStrength: '0.0' });
     }
   });
@@ -104,6 +107,7 @@ export async function makeAirship(asset, scene, world, audio) {
   tilt.add(gateRope);
   scene.add(ship);
   let doorOpen = 0, wheelAngle = 0, wheelV = 0;
+  const helmHold = { L: { k: null, t: 1, from: new THREE.Vector3() }, R: { k: null, t: 1, from: new THREE.Vector3() } };
 
   // ---------------------------------------------------------------- smoke from the stacks (world-space puffs)
   const SMOKE_N = 90;
@@ -281,7 +285,41 @@ export async function makeAirship(asset, scene, world, audio) {
     // interaction points (world positions)
     ladderBottom() { return this.toWorld(new THREE.Vector3(LADDER_X, LADDER_Y0 + 0.2, LADDER_Z)); },
     ladderTopDeck() { return this.toWorld(LADDER_TOP.clone()); },
-    ladderAt(s) { return this.toWorld(new THREE.Vector3(LADDER_X, THREE.MathUtils.lerp(LADDER_Y0, LADDER_Y1, s), LADDER_Z - 0.32)); },
+    ladderAt(s) { return this.toWorld(new THREE.Vector3(LADDER_X, THREE.MathUtils.lerp(LADDER_Y0, LADDER_Y1, s), CLIMBER_Z)); },
+    // climbing over the rail at the top: up first, then in over the gunwale (f 0..1)
+    climbOverAt(f) {
+      const up = smooth(0.0, 0.62, f), inn = smooth(0.22, 0.92, f);
+      return this.toWorld(new THREE.Vector3(LADDER_X, THREE.MathUtils.lerp(LADDER_Y1, DECK_Y, up), THREE.MathUtils.lerp(CLIMBER_Z, LADDER_TOP.z, inn)));
+    },
+    // the grab irons either side of the ladder (left hand, right hand), sliding down the posts as you rise
+    ladderGrips(f) {
+      const hw = hullHalfWidth(3.0) - 0.06, y = DECK_Y + THREE.MathUtils.lerp(0.85, 0.55, f);
+      return LADDER_POSTS.map((x) => this.toWorld(new THREE.Vector3(x, y, -hw)));
+    },
+    // the wheel: where each hand holds it. Hands keep their grip as it turns and change grips hand over hand
+    helmGrips(dt) {
+      wheel.updateMatrixWorld(true);
+      const gripW = (k) => { const a = (k / 8) * Math.PI * 2 + Math.PI / 8; return wheel.localToWorld(new THREE.Vector3(-0.07, Math.sin(a) * 0.5, -Math.cos(a) * 0.5)); };
+      const out = {};
+      for (const [s, side] of [['L', -1], ['R', 1]]) {
+        const home = this.toWorld(new THREE.Vector3(WHEEL.x - 0.12 - 0.07, parts.wheel[1] + 0.28, side * 0.40));
+        const G = helmHold[s];
+        let best = 0, bd = 1e9;
+        for (let k = 0; k < 8; k++) { const d = gripW(k).distanceTo(home); if (d < bd) { bd = d; best = k; } }
+        if (G.k === null) { G.k = best; G.t = 1; }
+        else if (gripW(G.k).distanceTo(home) > 0.36 && best !== G.k) { G.from.copy(gripW(G.k)); G.k = best; G.t = 0; }
+        G.t = Math.min(1, G.t + dt / 0.22);
+        const p = gripW(G.k);
+        if (G.t < 1) {   // let go, reach round, take the next grip: a little arc back toward the helmsman
+          const lift = Math.sin(Math.PI * G.t);
+          p.lerpVectors(G.from, p.clone(), smooth(0, 1, G.t)).add(new THREE.Vector3(-0.12 * lift, 0.05 * lift, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), S.yaw));
+        }
+        out[s] = p;
+      }
+      return out;
+    },
+    // lantern glass glow (0 by day, 1 at night)
+    setLampGlow(k) { for (const m of lampMats) m.emissiveIntensity = 2.6 * k; },
     faceToward(localDir) { const d = localDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), S.yaw); return Math.atan2(d.x, d.z); },
     helmWorld() { return this.toWorld(HELM.clone()); },
     wheelWorld() { return this.toWorld(WHEEL.clone()); },
