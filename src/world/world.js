@@ -13,7 +13,7 @@ import { fallPath, makeFallMesh, makeMist, makeFreshWater } from './waterfall.js
 
 // The first region: the island, its sea and sky. Also answers the traveler's questions about the ground.
 export class World {
-  static async create(renderer, scene, asset, onProgress, reflectU) {
+  static async create(renderer, scene, asset, onProgress, reflectU, postU) {
     const w = new World();
     w.D = await loadWorldData(asset, onProgress);
     w.meta = w.D.meta;
@@ -23,7 +23,7 @@ export class World {
     wn.wrapS = wn.wrapT = THREE.RepeatWrapping; wn.anisotropy = 8;
     w.fft = new OceanFFT(renderer);
     w.fft.update(0);
-    w.ocean = makeOcean(w.D, { ...w.interact.uniforms, ...reflectU }, wn, w.fft);
+    w.ocean = makeOcean(w.D, { ...w.interact.uniforms, ...reflectU }, wn, w.fft, postU);
     onProgress?.(0.85, 'Laying the sand');
     w.terrain = await makeTerrain(w.D, asset, { ...w.interact.uniforms, uFoam: { value: w.ocean.foamTex } });
     w.flora = makeFlora(w.D, w.interact.uniforms, w.quality ?? 1);
@@ -44,8 +44,10 @@ export class World {
       w.fallInfo.push({ name: f.name, end, pts });
     }
     const meadowEnd = w.fallInfo.find((f) => f.name === 'meadow')?.end;
-    w.fresh = makeFreshWater(w.D, w.meta, { detail: w.ocean.detailTex, foam }, w.interact.uniforms, meadowEnd ? [meadowEnd.x, meadowEnd.z, 16] : [0, 0, 1]);
-    scene.add(w.fresh);
+    w.fresh = makeFreshWater(w.D, w.meta, { detail: w.ocean.detailTex, foam }, w.interact.uniforms, meadowEnd ? [meadowEnd.x, meadowEnd.z, 16] : [0, 0, 1], postU);
+    // water renders in its own pass, after everything it can see through
+    w.waterScene = new THREE.Scene();
+    w.waterScene.add(w.ocean.group, w.fresh);
     w.noReflect = [w.ocean.group, w.flora.group, w.fresh, ...(w.fx || [])];
     // the giant fall off the eastern mesa, 900 m tall, melting into mist before it lands
     {
@@ -60,7 +62,7 @@ export class World {
       }
     }
     w.sky = makeSky();
-    scene.add(w.sky, w.terrain.group, w.ocean.group, w.flora.group);
+    scene.add(w.sky, w.terrain.group, w.flora.group);
     w.time = 0;
     w.waterfalls = w.fallInfo.map((f) => ({ pos: [f.end.x, f.end.y + 6, f.end.z], size: f.name === 'bay' ? 2.0 : 1.6 }));
     w.seaLevel = 0;

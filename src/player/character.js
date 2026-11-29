@@ -346,14 +346,35 @@ export class Character {
     }
   }
 
+  // Footsteps come from the stride itself: in the walk/run/wade clips the left heel strikes at phase 0.0
+  // and the right at 0.5; the foot is flat on the ground a little later. Sounds fire on the strike, prints
+  // are stamped when the foot is flat, at that foot's real position and heading.
   detectFootsteps(ctl) {
-    if (!ctl.grounded || ctl.speed < 0.3) { this.footState.L = this.footState.R = false; return; }
-    for (const side of ['L', 'R']) {
-      const f = this.bone(`foot.${side}`); if (!f) continue;
-      const p = new V3(); f.getWorldPosition(p);
-      const down = p.y - world_y(ctl, p) < 0.105;
-      if (down && !this.footState[side]) this.onFoot?.(side, p, ctl);
-      this.footState[side] = down;
+    const loco = ['walk', 'run', 'wade'];
+    let lead = null, lw = 0;
+    for (const n of loco) if ((this.w[n] || 0) > lw) { lw = this.w[n]; lead = n; }
+    if (!lead || lw < 0.25 || !ctl.grounded || ctl.speed < 0.25 || this.one) { this._ph = undefined; return; }
+    const a = this.actions[lead];
+    const ph = (a.time / a.getClip().duration) % 1;
+    const prev = this._ph;
+    this._ph = ph;
+    if (prev === undefined) return;
+    const crossed = (x) => (prev <= ph ? prev < x && ph >= x : prev < x || ph >= x);
+    const flat = lead === 'run' ? 0.09 : 0.1;
+    for (const [side, strike] of [['L', 0.0], ['R', 0.5]]) {
+      if (crossed(strike === 0 ? 1e-6 : strike)) this.onFoot?.(side, this.footPoint(side), ctl, 'strike');
+      if (crossed(strike + flat)) this.onFoot?.(side, this.footPoint(side), ctl, 'plant');
     }
+  }
+  // centre of the sole on the ground, and the direction the foot points
+  footPoint(side) {
+    const an = new V3(), ball = new V3();
+    this.bone(`foot.${side}`).getWorldPosition(an);
+    this.bone(`toe.${side}`).getWorldPosition(ball);
+    const dir = ball.clone().sub(an); dir.y = 0;
+    const len = dir.length() || 1; dir.divideScalar(len);
+    const c = an.clone().addScaledVector(dir, 0.05);
+    c.yaw = Math.atan2(dir.x, dir.z);
+    return c;
   }
 }

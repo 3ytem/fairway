@@ -154,6 +154,7 @@ ${TERRAIN_SAMPLE_GLSL}
 ${ATM_GLSL}
 uniform sampler2D uDetail; uniform sampler2D uFoam; uniform vec3 uImpact;
 uniform sampler2D uRipple; uniform vec4 uRippleXform;
+uniform sampler2D uScene; uniform vec2 uRes;
 varying vec3 vW; varying float vFlow; varying vec2 vDir; varying float vFade;
 void main(){
   float hT = terrainH(vW.xz);
@@ -180,16 +181,22 @@ void main(){
   foam += (1.0 - smoothstep(0.0, 0.15, th)) * 0.5 * smoothstep(0.4, 0.8, texture2D(uFoam, vW.xz / 1.8).r);
   foam += texture2D(uRipple, ruv).b * rk * 0.8;
   foam = clamp(foam, 0.0, 1.0);
-  vec3 col = body * (1.0 - trans) + refl * F + spec;
-  float a = 1.0 - trans;
+  vec2 suv = gl_FragCoord.xy / uRes;
+  float dist = length(uCamPos - vW);
+  float path = th / max(abs(V.y), 0.15);
+  vec3 behind = texture2D(uScene, clamp(suv + N.xz * 0.04 * clamp(th, 0.0, 1.5) / (1.0 + dist * 0.05), 0.001, 0.999)).rgb;
+  vec3 straight = texture2D(uScene, suv).rgb;
+  vec3 T3 = exp(-vec3(0.55, 0.14, 0.12) * path);
+  vec3 scatter = vec3(0.02, 0.08, 0.07) * (0.5 + 0.5 * shadow) * 1.4;
+  vec3 col = mix(behind * T3 + scatter * (1.0 - T3), refl, F) + spec * (1.0 - foam);
   vec3 fc = vec3(0.9, 0.94, 0.95) * (uSunColor * 0.3 * shadow + skyColor(vec3(0, 1, 0)) * 0.75);
-  col = mix(col, fc, foam); a = max(a, foam);
+  col = mix(col, fc, foam);
   col = applyAtmos(col, vW);
-  float k = smoothstep(0.0, 0.02, th) * vFade;
-  gl_FragColor = vec4(col * k, a * k);
+  float k = smoothstep(0.0, 0.03, th) * vFade;
+  gl_FragColor = vec4(mix(straight, col, k), 1.0);
 }`;
 
-export function makeFreshWater(D, meta, oceanTex, rippleU, impact) {
+export function makeFreshWater(D, meta, oceanTex, rippleU, impact, postU) {
   const pos = [], flow = [], dirs = [], idx = [], fade = [];
   // pool: a disc slightly larger than the basin (the terrain test trims it)
   const p = meta.pool, segs = 48, rings = 6;
@@ -231,11 +238,11 @@ export function makeFreshWater(D, meta, oceanTex, rippleU, impact) {
   g.setAttribute('aFade', new THREE.Float32BufferAttribute(fade, 1));
   g.setIndex(idx);
   const m = premul(new THREE.ShaderMaterial({
-    uniforms: { ...atmUniforms(), ...rippleU, uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore }, uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
+    uniforms: { ...atmUniforms(), ...rippleU, ...postU, uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore }, uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
       uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN }, uDetail: { value: oceanTex.detail }, uFoam: { value: oceanTex.foam }, uImpact: { value: new THREE.Vector3(...impact) } },
     vertexShader: FRESH_VS, fragmentShader: FRESH_FS, side: THREE.DoubleSide,
   }));
-  m.depthWrite = true;
+  m.depthWrite = true; m.transparent = false; m.blending = THREE.NoBlending;
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 11;
   return mesh;
 }

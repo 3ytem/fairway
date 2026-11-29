@@ -24,6 +24,10 @@ export class Post {
           c += (texture2D(uSrc, vUv + uDir * 3.231).rgb + texture2D(uSrc, vUv - uDir * 3.231).rgb) * 0.070;
           gl_FragColor = vec4(c, 1.0); }`,
     });
+    this.copy = new THREE.ShaderMaterial({ uniforms: { uSrc: { value: null } }, vertexShader: VS, depthTest: false, depthWrite: false,
+      fragmentShader: 'uniform sampler2D uSrc; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(uSrc, vUv).rgb, 1.0); }' });
+    this.waterScene = null;
+    this.uniforms = { uScene: { value: null }, uRes: { value: new THREE.Vector2(1, 1) } };
     this.final = new THREE.ShaderMaterial({
       uniforms: { uSrc: { value: null }, uB1: { value: null }, uB2: { value: null }, uB3: { value: null }, uRes: { value: new THREE.Vector2() }, uExposure: { value: 1.0 }, uTime: { value: 0 } },
       vertexShader: VS, depthTest: false, depthWrite: false,
@@ -69,11 +73,21 @@ export class Post {
     this.main.depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType);
     this.bl = [2, 4, 8].map((d) => [0, 1].map(() => new THREE.WebGLRenderTarget(Math.max(1, W / d | 0), Math.max(1, H / d | 0), { type: THREE.HalfFloatType, depthBuffer: false })));
     this.final.uniforms.uRes.value.set(W, H);
+    this.opaque?.dispose();
+    this.opaque = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.uniforms.uScene.value = this.opaque.texture; this.uniforms.uRes.value.set(W, H);
   }
   pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.qs, this.cam); }
   render(scene, camera, t, extra) {
     const r = this.r;
     r.setRenderTarget(this.main); r.clear(); r.render(scene, camera);
+    if (this.waterScene) {
+      // water is drawn last and looks through a copy of everything behind it (refraction + absorption)
+      this.copy.uniforms.uSrc.value = this.main.texture; this.pass(this.copy, this.opaque);
+      const ac = r.autoClear; r.autoClear = false;
+      r.setRenderTarget(this.main); r.render(this.waterScene, camera);
+      r.autoClear = ac;
+    }
     extra?.(this.main);   // e.g. clouds composited into the HDR target
     // bloom chain
     this.bright.uniforms.uSrc.value = this.main.texture; this.pass(this.bright, this.bl[0][0]);

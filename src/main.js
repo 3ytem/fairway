@@ -79,8 +79,9 @@ async function start() {
   status.textContent = 'Reading the land…';
   scene.environment = makeEnvMap(renderer);
   reflection = new Reflection(renderer, 0.33);
-  world = await World.create(renderer, scene, asset, (p, m) => { status.textContent = m + '…'; }, reflection.uniforms);
   post = new Post(renderer);
+  world = await World.create(renderer, scene, asset, (p, m) => { status.textContent = m + '…'; }, reflection.uniforms, post.uniforms);
+  post.waterScene = world.waterScene;
   if (params.has('scale')) { post.scale = +params.get('scale'); post.resize(innerWidth, innerHeight, renderer.getPixelRatio()); }
   clouds = new Clouds(renderer, params.has('cloudscale') ? +params.get('cloudscale') : 0.4);
   status.textContent = 'Waking the traveler…';
@@ -96,14 +97,18 @@ async function start() {
   cam.yaw = ctl.yaw + Math.PI; cam.pitch = 0.08;
   cam.focus.copy(ctl.pos);
   window.__fw_steps = 0;
-  hero.onFoot = (side, p, c) => {
+  hero.onFoot = (side, p, c, kind) => {
     window.__fw_steps++;
     const surf = world.surfaceAt(p.x, p.z);
-    audio.step(surf, c.speed, side, c.wadeDepth);
-    if (c.wadeDepth > 0.03) world.interact.splash(p.x, p.z, 0.35, 0.25 + c.speed * 0.05);
-    // the print sits under the sole, a little ahead of the ankle
-    else if (surf === 'sand' || surf === 'wetsand') world.interact.footprint(p.x + Math.sin(c.yaw) * 0.05, p.z + Math.cos(c.yaw) * 0.05, c.yaw, surf === 'wetsand' ? 1 : 0.85, 0);
-    else if (surf === 'grass') world.interact.footprint(p.x, p.z, c.yaw, 0.1, 1);
+    if (kind === 'strike') {
+      audio.step(surf, c.speed, side, c.wadeDepth);
+      if (c.wadeDepth > 0.03) world.interact.splash(p.x, p.z, 0.35, 0.12 + c.speed * 0.03);
+      return;
+    }
+    // the foot is flat on the ground now: press its print exactly where it stands
+    if (c.wadeDepth > 0.03) return;
+    if (surf === 'sand' || surf === 'wetsand') world.interact.footprint(p.x, p.z, p.yaw, surf === 'wetsand' ? 1 : 0.85, 0);
+    else if (surf === 'grass') world.interact.footprint(p.x, p.z, p.yaw, 0.1, 1);
   };
   hero.onStroke = () => { audio.swimStroke(); world.interact.splash(ctl.pos.x, ctl.pos.z, 0.7, 0.16); };
   status.textContent = 'Click';
@@ -115,6 +120,7 @@ async function start() {
   renderer.info.autoReset = false;
   window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags };
   const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms() });
+  window.__fw.dbg = dbg;
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const rawDt = Math.min(0.05, (now - last) / 1000); last = now;

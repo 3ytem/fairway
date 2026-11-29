@@ -136,6 +136,7 @@ ${ATM_GLSL}
 ${WAVES_GLSL}
 uniform sampler2D uDetailA; uniform sampler2D uDetailB; uniform sampler2D uFoam; uniform sampler2D uWaterN;
 uniform sampler2D uRefl; uniform mat4 uReflMatrix; uniform float uReflOn;
+uniform sampler2D uScene; uniform vec2 uRes;
 vec3 wn(vec2 uv) { return texture2D(uWaterN, uv).rbg * 2.0 - 1.0; }
 uniform sampler2D uRipple; uniform vec4 uRippleXform;  // origin xz, 1/size, radius
 uniform vec3 uInner; uniform sampler2D uFftNrm; uniform float uFftSize; uniform float uWaveScale;
@@ -230,25 +231,32 @@ void main() {
   foam += onBeach * smoothstep(0.35, 0.8, bubbles * 0.7 + big * 0.5) * smoothstep(0.05, 0.4, tau) * (1.0 - smoothstep(0.65, 0.98, tau)) * (1.0 - smoothstep(0.0, 0.6, th)) * 1.1;
   // d) churned water in the surf zone
   float surf = (1.0 - smoothstep(0.3, 2.2, depth)) * smoothstep(-2.0, 25.0, sd) * (1.0 - smoothstep(40.0, 70.0, sd));
-  foam += surf * smoothstep(0.45, 0.85, bubbles * 0.7 + big * 0.45) * 0.65;
+  foam += surf * smoothstep(0.75, 0.95, bubbles * 0.7 + big * 0.45) * 0.25;
   // e) contact foam at rocks / cliffs where there is no beach
-  foam += (1.0 - smoothstep(0.0, 0.35, th)) * smoothstep(0.4, 0.8, bubbles) * 0.6 * (1.0 - onBeach * 0.5);
+  foam += (1.0 - smoothstep(0.0, 0.07, th)) * smoothstep(0.35, 0.75, bubbles) * 0.55 * (1.0 - onBeach * 0.6) * (1.0 - smoothstep(3.0, 8.0, sd));
   // f) whitecaps where the FFT surface folds over (Jacobian < 1)
   foam += smoothstep(0.55, 0.15, jac) * vAtt * smoothstep(0.4, 0.8, bubbles + big * 0.35) * 0.8;
   // g) churn around the traveler
   foam += rp.b * rk * smoothstep(0.35, 0.8, bubbles) * 0.8;
   foam = clamp(foam, 0.0, 1.0) * (1.0 - smoothstep(300.0, 1500.0, dist) * 0.7);
   vec3 foamC = vec3(0.92, 0.95, 0.95) * (uSunColor * max(dot(N, uSunDir), 0.0) * 0.32 * shadow + skyColor(vec3(0.0, 1.0, 0.0)) * 0.75);
-  // ---- compose (premultiplied: dst * (1 - a) + src)
-  vec3 col = body * (1.0 - trans) + refl * F + spec;
-  float a = 1.0 - trans;
+  // ---- compose: look through the surface at what lies beneath, absorbed per colour by the depth travelled
+  vec2 suv = gl_FragCoord.xy / uRes;
+  float path = th / max(abs(V.y), 0.12);
+  vec2 off = N.xz * 0.045 * clamp(th, 0.0, 2.0) / (1.0 + dist * 0.04);
+  vec3 behind = texture2D(uScene, clamp(suv + off, 0.001, 0.999)).rgb;
+  vec3 straight = texture2D(uScene, suv).rgb;
+  vec3 absorb = vec3(0.46, 0.085, 0.06);
+  vec3 T3 = exp(-absorb * path);
+  vec3 scatter = mix(vec3(0.012, 0.075, 0.085), vec3(0.03, 0.16, 0.15), crest * 0.6) * (0.45 + 0.55 * shadow) * sunAmt * 1.6;
+  scatter += vec3(0.04, 0.22, 0.19) * crest * back * 0.8 * shadow;
+  vec3 under = behind * T3 + scatter * (1.0 - T3);
+  vec3 col = mix(under, refl, F) + spec * (1.0 - foam);
   col = mix(col, foamC, foam);
-  a = max(a, foam);
-  // swash sheet fades out at its very edge
-  a *= smoothstep(0.0, 0.012, th);
-  col *= smoothstep(0.0, 0.012, th);
-  col = applyAtmos(col, P) * (a > 0.0 ? 1.0 : 0.0);
-  // fog needs to be applied to the full colour, then premultiply by alpha-ish coverage
+  col = applyAtmos(col, P);
+  // the thin edge of a swash sheet melts into the sand behind it
+  col = mix(straight, col, smoothstep(0.0, 0.02, th) + (1.0 - smoothstep(0.0, 10.0, sd)) * 0.0 + smoothstep(8.0, 12.0, sd));
+  float a = 1.0;
   if (!gl_FrontFacing) {
     // seen from below (a crest passing over the camera): the underside of the surface
     vec3 up = vec3(0.02, 0.13, 0.15) * (0.6 + 0.4 * shadow) * 1.4 + foamC * foam * 0.3;
@@ -257,7 +265,7 @@ void main() {
   gl_FragColor = vec4(col, a);
 }`;
 
-export function makeOcean(D, uniformsExtra, waterNormals, fft) {
+export function makeOcean(D, uniformsExtra, waterNormals, fft, postU) {
   const u = atmUniforms();
   const detailA = periodicNormalTex(256, 3, 70, 9), detailB = periodicNormalTex(256, 17, 60, 14), foam = foamTex(512);
   const shared = {
@@ -266,6 +274,7 @@ export function makeOcean(D, uniformsExtra, waterNormals, fft) {
     uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN },
     uDetailA: { value: detailA }, uDetailB: { value: detailB }, uFoam: { value: foam }, uWaterN: { value: waterNormals },
     uFftDisp: { value: fft.disp.texture }, uFftNrm: { value: fft.nrm.texture }, uFftSize: { value: fft.size }, uWaveScale: { value: 1 },
+    ...postU,
     ...uniformsExtra,
   };
   const group = new THREE.Group();
@@ -273,8 +282,7 @@ export function makeOcean(D, uniformsExtra, waterNormals, fft) {
   const m = new THREE.ShaderMaterial({
     uniforms: { ...u, ...shared, ...lu }, vertexShader: VERT, fragmentShader: FRAG,
     transparent: true, depthWrite: true, side: THREE.DoubleSide,
-    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    blending: THREE.NoBlending,
   });
   const mesh = new THREE.Mesh(gridGeometry(384, 288), m);
   mesh.frustumCulled = false; mesh.renderOrder = 10;
