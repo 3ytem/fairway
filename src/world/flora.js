@@ -14,7 +14,7 @@ function tuftGeometry(blades = 16, segs = 2) {
     const ox = Math.cos(a) * r, oz = Math.sin(a) * r;
     const h = 0.55 + 0.45 * ((b * 0.618) % 1);
     for (let s = 0; s <= segs; s++) {
-      const t = s / segs, w = 0.5 * (1 - t * 0.9);
+      const t = s / segs, w = 0.75 * (1 - t * 0.85);
       for (const side of [-1, 1]) { if (s === segs && side === 1) continue; pos.push(ox, t, oz); uv.push(side * w, t); seed.push(a * 1.3, h, (b % 7) / 7); v++; }
     }
     const base = v - (segs * 2 + 1);
@@ -97,7 +97,7 @@ void main() {
   vec2 wdir = normalize(vec2(1.0, 0.35));
   float gust = vn(root * 0.04 - wdir * uTime * 0.9) * 0.8 + vn(root * 0.15 - wdir * uTime * 2.1) * 0.3;
   float flutter = sin(uTime * 3.0 + root.x * 1.7 + root.y * 1.3 + bseed.z * 6.0) * 0.07;
-  vec2 push = wdir * (0.15 + gust * 0.5 + flutter) * (dune > 0.5 ? 1.3 : 1.0);
+  vec2 push = wdir * (0.2 + gust * 0.75 + flutter) * (dune > 0.5 ? 1.3 : 1.0);
   vec2 away = root + position.xz - uPlayer.xz; float pd = length(away);
   float pk = (1.0 - smoothstep(0.2, 0.9, pd)) * (1.0 - smoothstep(0.5, 2.0, abs(uPlayer.y - iPos.y)));
   push += away / max(pd, 1e-3) * pk * 1.8;
@@ -105,17 +105,22 @@ void main() {
   float lean = clamp(length(push), 0.0, 1.4) + tr * 1.2;
   vec2 pdir = normalize(push + dir * 0.25 + 1e-4);
   vec3 p = vec3(root.x + position.x * iPos.w, iPos.y - 0.03, root.y + position.z * iPos.w);
-  p += side * uv.x * 0.05 * (dune > 0.5 ? 0.6 : 1.0);
+  p += side * uv.x * 0.07 * (dune > 0.5 ? 0.6 : 1.0);
   p.y += t * height * cos(lean * t);
   p.xz += pdir * sin(lean * t) * height * t;
   vW = p; vUv = uv;
-  vec3 baseC = mix(vec3(0.05, 0.09, 0.025), vec3(0.11, 0.11, 0.05), h21(root + 3.0));
-  vec3 tipC = mix(vec3(0.30, 0.38, 0.11), vec3(0.52, 0.48, 0.22), smoothstep(0.4, 0.9, vn(root * 0.03)));
-  if (dune > 0.5) { baseC = vec3(0.17, 0.16, 0.09); tipC = vec3(0.64, 0.60, 0.40); }
-  vCol = mix(baseC, tipC, t * t) * (0.85 + 0.3 * h21(root + 1.3));
+  // painterly: a dark blue-green base into lighter tips, broad drifts of gold, and the wind's sheen
+  // lightening the grass where a gust bends it
+  vec3 baseC = vec3(0.025, 0.055, 0.04);
+  vec3 midC = vec3(0.075, 0.15, 0.06);
+  float drift = smoothstep(0.45, 0.85, vn(root * 0.018 + 4.0));
+  vec3 tipC = mix(vec3(0.22, 0.32, 0.12), vec3(0.42, 0.40, 0.17), drift);
+  if (dune > 0.5) { baseC = vec3(0.17, 0.16, 0.09); midC = baseC * 1.6; tipC = vec3(0.64, 0.60, 0.40); }
+  vCol = mix(mix(baseC, midC, smoothstep(0.0, 0.45, t)), tipC, smoothstep(0.35, 1.0, t)) * (0.92 + 0.16 * h21(root + 1.3));
+  vCol *= 1.0 + gust * 0.35 * t;
   vAO = mix(0.3, 1.0, t) * iInfo.z;
   vShadow = fract(iInfo.z * 1000.0);
-  vN = normalize(vec3(iInfo.x, 1.0, iInfo.y) + vec3(pdir.x, 0.0, pdir.y) * 0.6);
+  vN = normalize(vec3(iInfo.x, 1.0, iInfo.y) + vec3(pdir.x, 0.0, pdir.y) * 0.25);   // soft: mostly the ground's normal
   if (height < 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
@@ -157,7 +162,7 @@ void main() {
   vec3 N = normalize(vN);
   if (!gl_FrontFacing) N = -N * vec3(1.0, -1.0, 1.0) * -1.0;
   vec3 V = normalize(uCamPos - vW);
-  float ndl = max(dot(N, uSunDir), 0.0) * 0.75 + 0.25;
+  float ndl = max(dot(N, uSunDir), 0.0) * 0.55 + 0.45;
   float trans = pow(max(dot(-V, uSunDir), 0.0), 3.0) * uTrans;
   vec2 sp = uPlayer.xz - uSunDir.xz / max(uSunDir.y, 0.2) * max(vW.y - uPlayer.y + 0.9, 0.0) * 0.6;
   float cs = 1.0 - (1.0 - smoothstep(0.15, 0.55, length(vW.xz - sp))) * 0.55;
@@ -179,7 +184,7 @@ export function makeFlora(D, extra, quality = 1) {
     const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false;
     return { mesh, attrs, cap, geo, range };
   };
-  const tufts = mk(tuftGeometry(16, 2), TUFT_VS, 62, 0.9, 9000);
+  const tufts = mk(tuftGeometry(12, 3), TUFT_VS, 50, 1.4, 16000);
   const clover = mk(cloverGeometry(), CLOVER_VS, 17, 0.4, 9000);
   const group = new THREE.Group(); group.add(tufts.mesh, clover.mesh);
   const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -209,7 +214,7 @@ export function makeFlora(D, extra, quality = 1) {
     if (sx * sx + sz * sz > 0.35) return null;
     const patch = 0.5 + 0.5 * n2(x * 0.03, z * 0.03) * 0.7 + 0.15 * n3(x * 0.11, z * 0.11);
     const r = hash(x * 3.1, z * 1.7);
-    if (g > 0.5 && patch > 0.56 && r < 0.75) return { kind: 0, scale: 0.65 + 0.55 * (patch - 0.5) * 2 };
+    if (g > 0.5 && r < 0.9) { const tall = 0.5 + 0.5 * n2(x * 0.012 + 3, z * 0.012); return { kind: 0, scale: (0.7 + 0.75 * tall) * (0.85 + 0.3 * r) }; }
     // dune grass: on the island's dunes; in the deep wastes almost nothing grows, only near the coast
     const waste = 1;
     if (s > 0.6 && h > 3.5 && patch > 0.62 && r < 0.45 * waste) return { kind: 1, scale: 0.75 + 0.4 * r };
@@ -227,7 +232,7 @@ export function makeFlora(D, extra, quality = 1) {
     group, shared,
     update(player) {
       shared.uPlayer.value.copy(player);
-      if (!tufts.center || tufts.center.distanceTo(player) > 10) fill(tufts, 1.05 / q, player, pickTuft);
+      if (!tufts.center || tufts.center.distanceTo(player) > 8) fill(tufts, 0.78 / q, player, pickTuft);
       if (!clover.center || clover.center.distanceTo(player) > 3) fill(clover, 0.3 / q, player, pickClover);
     },
     stats() { return { tufts: tufts.count, clover: clover.count }; },

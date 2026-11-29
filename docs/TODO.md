@@ -2,19 +2,20 @@
 
 Rule from the user: stay on the environment + character until they say it's good. Check work with screenshots.
 
-## Latest requests (2026-11-29, after the stylized pass) — do these next
-Art direction: STYLIZED and simple, exactly like Journey (user's references: golden glittering sand floor in a
-pillared hall; red-orange desert with ruined pillars in warm haze; teal snowy canyon with flat-lit rocks, snow only on
-the top faces, heavy fog, falling snow). Use that style for the mountains too. It should be EASIER on the GPU.
-- [ ] Sand dunes "exactly like Journey": smooth broad dunes, strong orange/gold, dense grain glitter + ocean-like
-      specular sheen, warm heavy haze; ripples softer than the current hard stripes
-- [ ] Mountains/rock in the Journey style: big flat-shaded shapes, colour by facing + fog, snow caps only on upward faces;
-      drop the photo texture array (cheaper)
-- [ ] Overhaul the airship much further ("overhaul the hell out of it"), better door
-- [ ] Smoother camera transitions (helm, ladder, door — ask which one if unclear)
-- [ ] Map: smoother transition; he actually reaches back, takes the map off the pack and unrolls it (no popping in)
-- [x] Water ripples calmer (2026-11-29)
-- [x] Ladder climb rebuilt rung by rung (2026-11-29)
+## Latest requests (2026-11-29, evening)
+Art direction: stylized (Journey references + a painterly moody-blue reference with tall grass and light shafts).
+The user liked the stylized airship; only the cabin was bad (now reworked).
+- [x] Airship: cabin + door reworked, lower deck (hatch, stair, hold), deck cargo removed (props stowed in the hold / scattered as models)
+- [x] Whole map deleted -> test ground with placeholder material zones and good blends (src/world/testmap.js)
+- [x] In-game terrain editor (sculpt, paint, undo, save/export/import) — user will supply their own map: ASK THE FORMAT, then write an importer into the same data shape
+- [x] Debug panel rebuilt to test everything
+- [x] Map (M): landscape, drawn from the pack's case, free mouse pan/zoom/pins, smoother camera
+- [x] Cloak clipping while climbing; cloak variants + stands in the test area
+- [x] Grass less realistic (painterly)
+- [ ] Rocks: no rock models exist yet; when they are made, make them stylized (flat-lit big shapes, snow on top faces)
+- [ ] Sand dunes "exactly like Journey" and far mountains: do this on the user's real map
+- [ ] Footprints in sand still need work (user: "terrible")
+- [ ] Smoother camera transitions elsewhere (taking the wheel jumps out to 46 m)
 
 ## Environment
 - [~] Water must behave like real water, not a plane (FFT ocean + shore waves + swash; restart if needed)  (first pass done 2026-11-28, awaiting feedback)
