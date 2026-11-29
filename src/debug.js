@@ -68,6 +68,7 @@ export function createDebug(ctx) {
   }
   const actEl = el.querySelector('#dbgActs');
   btn('Jump test (run + leap)', () => { ctl.vel.set(Math.sin(ctl.yaw) * 5, 6.6, Math.cos(ctl.yaw) * 5); ctl.grounded = false; ctl.events.push('jump'); }, actEl);
+  btn('Look at the airship', () => { const a = world.airship; if (!a) return; const p = a.ship.position; ctl.spawn(p.x * 0.55, p.z * 0.55, world, 0); const dx = p.x - ctl.pos.x, dz = p.z - ctl.pos.z; cam.yaw = Math.atan2(-dx, -dz); cam.pitch = -0.35; }, actEl);
   btn('Drop from 6 m', () => { ctl.pos.y += 6; ctl.grounded = false; ctl.vel.y = 0; }, actEl);
   btn('Release mouse', () => document.exitPointerLock?.(), actEl);
   const statsEl = el.querySelector('#dbgStats');

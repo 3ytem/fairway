@@ -102,10 +102,14 @@ def tex_canvas(size):
     y, x = np.mgrid[0:size, 0:size] / size
     n = fbm(size, size, 3, 6, 3)
     weave = 0.5 + 0.5 * np.sin(x * TAU * 62) * np.sin(y * TAU * 62)
-    stain = smoothstep(fbm(size, size, 2, 4, 9), 0.52, 0.82)
-    col = rgb('#a68d66') * (0.76 + 0.32 * n[..., None])
+    stain = smoothstep(fbm(size, size, 2, 5, 9), 0.52, 0.88) * 0.85
+    streak = smoothstep(fbm(size, size, 9, 3, 12) * (0.6 + 0.4 * np.abs(np.sin(x * TAU * 23))), 0.55, 0.75)
+    patch = ((np.floor(x * 7) + np.floor(y * 5) * 3) % 11 == 0) & (fbm(size, size, 7, 2, 15) > 0.45)
+    col = rgb('#b59c72') * (0.82 + 0.24 * n[..., None])
     col *= (0.965 + 0.05 * weave[..., None])
-    col = col * (1 - stain[..., None] * 0.40) + rgb('#5b4327') * stain[..., None] * 0.30
+    col = col * (1 - stain[..., None] * 0.45) + rgb('#5a4126') * stain[..., None] * 0.34
+    col = col * (1 - streak[..., None] * 0.12)
+    col = np.where(patch[..., None], col * 0.82 + rgb('#7d6a4a') * 0.12, col)
     col *= (0.97 + 0.03 * np.sin(y * TAU * 3)[..., None])
     hgt = 0.55 * n + 0.45 * weave
     rough = 0.78 + 0.12 * n - 0.05 * stain
@@ -173,7 +177,7 @@ def tex_deck(size):
     return wood_fn(size, '#63513a', '#2b2116', 7, 88, 0.38)
 
 def tex_hull(size):
-    return wood_fn(size, '#4e3823', '#1d130c', 0, 91, 0.30)
+    return wood_fn(size, '#5a4128', '#1d130c', 9, 91, 0.30)
 
 def tex_cabin(size):
     return wood_fn(size, '#5e4529', '#251a0f', 5, 94, 0.24)
@@ -210,8 +214,8 @@ def mat_pbr(name, tex, metallic=0.0, rough_mul=1.0, tint=None, emit=None, emit_s
     if tint:
         mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'
         mix.inputs['Factor'].default_value = tint[3]
-        mix.inputs[6].default_value = (*tint[:3], 1)
-        nt.links.new(tb.outputs['Color'], mix.inputs[7])
+        mix.inputs[7].default_value = (*tint[:3], 1)
+        nt.links.new(tb.outputs['Color'], mix.inputs[6])
         nt.links.new(mix.outputs[2], bsdf.inputs['Base Color'])
     bsdf.inputs['Metallic'].default_value = metallic
     if emit:
@@ -225,8 +229,8 @@ def mat_pbr(name, tex, metallic=0.0, rough_mul=1.0, tint=None, emit=None, emit_s
 M = {}
 M['canvas'] = mat_pbr('Canvas Envelope', 'canvas')
 M['sail'] = mat_pbr('Sail Canvas', 'sail')
-M['iron'] = mat_pbr('Forged Iron', 'iron', 0.10, tint=(0.75, 0.75, 0.80, 0.25))
-M['iron_dark'] = mat_pbr('Dark Iron', 'iron', 0.08, tint=(0.40, 0.40, 0.44, 0.65))
+M['iron'] = mat_pbr('Forged Iron', 'iron', 0.35, tint=(0.62, 0.60, 0.58, 1.0))
+M['iron_dark'] = mat_pbr('Dark Iron', 'iron', 0.30, tint=(0.42, 0.40, 0.38, 1.0))
 M['brass'] = mat_pbr('Brass', 'brass', 0.55)
 M['rope'] = mat_pbr('Hemp Rope', 'rope')
 M['deck'] = mat_pbr('Deck Wood', 'deck')
@@ -472,6 +476,7 @@ def taper_x(name, x0, x1, r0, r1, mat, z=0.0, y=0.0, segs=14, c=None, parent=Non
 
 # ---------------------------------------------------------------- envelope
 L_ENV, R_ENV, Z_ENV = 27.0, 4.16, 17.40
+BANDS = [0.125, 0.295, 0.470, 0.645, 0.805]
 PROFILE = [(0.000, 0.050), (0.020, 0.190), (0.050, 0.370), (0.090, 0.550), (0.140, 0.715),
            (0.200, 0.830), (0.280, 0.925), (0.380, 0.982), (0.480, 1.000), (0.580, 0.992),
            (0.670, 0.958), (0.750, 0.900), (0.820, 0.812), (0.870, 0.700), (0.905, 0.575),
@@ -495,6 +500,10 @@ def prof(t):
 
 def env_r(t, a=0.0):
     r = R_ENV * prof(t)
+    # the canvas pillows between the straps and is pinched under them
+    if 'BANDS' in globals() and t < 0.9:
+        d = min(abs(t - b) for b in BANDS) * L_ENV
+        r *= 1 - 0.016 * math.exp(-(d / 0.75) ** 2)
     r *= 1.0 + 0.0045 * math.cos(9 * a) * math.sin(math.pi * max(0.0, min(1.0, t))) ** 0.5
     return r
 
@@ -519,10 +528,10 @@ bpy.context.view_layer.objects.active = envelope
 bpy.ops.object.modifier_apply(modifier=subsurf.name)
 
 # riveted iron bands
-BANDS = [0.062, 0.155, 0.255, 0.360, 0.468, 0.575, 0.678, 0.772, 0.852]
+BANDS = [0.125, 0.295, 0.470, 0.645, 0.805]
 band_objs = []; rivet_pos = []
 for bi, t in enumerate(BANDS):
-    hw, h = 0.115, 0.075
+    hw, h = 0.30, 0.095
     x = -L_ENV / 2 + L_ENV * t
     br = []
     for k in range(80):
@@ -533,13 +542,14 @@ for bi, t in enumerate(BANDS):
         p_in = V((x - hw, y, z)); p_out = p_in + rad * h
         br.append([p_in, p_out, V((x + hw, y, z)) + rad * h, V((x + hw, y, z))])
     bv, bf, buv = loft(br, True, 6, 1)
-    band_objs.append(new_obj(f'Envelope_Band_{bi+1:02d}', bv, bf, M['iron'], True, buv, coll('Envelope')))
+    band_objs.append(new_obj(f'Envelope_Band_{bi+1:02d}', bv, bf, M['iron_dark'], True, buv, coll('Envelope')))
     arc = TAU * env_r(t)
     count = max(18, int(arc / 0.62))
     for k in range(count):
         a = k / count * TAU + (bi % 2) * 0.03
         r = env_r(t, a) + h + 0.004
-        rivet_pos.append(V((x, r * math.sin(a), Z_ENV + r * math.cos(a) * 0.995)))
+        for dxr in (-hw + 0.07, hw - 0.07):
+            rivet_pos.append(V((x + dxr, r * math.sin(a), Z_ENV + r * math.cos(a) * 0.995)))
 bands = join(band_objs, 'Envelope_Bands')
 
 bm = bmesh.new()
@@ -569,13 +579,13 @@ seams = join(seam_objs, 'Envelope_Seams')
 
 # nose cap: dark iron, riveted
 nose_rings = []
-for i in range(18):
-    t = 0.925 + (0.999 - 0.925) * i / 17
+for i in range(22):
+    t = 0.885 + (0.999 - 0.885) * i / 21
     nose_rings.append([env_p(t, k / NA * TAU) + env_n(t, k / NA * TAU) * 0.018 for k in range(NA)])
 nv, nf, nuv = loft(nose_rings, True, 3, 3, False, True)
 nose = new_obj('Nose_Cap', nv, nf, M['iron_dark'], True, nuv, coll('Envelope'))
 nose_rivets = []
-for t in (0.938, 0.962, 0.982):
+for t in (0.892, 0.918, 0.945, 0.968, 0.986):
     x = -L_ENV / 2 + L_ENV * t
     count = max(10, int(TAU * env_r(t) / 0.5))
     for k in range(count):
@@ -590,6 +600,24 @@ nr = bpy.data.objects.new('Nose_Rivets', me); coll('Envelope').objects.link(nr)
 me.materials.append(M['brass'])
 box_uv(nr, 6.0)
 
+# plate seams on the nose cone (longitudinal straps between the riveted plates)
+seam_parts = []
+for k in range(12):
+    a = k / 12 * TAU
+    pts = [env_p(t, a) + env_n(t, a) * 0.03 for t in [0.888 + (0.995 - 0.888) * i / 11 for i in range(12)]]
+    seam_parts.append(add_tube(f'Nose_Plate_Seam_{k}', pts, 0.03, M['iron'], coll('Envelope'), sides=5))
+for t in (0.887,):
+    ring = []
+    x = -L_ENV / 2 + L_ENV * t
+    for k in range(80):
+        a = k / 80 * TAU
+        r = env_r(t, a) + 0.02
+        rad = V((0, math.sin(a), math.cos(a) * 0.995)).normalized()
+        y = r * math.sin(a); z = Z_ENV + r * math.cos(a) * 0.995
+        p_in = V((x - 0.16, y, z)); ring.append([p_in, p_in + rad * 0.09, V((x + 0.16, y, z)) + rad * 0.09, V((x + 0.16, y, z))])
+    cv_, cf_, cuv_ = loft(ring, True, 6, 1)
+    new_obj('Nose_Collar', cv_, cf_, M['iron_dark'], True, cuv_, coll('Envelope'))
+
 # nose spike and collars
 spike = taper_x('Nose_Spike', 13.30, 16.35, 0.115, 0.016, M['iron'], z=Z_ENV, segs=12, c=coll('Envelope'))
 cyl('Spike_Collar_A', (13.62, 0, Z_ENV), 0.165, 0.13, M['brass'], 'X', 14, coll('Envelope'))
@@ -603,8 +631,8 @@ def fin_panel(name, pts, thickness, axis, mat):
     return panel(name, pts, axis, thickness, mat, coll('Details'))
 
 # vertical fin, swept
-V_FIN = [(-10.10, 0, Z_ENV + 3.30), (-11.55, 0, Z_ENV + 5.05), (-13.42, 0, Z_ENV + 5.55),
-         (-13.42, 0, Z_ENV - 5.55), (-11.55, 0, Z_ENV - 5.05), (-10.62, 0, Z_ENV - 3.10)]
+V_FIN = [(-10.10, 0, Z_ENV + 3.40), (-12.05, 0, Z_ENV + 7.30), (-13.80, 0, Z_ENV + 7.55),
+         (-13.42, 0, Z_ENV - 4.40), (-11.80, 0, Z_ENV - 4.10), (-10.62, 0, Z_ENV - 3.10)]
 fin_panel('Tail_Fin_Canvas', V_FIN, 0.035, (0, 1, 0), M['sail'])
 fin_frame_pts = [V(p) for p in V_FIN]
 for i in range(4):
@@ -616,6 +644,10 @@ for u in (0.30, 0.62):
     for sy in (-1, 1):
         add_tube(f'Tail_Fin_Rib_{u}_{sy}', [a + V((0, sy * 0.035, 0)), b + V((0, sy * 0.035, 0))],
                  0.026, M['iron'], coll('Details'), sides=6)
+for k, (z0, z1) in enumerate(((Z_ENV + 3.6, Z_ENV + 4.4), (Z_ENV + 5.4, Z_ENV + 6.2), (Z_ENV - 3.3, Z_ENV - 3.9))):
+    zc = (z0 + z1) / 2
+    xl = -10.10 - (zc - Z_ENV - 3.4) * 0.5 if zc > Z_ENV else -10.62 - (Z_ENV - 3.1 - zc) * 1.0
+    box(f'Fin_Bracket_{k}', (xl - 0.55, 0, zc), (1.4, 0.16, z1 - z0), M['iron_dark'], 0.02, coll('Details'))
 # horizontal stabilisers
 for side, sy in (('Port', 1), ('Starboard', -1)):
     H = [(-10.45, sy * 1.05, Z_ENV), (-13.42, sy * 1.05, Z_ENV),
@@ -700,8 +732,8 @@ DECK_Z = 8.85
 W_CTRL = [(0.00, 0.62), (0.04, 0.88), (0.10, 1.12), (0.18, 1.38), (0.28, 1.63), (0.40, 1.81),
           (0.52, 1.90), (0.62, 1.90), (0.72, 1.82), (0.80, 1.66), (0.87, 1.42), (0.92, 1.14),
           (0.96, 0.78), (0.99, 0.34), (1.00, 0.02)]
-D_CTRL = [(0.00, 1.45), (0.08, 1.80), (0.20, 2.10), (0.40, 2.32), (0.60, 2.32), (0.80, 2.05),
-          (0.90, 1.66), (0.97, 1.10), (1.00, 0.24)]
+D_CTRL = [(0.00, 1.85), (0.08, 2.25), (0.20, 2.60), (0.40, 2.85), (0.60, 2.85), (0.80, 2.55),
+          (0.90, 2.10), (0.97, 1.40), (1.00, 0.30)]
 _CRW = _cr_samples(W_CTRL); _CRD = _cr_samples(D_CTRL)
 def hull_w(u): return float(np.interp(u, _CRW[:, 0], _CRW[:, 1]))
 def hull_d(u): return float(np.interp(u, _CRD[:, 0], _CRD[:, 1]))
@@ -712,8 +744,12 @@ HP = [(1.000, 0.000), (1.000, -0.130), (0.968, -0.320), (0.902, -0.540), (0.795,
       (-0.430, -0.975), (-0.630, -0.890), (-0.795, -0.740), (-0.902, -0.540), (-0.968, -0.320),
       (-1.000, -0.130), (-1.000, 0.000)]
 
+def sheer(u):
+    # a ship's sheer: the gunwale rises toward the bow and the stern
+    return 1.45 * ((u - 0.58) / 0.42) ** 2 * (u > 0.58) + 0.95 * ((0.32 - u) / 0.32) ** 2 * (u < 0.32)
+
 def hull_yz(u, py, pz):
-    return (hull_w(u) * py, DECK_Z + hull_d(u) * pz)
+    return (hull_w(u) * py, DECK_Z + hull_d(u) * pz + sheer(u) * max(0.0, 1.0 + pz / 1.02) ** 2)
 
 hull_rings = []
 NU = 46
@@ -755,7 +791,7 @@ def hull_edge_pt(u, f):
     for i in range(len(HP) - 1):
         z0, z1 = HP[i][1], HP[i + 1][1]
         if z1 <= tgt <= z0 and abs(HP[i][0]) < 1.01:
-            k = (tgt - z0) / max(z1 - z0, 1e-6)
+            k = (tgt - z0) / (z1 - z0) if abs(z1 - z0) > 1e-6 else 0.0
             py = HP[i][0] + (HP[i + 1][0] - HP[i][0]) * k
             y, z = hull_yz(u, py, tgt)
             return V((hull_x(u), y, z))
@@ -854,6 +890,19 @@ for k in range(8):
     add_tube(f'Wheel_Spoke_{k}', [p0, p1], 0.026, M['hull'], coll('Gondola'), sides=5)
 cyl('Wheel_Hub', wheel_c, 0.10, 0.16, M['brass'], 'Y', 10, coll('Gondola'))
 
+# iron straps around the hull, gunwale to keel
+for u in (0.10, 0.27, 0.45, 0.63, 0.80, 0.92):
+    for sy in (-1, 1):
+        pts = []
+        for i in range(12):
+            f = i / 11
+            p = hull_edge_pt(u, f)
+            pts.append(V((p.x, p.y * sy * 1.012, p.z)))
+        add_tube(f'Hull_Strap_{u}_{sy}', pts, 0.048, M['iron_dark'], coll('Gondola'), sides=4)
+# bowsprit beam out over the bow
+add_tube('Hull_Bowsprit', [V((HULL_X1 - 1.4, 0, DECK_Z + 0.75)), V((HULL_X1 + 2.9, 0, DECK_Z + 1.55))], 0.12, M['hull'], coll('Gondola'), sides=8)
+cyl('Bowsprit_Cap', (HULL_X1 + 2.92, 0, DECK_Z + 1.56), 0.15, 0.12, M['iron_dark'], 'X', 10, coll('Gondola'))
+
 # ---------------------------------------------------------------- cabin
 print('BUILDING CABIN')
 CX0, CX1, CY = -6.15, -1.45, 1.30
@@ -922,6 +971,14 @@ box('Cabin_Roof', ((CX0 + CX1) / 2, 0, CZ1 + 0.08), (CX1 - CX0 + 0.42, 2 * CY + 
 box('Cabin_Ceiling', ((CX0 + CX1) / 2, 0, CZ1 - 0.02), (CX1 - CX0 - 0.06, 2 * CY - 0.08, 0.04), M['cabin'], 0, coll('Cabin'))
 for bx in (-5.9, -4.5, -3.1, -1.7):
     box(f'Roof_Beam_{bx}', (bx, 0, CZ1 + 0.19), (0.12, 2 * CY + 0.30, 0.09), M['hull'], 0.01, coll('Cabin'))
+
+# railed walk on the cabin roof (the stern castle)
+for i, xr in enumerate([-6.25 + k * 0.8 for k in range(7)]):
+    for sy in (-1, 1):
+        cyl(f'Roof_Rail_Post_{i}_{sy}', (xr, sy * (CY + 0.08), CZ1 + 0.55), 0.035, 0.78, M['hull'], 'Z', 8, coll('Cabin'))
+for sy in (-1, 1):
+    add_tube(f'Roof_Rail_{sy}', [V((-6.3, sy * (CY + 0.08), CZ1 + 0.92)), V((-1.35, sy * (CY + 0.08), CZ1 + 0.92))], 0.04, M['hull'], coll('Cabin'), sides=6)
+add_tube('Roof_Rail_Aft', [V((-6.3, -(CY + 0.08), CZ1 + 0.92)), V((-6.3, CY + 0.08, CZ1 + 0.92))], 0.04, M['hull'], coll('Cabin'), sides=6)
 
 # glazed cupola
 CUP_X, CUP_Y = -4.05, 0.0
@@ -1298,6 +1355,8 @@ if 'render' in ARGS:
     shot(cam, 'threeq', (54, 64, 26), (0, 0, 13.6), 85)
     shot(cam, 'bow', (56, -50, 22), (0, 0, 13.8), 80)
     shot(cam, 'cabin', (-1.9, 0.05, 10.35), (-5.4, 0.15, 9.85), 22, (1200, 800))
+    shot(cam, 'front', (70, 0, 15), (0, 0, 13.2), 70)
+    shot(cam, 'back', (-74, 4, 16), (0, 0, 13.4), 70)
     shot(cam, 'deck', (6.2, 0.0, 10.15), (-2.6, 0.15, 9.55), 26, (1200, 800))
 
 mesh_objs = [o for o in bpy.data.objects if o.type == 'MESH']
@@ -1305,3 +1364,8 @@ tris = sum(len(o.data.polygons) for o in mesh_objs)
 print(f'STATS objects={len(bpy.data.objects)} meshes={len(mesh_objs)} faces={tris} '
       f'verts={sum(len(o.data.vertices) for o in mesh_objs)}')
 print('DONE')
+
+if 'check' in ARGS:
+    for o in bpy.data.objects:
+        if o.type == 'MESH' and max(o.dimensions) > 45:
+            print('BIG', o.name, tuple(round(v, 1) for v in o.dimensions))

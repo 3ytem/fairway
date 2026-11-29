@@ -12,6 +12,7 @@ import { AudioEngine } from './audio/audio.js';
 import { Ambience } from './audio/ambience.js';
 import { UI } from './ui.js';
 import { createDebug } from './debug.js';
+import { makeAirship } from './world/airship.js';
 
 const canvas = document.getElementById('game');
 const overlay = document.getElementById('overlay');
@@ -45,7 +46,7 @@ const ctl = new Controller();
 const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
-let world, post, clouds, reflection;
+let world, post, clouds, reflection, airship;
 const DEBUG = params.has('debug');
 if (!DEBUG) hud.style.display = 'none';
 const _camDir = new THREE.Vector3();
@@ -85,6 +86,9 @@ async function start() {
   status.textContent = 'Waking the traveler…';
   hero.onMaterial = (m) => { m.envMapIntensity = 1.0; patchMaterial(m, world.D.textures.bake, world.D.half, { key: 'hero', aoStrength: '0.0' }); };
   await hero.load(asset('models/traveler.glb'));
+  status.textContent = 'Watching the sky…';
+  airship = await makeAirship(asset('models/airship.glb'), scene, world.D.textures.bake, world.D.half).catch((e) => { console.warn('airship', e); return null; });
+  world.airship = airship;
   scene.add(hero.root);
   const sp = world.meta.spawn;
   ctl.spawn(sp[0], sp[2], world, Math.PI * 0.95);
@@ -146,6 +150,7 @@ async function start() {
       world.interact.splash(bx, bz, 0.45, 0.035 * Math.min(ctl.speed, 3));
     }
     hero.update(dt, ctl, { world, camYaw: cam.yaw, camPitch: cam.pitch, wind });
+    airship?.update(dt);
     cam.update(dt, input, ctl, world);
     world.interact.update(dt, ctl.pos);
     amb.update(dt, ctl, cam, world, audio);
