@@ -137,7 +137,7 @@ export function generateMainland(seed = 31, onProgress = () => {}) {
     for (let i = 0; i < MN; i++) {
       const x = M2.cx - HALF + i * MC;
       const h = hAt(x, z), sl = slopeAt(x, z), R = regions(x, z), e = landE(x, z);
-      let sand = clamp(R.desert * 1.4 - R.border * 0.5) * (1 - smoothstep(0.95, 1.2, sl));   // dunes keep their sand right up their slip faces
+      let sand = clamp(R.desert * 1.4 - R.border * 0.5) * Math.max(1 - smoothstep(0.95, 1.2, sl), smoothstep(0.6, 0.9, R.desert));   // dunes keep their sand right up their slip faces
       if (h < 3.5) sand = Math.max(sand, 1 - smoothstep(2.5, 4.0, h));
       // salt pans in the low hollows between the great dunes
       const pan = R.desert * smoothstep(0.25, 0.6, Dn.fbm(x * 0.002, z * 0.002, 3)) * (1 - smoothstep(0.08, 0.2, sl)) * smoothstep(-0.05, 0.25, -A.fbm(x * 0.0009, z * 0.0009, 3));

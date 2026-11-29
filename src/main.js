@@ -18,6 +18,7 @@ import { makeWorms } from './world/worm.js';
 import { makeScorpions } from './world/scorpion.js';
 import { MapScroll } from './ui/mapScroll.js';
 import { Ladder } from './player/ladder.js';
+import { SandKick } from './world/sandkick.js';
 
 const canvas = document.getElementById('game');
 const overlay = document.getElementById('overlay');
@@ -143,6 +144,8 @@ async function start() {
   cam.yaw = ctl.yaw + Math.PI; cam.pitch = 0.08;
   cam.focus.copy(ctl.pos);
   window.__fw_steps = 0;
+  const sandKick = new SandKick(scene, atmUniforms());
+  window.__fw_sand = sandKick;
   hero.onFoot = (side, p, c, kind) => {
     window.__fw_steps++;
     const deck = onTimber();
@@ -156,6 +159,8 @@ async function start() {
     // the foot is flat on the ground now: press its print exactly where it stands
     if (c.wadeDepth > 0.03) return;
     if (surf === 'sand' || surf === 'wetsand') world.interact.footprint(p.x, p.z, p.yaw, surf === 'wetsand' ? 1 : 0.85, 0);
+    // dry sand shifts: the boot sinks in and throws a little spray of grains back off the toe
+    if (surf === 'sand') { sandKick.setColor(!!world.D.other?.(p.x, p.z)); sandKick.kick(p, p.yaw, c.speed); }
     else if (surf === 'grass') world.interact.footprint(p.x, p.z, p.yaw, 0.1, 1);
   };
   hero.onStroke = () => { audio.swimStroke(); world.interact.splash(ctl.pos.x, ctl.pos.z, 0.7, 0.07); };
@@ -304,6 +309,7 @@ async function start() {
     hero.update(dt, ctl, { world: env, camYaw: cam.yaw, camPitch: cam.pitch, wind, force: mode === 'climb' ? ladder.ctx.force : null, forceTime: mode === 'climb' ? ladder.ctx.forceTime : undefined });
     cam.update(dt, mapScroll?.busy ? stillInput : input, ctl, env);
     world.interact.update(dt, ctl.pos);
+    sandKick.update(dt, (x, z) => world.groundHeight(x, z));
     amb.update(dt, ctl, cam, world, audio);
     // the shadow map follows the traveler, snapped to texels to avoid shimmer
     const sd = ATM.sunDir, c = sun.shadow.camera;

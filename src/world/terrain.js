@@ -59,6 +59,17 @@ float fwN(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(fwN(i), fwN(i + vec2(1, 0)), f.x), mix(fwN(i + vec2(0, 1)), fwN(i + vec2(1, 1)), f.x), f.y); }
 float fbm2(vec2 p) { return vnoise(p) * 0.5 + vnoise(p * 2.03 + 7.1) * 0.25 + vnoise(p * 4.1 + 3.3) * 0.125 + vnoise(p * 8.3 + 1.7) * 0.0625; }
+// stylized wind ripples: a gentle windward slope up to a sharp crest, then a short steep lee; the lines
+// meander. Returns the slope of the ripple surface along the wind (world xz), for the normal.
+vec2 sandRipple(vec2 p, float wl, float warp, float seed) {
+  vec2 D = normalize(vec2(0.94, 0.34));
+  vec2 Q = vec2(-D.y, D.x);
+  float ph = (dot(p, D) + warp * (vnoise(p * 0.11 + seed) - 0.5) * 6.0 + sin(dot(p, Q) * 0.35 / wl + seed) * wl * 0.6) / wl;
+  float r = fract(ph);
+  // height profile h(r): rise over 0..0.78, fall over 0.78..1 -> derivative
+  float dh = r < 0.78 ? (1.0 / 0.78) * (1.0 - pow(r / 0.78 * 2.0 - 1.0, 2.0)) * 1.5 : -(1.0 / 0.22) * (1.0 - pow((r - 0.78) / 0.22 * 2.0 - 1.0, 2.0)) * 1.5;
+  return D * dh;
+}
 
 // sample a layer with anti-tiling: two scales blended by low-frequency noise
 vec4 samp(sampler2DArray t, vec2 uv, float layer, float m) {
@@ -117,7 +128,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           ${WAVES_GLSL}
           ${TERRAIN_FRAG_GLSL}
           uniform vec3 uInner;
-          float fwWet; float fwRough; vec3 fwNrm; float fwAO; float fwShadow; float fwGlint;`)
+          float fwWet; float fwRough; vec3 fwNrm; float fwAO; float fwShadow; float fwGlint; float fwRim;`)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
           if (uInner.z > 0.0 && all(lessThan(abs(vFwWorld.xz - uInner.xy), vec2(uInner.z - 0.02)))) discard;
           if (length(vFwWorld.xz - uCamPos.xz) > 3900.0) discard;   // beyond: the far mesh (far.js CLIP_R)`)
@@ -135,7 +146,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           float m1 = smoothstep(0.35, 0.65, fbm2(P.xz * 0.02 + 3.0)) * (1.0 - smoothstep(250.0, 400.0, camD));
           // ---- layer weights
           float rockW = smoothstep(0.26, 0.42, slope + (macro - 0.5) * 0.12);
-          if (inMap2(P.xz)) rockW *= 1.0 - smoothstep(0.25, 0.6, msk.r) * (1.0 - smoothstep(0.62, 0.8, slope));   // dune slip faces stay sand
+          if (inMap2(P.xz)) rockW *= 1.0 - smoothstep(0.15, 0.45, msk.r);   // dunes are sand all over, slip faces too
           float cliffW = rockW * smoothstep(12.0, 30.0, P.y);
           float boulderW = rockW - cliffW;
           float sandW = msk.r * (1.0 - rockW);
@@ -172,15 +183,22 @@ export async function makeTerrain(D, asset, extraUniforms) {
           #define ADDP(LAYER, UV, W, R) if (W > 0.002) { col += samp(uAlb, UV, LAYER, m1).rgb * W; nT += unpackN(samp(uNrm, UV, LAYER, m1)) * W; rough += R * W; }
           // dry sand: fine beach sand by the sea, wind ripples only up on the dunes (and in patches)
           float rippleK = smoothstep(3.5, 7.0, P.y) * smoothstep(0.3, 0.6, fbm2(P.xz * 0.03 + 1.7) + 0.25);
-          if (sandW > 0.002) {
-            vec3 fa = samp(uAlb, uvS * 0.75, 8.0, m1).rgb, fn = unpackN(samp(uNrm, uvS * 0.75, 8.0, m1));
-            vec3 ra = samp(uAlb, uvS, 0.0, m1).rgb, rn = unpackN(samp(uNrm, uvS, 0.0, m1));
-            float rl = dot(ra, vec3(0.33)), fl = dot(fa, vec3(0.33));
-            vec3 sa = mix(fa * (0.5 / max(fl, 0.05)), ra * (0.5 / max(rl, 0.05)), rippleK * 0.8);   // match brightness
-            vec3 sn = mix(fn, rn * vec3(0.7, 0.7, 1.0), rippleK);
-            col += sa * sandW; nT += sn * sandW; rough += 0.95 * sandW;
+          // stylized dry sand (no photo texture): clean warm colour, soft washes, lighter crests, wind ripples
+          vec3 sandCol = vec3(0.0); vec2 sandSlope = vec2(0.0);
+          if (sandW + wetSandW > 0.002) {
+            bool wastes = inMap2(P.xz);
+            vec3 sLo = wastes ? vec3(0.62, 0.30, 0.13) : vec3(0.68, 0.53, 0.33);
+            vec3 sHi = wastes ? vec3(0.78, 0.46, 0.22) : vec3(0.82, 0.70, 0.48);
+            float wash = smoothstep(0.25, 0.75, macro * 0.7 + mid * 0.3);
+            sandCol = mix(sLo, sHi, wash);
+            // crests a touch lighter, slip faces (steep) a touch rosier and deeper
+            sandCol = mix(sandCol, sandCol * vec3(0.92, 0.78, 0.76), smoothstep(0.12, 0.45, slope));
+            float fr = 1.0 - smoothstep(25.0, 70.0, camD), fr2 = 1.0 - smoothstep(120.0, 320.0, camD);
+            float rk = mix(0.35, 1.0, rippleK) * (1.0 - smoothstep(0.35, 0.6, slope));   // none on the slip faces
+            sandSlope = (sandRipple(P.xz, 0.32, 0.5, 1.3) * 0.075 * fr + sandRipple(P.xz * 0.8 + 11.0, 2.6, 1.0, 4.1) * 0.06 * fr2) * rk;
+            col += sandCol * sandW; rough += 0.95 * sandW;
           }
-          ADDP(1.0, uvS * 1.3, wetSandW, 0.32)
+          col += sandCol * vec3(0.62, 0.58, 0.56) * wetSandW; rough += 0.35 * wetSandW;
           float leafyK = smoothstep(0.35, 0.7, fbm2(P.xz * 0.05 + 7.0));
           ADDP(2.0, uvG, grassW * (1.0 - leafyK), 0.92)
           ADDP(7.0, uvG * 0.8, grassW * leafyK, 0.9)
@@ -208,8 +226,6 @@ export async function makeTerrain(D, asset, extraUniforms) {
           col /= tot; nT /= tot; rough /= tot;
           // ---- color grading per material: warm pale sand, lusher grass, wet darkening
           float lum = dot(col, vec3(0.299, 0.587, 0.114));
-          vec3 sandTint = inMap2(P.xz) ? vec3(1.36, 0.86, 0.52) : vec3(1.12, 0.98, 0.78);   // the wastes run redder
-          col = mix(col, col * sandTint, (sandW + wetSandW) / tot);
           vec3 grassC = mix(vec3(0.13, 0.22, 0.05), vec3(0.24, 0.32, 0.09), macro) * (0.6 + lum * 1.5);
           col = mix(col, grassC, grassW / tot * 0.62);
           col = mix(col, col * vec3(0.78, 0.86, 0.72), msk.a * grassW / tot);   // forest floor shade
@@ -227,8 +243,13 @@ export async function makeTerrain(D, asset, extraUniforms) {
           vec4 pr = texture2D(uPrints, puv);
           float pfade = 1.0 - smoothstep(uPrintsXform.w * 0.7, uPrintsXform.w, length(P.xz - uCamPos.xz));
           float printK = pr.r * pfade * (sandW + wetSandW) / tot;
-          col *= 1.0 - printK * 0.38;
-          col = mix(col, col * vec3(0.92, 0.9, 0.88), printK);
+          // a print: a soft cool hollow with a sun-caught rim of pushed-up sand (stylized, reads from afar)
+          float prr = texture2D(uPrints, puv + vec2(2.5 / 2048.0, 0.0)).r + texture2D(uPrints, puv - vec2(2.5 / 2048.0, 0.0)).r
+                    + texture2D(uPrints, puv + vec2(0.0, 2.5 / 2048.0)).r + texture2D(uPrints, puv - vec2(0.0, 2.5 / 2048.0)).r;
+          float rimK = clamp(prr * 0.25 - pr.r, 0.0, 1.0) * pfade * (sandW + wetSandW) / tot;
+          col *= 1.0 - printK * 0.32;
+          col = mix(col, col * vec3(0.84, 0.8, 0.94), printK);
+          col *= 1.0 + rimK * 0.25;
           col = mix(col, col * vec3(0.85, 0.8, 0.65), pr.g * pfade * grassW / tot * 0.5);
           col = mix(col, vec3(0.85, 0.87, 0.86), leftFoam * 0.8);
           diffuseColor = vec4(col, 1.0);
@@ -241,13 +262,16 @@ export async function makeTerrain(D, asset, extraUniforms) {
           float e2 = 1.5 / 2048.0;
           float pdx = texture2D(uPrints, puv + vec2(e2, 0.0)).r - texture2D(uPrints, puv - vec2(e2, 0.0)).r;
           float pdz = texture2D(uPrints, puv + vec2(0.0, e2)).r - texture2D(uPrints, puv - vec2(0.0, e2)).r;
-          vec3 nW = normalize(Ng + Tt * nT.x * 0.9 + Bt * -nT.y * 0.9 + vec3(pdx, 0.0, pdz) * 26.0 * pfade * (sandW + wetSandW) / tot);
+          vec2 rs = sandSlope * (sandW + wetSandW * 0.4) / tot * (1.0 - printK);
+          vec3 nW = normalize(Ng + Tt * nT.x * 0.9 + Bt * -nT.y * 0.9 - vec3(rs.x, 0.0, rs.y) + vec3(pdx, 0.0, pdz) * 0.9 * pfade * (sandW + wetSandW) / tot);
           fwNrm = nW;
           // sun glints on dry sand grains, twinkling as the view moves
           vec3 Vg = normalize(uCamPos - P);
-          float gh = fract(sin(dot(floor(P.xz * 38.0) + floor(Vg.xz * 6.0) * 17.0, vec2(12.9898, 78.233))) * 43758.5453);
+          float gh = fract(sin(dot(floor(P.xz * 70.0) + floor(Vg.xz * 6.0) * 17.0, vec2(12.9898, 78.233))) * 43758.5453);
           float spec = pow(max(dot(reflect(-Vg, nW), uSunDir), 0.0), 24.0);
-          fwGlint = step(0.9965, gh) * spec * sandW / tot * (1.0 - smoothstep(15.0, 45.0, length(P - uCamPos)));
+          fwGlint = step(0.9955, gh) * spec * sandW / tot * smoothstep(1.5, 4.0, camD) * (1.0 - smoothstep(20.0, 60.0, camD));
+          // Journey-like sheen: dune edges seen against the light catch a soft warm rim
+          fwRim = pow(1.0 - max(dot(nW, Vg), 0.0), 4.0) * (sandW + wetSandW) / tot;
         `)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fwRough;')
         .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(fwNrm, 0.0)).xyz);')
@@ -256,7 +280,8 @@ export async function makeTerrain(D, asset, extraUniforms) {
           reflectedLight.directSpecular *= fwShadow;
           reflectedLight.indirectDiffuse *= 0.35 + 0.65 * fwAO;
           reflectedLight.indirectSpecular *= fwAO;
-          reflectedLight.directSpecular += uSunColor * fwGlint * 0.7 * fwShadow;`)
+          reflectedLight.directSpecular += uSunColor * fwGlint * 0.9 * fwShadow;
+          reflectedLight.directSpecular += (uSunColor * 0.10 + vec3(0.06, 0.045, 0.035)) * fwRim * (0.4 + 0.6 * fwShadow);`)
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = applyAtmos(gl_FragColor.rgb, vFwWorld);');
     };
     mat.customProgramCacheKey = () => 'fw-terrain';
