@@ -172,8 +172,8 @@ void main() {
   float rk = 1.0 - smoothstep(uRippleXform.w * 0.6, uRippleXform.w, length(P.xz - uCamPos.xz));
   vec2 tx = vec2(1.0 / 256.0, 0.0);
   vec4 rp = texture2D(uRipple, ruv);
-  vec2 rg = vec2(texture2D(uRipple, ruv - tx).r - texture2D(uRipple, ruv + tx).r, texture2D(uRipple, ruv - tx.yx).r - texture2D(uRipple, ruv + tx.yx).r) * 2.5 * rk;
-  N = normalize(N + vec3(det.x, 0.0, det.y) * 0.16 + vec3(rg.x, 0.0, rg.y) * 0.6);
+  vec2 rg = vec2(texture2D(uRipple, ruv - tx).r - texture2D(uRipple, ruv + tx).r, texture2D(uRipple, ruv - tx.yx).r - texture2D(uRipple, ruv + tx.yx).r) * 1.2 * rk;
+  N = normalize(N + vec3(det.x, 0.0, det.y) * 0.16 + vec3(rg.x, 0.0, rg.y) * 0.5);
   float NdV = max(dot(N, V), 0.0);
   float F = 0.02 + 0.98 * pow(clamp(1.0 - NdV, 0.0, 1.0), 5.0);
   vec2 wuv = worldUV(P.xz);
@@ -241,7 +241,7 @@ void main() {
   // f) whitecaps where the FFT surface folds over (Jacobian < 1)
   foam += smoothstep(0.55, 0.15, jac) * vAtt * smoothstep(0.4, 0.8, bubbles + big * 0.35) * 0.8;
   // g) churn around the traveler
-  foam += rp.b * rk * smoothstep(0.35, 0.8, bubbles) * 0.8;
+  foam += smoothstep(0.08, 0.4, rp.b) * rk * 0.45;   // soft churn right at the body, no speckle
   foam = clamp(foam, 0.0, 1.0) * (1.0 - smoothstep(300.0, 1500.0, dist) * 0.7) * (1.0 - smoothstep(0.1, 0.6, vRk));
   vec3 foamC = vec3(0.92, 0.95, 0.95) * (uSunColor * max(dot(N, uSunDir), 0.0) * 0.32 * shadow + skyColor(vec3(0.0, 1.0, 0.0)) * 0.75);
   // ---- compose: look through the surface at what lies beneath, absorbed per colour by the depth travelled

@@ -150,7 +150,7 @@ async function start() {
     if (deck && kind !== 'strike') return;
     if (kind === 'strike') {
       audio.step(surf, c.speed, side, c.wadeDepth);
-      if (c.wadeDepth > 0.03) world.interact.splash(p.x, p.z, 0.35, 0.12 + c.speed * 0.03);
+      if (c.wadeDepth > 0.03) world.interact.splash(p.x, p.z, 0.35, 0.05 + c.speed * 0.015);
       return;
     }
     // the foot is flat on the ground now: press its print exactly where it stands
@@ -158,7 +158,7 @@ async function start() {
     if (surf === 'sand' || surf === 'wetsand') world.interact.footprint(p.x, p.z, p.yaw, surf === 'wetsand' ? 1 : 0.85, 0);
     else if (surf === 'grass') world.interact.footprint(p.x, p.z, p.yaw, 0.1, 1);
   };
-  hero.onStroke = () => { audio.swimStroke(); world.interact.splash(ctl.pos.x, ctl.pos.z, 0.7, 0.16); };
+  hero.onStroke = () => { audio.swimStroke(); world.interact.splash(ctl.pos.x, ctl.pos.z, 0.7, 0.07); };
   status.textContent = 'Click';
   applySettings(ui.s);
   let last = performance.now(), fpsT = 0, frames = 0, fps = 0;
@@ -297,9 +297,9 @@ async function start() {
     // body moving through water leaves a wake
     wakeT -= dt;
     if ((ctl.wadeDepth > 0.15 || ctl.swimming) && ctl.speed > 0.4 && wakeT <= 0) {
-      wakeT = 0.14;
+      wakeT = 0.3;
       const bx = ctl.pos.x - Math.sin(ctl.yaw) * 0.3, bz = ctl.pos.z - Math.cos(ctl.yaw) * 0.3;
-      world.interact.splash(bx, bz, 0.45, 0.035 * Math.min(ctl.speed, 3));
+      world.interact.splash(bx, bz, 0.5, 0.018 * Math.min(ctl.speed, 3));
     }
     hero.update(dt, ctl, { world: env, camYaw: cam.yaw, camPitch: cam.pitch, wind, force: mode === 'climb' ? ladder.ctx.force : null, forceTime: mode === 'climb' ? ladder.ctx.forceTime : undefined });
     cam.update(dt, mapScroll?.busy ? stillInput : input, ctl, env);

@@ -166,7 +166,7 @@ void main(){
   float imp = 1.0 - smoothstep(0.0, uImpact.z, length(vW.xz - uImpact.xy));
   vec2 ruv = (vW.xz - uRippleXform.xy) * uRippleXform.z; vec2 tx = vec2(1.0 / 256.0, 0.0);
   float rk = 1.0 - smoothstep(uRippleXform.w * 0.6, uRippleXform.w, length(vW.xz - uCamPos.xz));
-  vec2 rg = vec2(texture2D(uRipple, ruv - tx).r - texture2D(uRipple, ruv + tx).r, texture2D(uRipple, ruv - tx.yx).r - texture2D(uRipple, ruv + tx.yx).r) * 6.0 * rk;
+  vec2 rg = vec2(texture2D(uRipple, ruv - tx).r - texture2D(uRipple, ruv + tx).r, texture2D(uRipple, ruv - tx.yx).r - texture2D(uRipple, ruv + tx.yx).r) * 3.0 * rk;
   vec3 N = normalize(vec3(0.0, 1.0, 0.0) + vec3(d1.x + d2.x * 0.6, 0.0, d1.y + d2.y * 0.6) * (0.12 + 0.25 * vFlow + imp * 0.4) + vec3(rg.x, 0, rg.y) * 1.5);
   vec3 V = normalize(uCamPos - vW);
   float F = 0.02 + 0.98 * pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 5.0);
