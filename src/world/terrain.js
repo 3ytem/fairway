@@ -5,9 +5,9 @@ import { atmUniforms, ATM_GLSL } from './atmosphere.js';
 // GPU clipmap terrain: concentric grids around the camera that double in spacing, morph into each
 // other (no cracks, no popping) and read heights straight from the baked heightmap.
 const K = 128;                 // cells per level side
-const LEVELS = [1, 2, 4, 8, 16, 32];
+const LEVELS = [1, 2, 4, 8, 16, 32, 64];   // reaches ~4 km: far enough to cross the strait to the mainland
 
-const LAYERS = ['aerial_beach_01', 'damp_beach_sand', 'forrest_ground_01', 'cliff_side', 'rock_face_03', 'ganges_river_pebbles', 'mossy_rock', 'leafy_grass', 'dense_sand'];
+const LAYERS = ['aerial_beach_01', 'damp_beach_sand', 'forrest_ground_01', 'cliff_side', 'rock_face_03', 'ganges_river_pebbles', 'mossy_rock', 'leafy_grass', 'dense_sand', 'snow_02'];
 
 async function loadArray(asset, suffix, size = 1024) {
   const imgs = await Promise.all(LAYERS.map((id) => new Promise((res, rej) => {
@@ -75,9 +75,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
   const [alb, nrm] = await Promise.all([loadArray(asset, 'd'), loadArray(asset, 'n')]);
   const u = atmUniforms();
   const shared = {
-    uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore }, uRiverTex: { value: D.textures.river },
-    uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
-    uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN },
+    ...D.uniforms,
     uAlb: { value: alb }, uNrm: { value: nrm },
     ...extraUniforms,
   };
@@ -119,14 +117,15 @@ export async function makeTerrain(D, asset, extraUniforms) {
           uniform vec3 uInner;
           float fwWet; float fwRough; vec3 fwNrm; float fwAO; float fwShadow; float fwGlint;`)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-          if (uInner.z > 0.0 && all(lessThan(abs(vFwWorld.xz - uInner.xy), vec2(uInner.z - 0.02)))) discard;`)
+          if (uInner.z > 0.0 && all(lessThan(abs(vFwWorld.xz - uInner.xy), vec2(uInner.z - 0.02)))) discard;
+          if (length(vFwWorld.xz - uCamPos.xz) > 3900.0) discard;   // beyond: the far mesh (far.js CLIP_R)`)
         .replace('#include <map_fragment>', `
           vec3 P = vFwWorld;
           vec3 Ng = normalize(vTerrN);
           float camD = length(P - uCamPos);
           vec2 wuv = worldUV(P.xz);
-          vec4 msk = texture2D(uMaskTex, wuv);
-          vec4 bk = texture2D(uBakeTex, wuv);
+          vec4 msk = maskAt(P.xz);
+          vec4 bk = bakeAt(P.xz);
           fwAO = bk.r; fwShadow = bakeSh(bk.g);
           float slope = 1.0 - Ng.y;
           float macro = fbm2(P.xz * 0.012);
@@ -134,6 +133,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           float m1 = smoothstep(0.35, 0.65, fbm2(P.xz * 0.02 + 3.0)) * (1.0 - smoothstep(250.0, 400.0, camD));
           // ---- layer weights
           float rockW = smoothstep(0.26, 0.42, slope + (macro - 0.5) * 0.12);
+          if (inMap2(P.xz)) rockW *= 1.0 - smoothstep(0.25, 0.6, msk.r) * (1.0 - smoothstep(0.62, 0.8, slope));   // dune slip faces stay sand
           float cliffW = rockW * smoothstep(12.0, 30.0, P.y);
           float boulderW = rockW - cliffW;
           float sandW = msk.r * (1.0 - rockW);
@@ -157,7 +157,12 @@ export async function makeTerrain(D, asset, extraUniforms) {
           float leftFoam = shine * smoothstep(0.55, 0.85, texture2D(uFoam, P.xz / 4.2).r * 0.7 + texture2D(uFoam, P.xz / 11.0 + 0.71).r * 0.5) * (1.0 - smoothstep(0.45, 0.9, sw.y));
           fwWet = clamp(wet, 0.0, 1.0);
           float wetSandW = sandW * fwWet; sandW *= 1.0 - fwWet;
-          float tot = sandW + wetSandW + grassW + pebW + cliffW + boulderW + mossW + 1e-4;
+          // snow on the high peaks: settles on anything not too steep, drifts down the gullies
+          float snowLine = 540.0 + 90.0 * (macro - 0.5) + 30.0 * (mid - 0.5);
+          float snowW = smoothstep(snowLine - 40.0, snowLine + 60.0, P.y) * (1.0 - smoothstep(0.42 + 0.15 * smoothstep(snowLine + 150.0, snowLine + 500.0, P.y), 0.75, slope));
+          sandW *= 1.0 - snowW; wetSandW *= 1.0 - snowW; grassW *= 1.0 - snowW; pebW *= 1.0 - snowW;
+          cliffW *= 1.0 - snowW; boulderW *= 1.0 - snowW; mossW *= 1.0 - snowW;
+          float tot = sandW + wetSandW + grassW + pebW + cliffW + boulderW + mossW + snowW + 1e-4;
           // ---- planar UVs (sand, ground) and triplanar (rock)
           vec2 uvS = P.xz / 5.0, uvG = P.xz / 3.5, uvP = P.xz / 2.2;
           vec3 bw = pow(abs(Ng), vec3(4.0)); bw /= dot(bw, vec3(1.0));
@@ -178,6 +183,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           ADDP(2.0, uvG, grassW * (1.0 - leafyK), 0.92)
           ADDP(7.0, uvG * 0.8, grassW * leafyK, 0.9)
           ADDP(5.0, uvP, pebW, 0.8)
+          ADDP(9.0, uvS * 0.6, snowW, 0.55)
           // rock: triplanar, strata run horizontally on the cliff faces
           vec3 rockC = vec3(0.0); vec3 rockN = vec3(0.0);
           if (cliffW + boulderW + mossW > 0.002) {
@@ -200,7 +206,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           col /= tot; nT /= tot; rough /= tot;
           // ---- color grading per material: warm pale sand, lusher grass, wet darkening
           float lum = dot(col, vec3(0.299, 0.587, 0.114));
-          vec3 sandTint = vec3(1.12, 0.98, 0.78);
+          vec3 sandTint = inMap2(P.xz) ? vec3(1.36, 0.86, 0.52) : vec3(1.12, 0.98, 0.78);   // the wastes run redder
           col = mix(col, col * sandTint, (sandW + wetSandW) / tot);
           vec3 grassC = mix(vec3(0.13, 0.22, 0.05), vec3(0.24, 0.32, 0.09), macro) * (0.6 + lum * 1.5);
           col = mix(col, grassC, grassW / tot * 0.62);

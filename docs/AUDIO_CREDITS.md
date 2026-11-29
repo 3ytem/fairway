@@ -38,4 +38,4 @@ Recordings by the **Musopen Symphony Orchestra**, released into the public domai
 - Edvard Grieg — Peer Gynt Suite No. 1, II. The Death of Åse
 
 ## Textures (not audio, listed for completeness)
-Poly Haven (CC0): aerial_beach_01, damp_beach_sand, cliff_side, rock_face_03, forrest_ground_01, ganges_river_pebbles, mossy_rock.
+Poly Haven (CC0): aerial_beach_01, damp_beach_sand, cliff_side, rock_face_03, forrest_ground_01, ganges_river_pebbles, mossy_rock, leafy_grass, dense_sand, snow_02; wood: weathered_brown_planks, planks_brown_10, wood_planks_dirt.

@@ -172,7 +172,7 @@ void main(){
   float F = 0.02 + 0.98 * pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 5.0);
   vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02;
   vec3 refl = skyColor(R) * 0.85;
-  float shadow = bakeSh(texture2D(uBakeTex, worldUV(vW.xz)).g);
+  float shadow = bakeSh(bakeAt(vW.xz).g);
   vec3 H = normalize(uSunDir + V);
   vec3 spec = uSunColor * pow(max(dot(N, H), 0.0), 500.0) * 6.0 * shadow;
   vec3 body = mix(vec3(0.05, 0.22, 0.20), vec3(0.01, 0.06, 0.07), smoothstep(0.3, 3.5, th)) * (0.5 + 0.5 * shadow) * 1.3;
@@ -243,8 +243,7 @@ export function makeFreshWater(D, meta, oceanTex, rippleU, impact, postU) {
   g.setAttribute('aFade', new THREE.Float32BufferAttribute(fade, 1));
   g.setIndex(idx);
   const m = premul(new THREE.ShaderMaterial({
-    uniforms: { ...atmUniforms(), ...rippleU, ...postU, uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore }, uRiverTex: { value: D.textures.river }, uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
-      uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN }, uDetail: { value: oceanTex.detail }, uFoam: { value: oceanTex.foam }, uImpact: { value: new THREE.Vector3(...impact) } },
+    uniforms: { ...atmUniforms(), ...rippleU, ...postU, ...D.uniforms, uDetail: { value: oceanTex.detail }, uFoam: { value: oceanTex.foam }, uImpact: { value: new THREE.Vector3(...impact) } },
     vertexShader: FRESH_VS, fragmentShader: FRESH_FS, side: THREE.DoubleSide,
   }));
   m.depthWrite = true; m.transparent = false; m.blending = THREE.NormalBlending;

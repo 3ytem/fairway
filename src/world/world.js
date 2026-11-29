@@ -10,13 +10,14 @@ import { OceanFFT } from './fft.js';
 import { makeFlora } from './flora.js';
 import { makeFar } from './far.js';
 import { fallPath, makeFallMesh, makeMist, makeFreshWater } from './waterfall.js';
+import { makeFloating } from './floating.js';
 
 // The first region: the island, its sea and sky. Also answers the traveler's questions about the ground.
 export class World {
   static async create(renderer, scene, asset, onProgress, reflectU, postU) {
     const w = new World();
     w.D = await loadWorldData(asset, onProgress);
-    w.meta = w.D.meta;
+    w.meta = w.D.meta; w.meta2 = w.D.meta2;
     w.interact = new Interaction(renderer);
     onProgress?.(0.7, 'Laying the sand');
     const wn = await new THREE.TextureLoader().loadAsync(asset('textures/water/waternormals.jpg'));
@@ -28,7 +29,7 @@ export class World {
     w.terrain = await makeTerrain(w.D, asset, { ...w.interact.uniforms, uFoam: { value: w.ocean.foamTex } });
     w.flora = makeFlora(w.D, w.interact.uniforms, w.quality ?? 1);
     onProgress?.(0.9, 'Raising the far mountains');
-    w.far = makeFar();
+    w.far = makeFar(w.D);
     scene.add(w.far.mesh);
     // the island's waterfalls, their mist, the pool and the streams
     const foam = w.ocean.foamTex;
@@ -60,6 +61,12 @@ export class World {
         const end = pts[pts.length - 1];
         scene.add(fm.mesh, makeMist([end.x, end.y, end.z], 260, 30));
       }
+    }
+    // floating islands over the mainland
+    if (w.meta2?.floaters?.length) {
+      w.floating = makeFloating(w.meta2.floaters, foam, w.D.textures.bake, w.D.half);
+      scene.add(w.floating.group);
+      w.noReflect.push(...w.floating.fx, w.floating.vines);
     }
     w.sky = makeSky();
     scene.add(w.sky, w.terrain.group, w.flora.group);

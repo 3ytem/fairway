@@ -177,7 +177,7 @@ void main() {
   float NdV = max(dot(N, V), 0.0);
   float F = 0.02 + 0.98 * pow(clamp(1.0 - NdV, 0.0, 1.0), 5.0);
   vec2 wuv = worldUV(P.xz);
-  float shadow = bakeSh(texture2D(uBakeTex, wuv).g);
+  float shadow = bakeSh(bakeAt(P.xz).g);
   // ---- reflection: the sky (same model as the dome), with a horizon lift
   vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02;
   vec3 refl = skyColor(R) * 0.85;
@@ -273,9 +273,7 @@ export function makeOcean(D, uniformsExtra, waterNormals, fft, postU) {
   const u = atmUniforms();
   const detailA = periodicNormalTex(256, 3, 70, 9), detailB = periodicNormalTex(256, 17, 60, 14), foam = foamTex(512);
   const shared = {
-    uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore }, uRiverTex: { value: D.textures.river },
-    uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
-    uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN },
+    ...D.uniforms,
     uDetailA: { value: detailA }, uDetailB: { value: detailB }, uFoam: { value: foam }, uWaterN: { value: waterNormals },
     uFftDisp: { value: fft.disp.texture }, uFftNrm: { value: fft.nrm.texture }, uFftSize: { value: fft.size }, uWaveScale: { value: 1 },
     ...postU,

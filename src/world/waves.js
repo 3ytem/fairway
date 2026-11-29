@@ -157,8 +157,15 @@ uniform sampler2D uRiverTex;
 uniform float uWorldHalf;
 uniform float uHN;   // heightmap samples per side
 uniform float uSN;   // shore map samples per side
-float sampleBil(sampler2D tex, float n, vec2 xz, float outside) {
-  vec2 uv = (xz + uWorldHalf) / (2.0 * uWorldHalf) * (n - 1.0);
+// the mainland: a second map off to the north (uMap2 = centre x, centre z, half size, samples per side; w = 0: none)
+uniform sampler2D uHeightTex2;
+uniform sampler2D uShoreTex2;
+uniform sampler2D uMaskTex2;
+uniform sampler2D uBakeTex2;
+uniform vec4 uMap2;
+uniform float uSN2;
+float sampleBilAt(sampler2D tex, float n, vec2 lp, float half_, float outside) {
+  vec2 uv = (lp + half_) / (2.0 * half_) * (n - 1.0);
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > n - 1.0 || uv.y > n - 1.0) return outside;
   vec2 i = min(floor(uv), vec2(n - 2.0));
   vec2 f = uv - i;
@@ -167,10 +174,23 @@ float sampleBil(sampler2D tex, float n, vec2 xz, float outside) {
   float c = texelFetch(tex, ii + ivec2(0, 1), 0).r, d = texelFetch(tex, ii + ivec2(1, 1), 0).r;
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
-float terrainH(vec2 xz) { return sampleBil(uHeightTex, uHN, xz, -80.0); }
-float shoreSD(vec2 xz) { return sampleBil(uShoreTex, uSN, xz, 400.0); }
-float riverK(vec2 xz) { return sampleBil(uRiverTex, uSN, xz, 0.0); }
+float sampleBil(sampler2D tex, float n, vec2 xz, float outside) { return sampleBilAt(tex, n, xz, uWorldHalf, outside); }
+bool inMap1(vec2 xz) { return abs(xz.x) < uWorldHalf && abs(xz.y) < uWorldHalf; }
+bool inMap2(vec2 xz) { return uMap2.w > 0.0 && !inMap1(xz) && abs(xz.x - uMap2.x) < uMap2.z && abs(xz.y - uMap2.y) < uMap2.z; }
+float terrainH(vec2 xz) {
+  if (inMap2(xz)) return sampleBilAt(uHeightTex2, uMap2.w, xz - uMap2.xy, uMap2.z, -80.0);
+  return sampleBil(uHeightTex, uHN, xz, -80.0);
+}
+float shoreSD(vec2 xz) {
+  if (inMap2(xz)) return sampleBilAt(uShoreTex2, uSN2, xz - uMap2.xy, uMap2.z, 400.0);
+  return sampleBil(uShoreTex, uSN, xz, 400.0);
+}
+float riverK(vec2 xz) { return inMap1(xz) ? sampleBil(uRiverTex, uSN, xz, 0.0) : 0.0; }
 // the sea surface inside a river mouth: waves die out and the level sinks under the river's own surface
 float riverSea(float y, float rk) { return y * (1.0 - rk) - 0.6 * rk; }
 vec2 worldUV(vec2 xz) { return (xz + uWorldHalf) / (2.0 * uWorldHalf); }
+vec2 worldUV2(vec2 xz) { return (xz - uMap2.xy + uMap2.z) / (2.0 * uMap2.z); }
+// mask (R sand, G grass, B pebbles, A forest) and bake (R ao, G sun shadow, B wet) wherever xz is
+vec4 maskAt(vec2 xz) { if (inMap2(xz)) return texture2D(uMaskTex2, worldUV2(xz)); if (!inMap1(xz)) return vec4(0.0); return texture2D(uMaskTex, worldUV(xz)); }
+vec4 bakeAt(vec2 xz) { if (inMap2(xz)) return texture2D(uBakeTex2, worldUV2(xz)); if (!inMap1(xz)) return vec4(1.0, 1.0, 0.0, 0.0); return texture2D(uBakeTex, worldUV(xz)); }
 `;

@@ -58,6 +58,7 @@ const env = {
   groundHeight(x, z) {
     let g = world.groundHeight(x, z);
     if (airship) { const d = airship.deckHeightAt(x, z, ctl.pos.y), k = airship.dockHeightAt(x, z, ctl.pos.y); if (d !== null) g = Math.max(g, d); if (k !== null) g = Math.max(g, k); }
+    const fl = world.floating?.heightAt(x, z, ctl.pos.y); if (fl != null) g = Math.max(g, fl);
     return g;
   },
   waterSurface(x, z) { return world.waterSurface(x, z); },

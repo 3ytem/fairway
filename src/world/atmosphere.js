@@ -190,7 +190,8 @@ export function makeEnvMap(renderer) {
 export function patchMaterial(mat, bakeTex, worldHalf, opts = {}) {
   const u = atmUniforms();
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u, { uBake: { value: bakeTex }, uWorldHalf: { value: worldHalf } });
+    Object.assign(sh.uniforms, u, { uBake: { value: bakeTex }, uWorldHalf: { value: worldHalf },
+      uBake2: ATM.map2?.bake ?? { value: bakeTex }, uMap2b: ATM.map2?.map ?? { value: new THREE.Vector4() } });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vFwWorld;')
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
@@ -205,17 +206,22 @@ export function patchMaterial(mat, bakeTex, worldHalf, opts = {}) {
           vFwWorld = (modelMatrix * fwwp).xyz;
         #endif`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vFwWorld;\nuniform sampler2D uBake;\nuniform float uWorldHalf;\n${ATM_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vFwWorld;\nuniform sampler2D uBake;\nuniform float uWorldHalf;\nuniform sampler2D uBake2;\nuniform vec4 uMap2b;\n${ATM_GLSL}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         {
-          vec2 buv = (vFwWorld.xz + uWorldHalf) / (2.0 * uWorldHalf);
-          float bsh = bakeSh(texture2D(uBake, buv).g);
-          float bao = mix(1.0, texture2D(uBake, buv).r, ${opts.aoStrength ?? '0.5'});
+          vec4 bkv = vec4(1.0);
+          #ifndef FW_NOBAKE
+          if (abs(vFwWorld.x) < uWorldHalf && abs(vFwWorld.z) < uWorldHalf) bkv = texture2D(uBake, (vFwWorld.xz + uWorldHalf) / (2.0 * uWorldHalf));
+          else if (uMap2b.w > 0.0 && abs(vFwWorld.x - uMap2b.x) < uMap2b.z && abs(vFwWorld.z - uMap2b.y) < uMap2b.z) bkv = texture2D(uBake2, (vFwWorld.xz - uMap2b.xy + uMap2b.z) / (2.0 * uMap2b.z));
+          #endif
+          float bsh = bakeSh(bkv.g);
+          float bao = mix(1.0, bkv.r, ${opts.aoStrength ?? '0.5'});
           reflectedLight.directDiffuse *= bsh;
           reflectedLight.directSpecular *= bsh;
           reflectedLight.indirectDiffuse *= bao;
         }`)
       .replace('#include <fog_fragment>', 'gl_FragColor.rgb = applyAtmos(gl_FragColor.rgb, vFwWorld);');
+    if (opts.noBake) sh.fragmentShader = '#define FW_NOBAKE\n' + sh.fragmentShader;
     opts.onShader?.(sh);
   };
   mat.customProgramCacheKey = () => 'fw-' + (opts.key || '') + mat.type;

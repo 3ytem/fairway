@@ -454,7 +454,7 @@ function resample(path, step) {
   return out;
 }
 // squared Euclidean distance transform (Felzenszwalb) to the nearest cell whose value === target
-function edt(grid, n, target) {
+export function edt(grid, n, target) {
   const INF = 1e20;
   const f = new Float64Array(n * n);
   for (let k = 0; k < n * n; k++) f[k] = grid[k] === target ? 0 : INF;

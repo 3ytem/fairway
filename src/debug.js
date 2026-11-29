@@ -24,6 +24,25 @@ export function createDebug(ctx) {
     'West rocky coast': P(-1060, 300, -Math.PI / 2),
     'Deep sea (swim)': P(-400, 1300, Math.PI),
   };
+  // the mainland
+  const M = world.D.main;
+  if (M) {
+    let best = null, star = null, mesa = null;
+    for (let z = M.cz - M.half + 200; z < M.cz + M.half - 200; z += 60) for (let x = M.cx - M.half + 200; x < M.cx + M.half - 200; x += 60) {
+      const h = M.h(x, z), sand = M.m(x, z, 0);
+      if (!best || h > best[2]) best = [x, z, h];
+      if (sand > 0.8 && (!star || h > star[2])) star = [x, z, h];
+      if (sand < 0.5 && M.m(x, z, 1) < 0.5 && h > 60 && h < 160 && x < 600 && !mesa) mesa = [x, z, h];
+    }
+    const wg = world.meta2?.wormGrounds?.[0] || [M.cx - 1800, M.cz + 600];
+    Object.assign(places, {
+      'Wastes: the dunes': P(wg[0], wg[1], 0),
+      'Wastes: star dune top': P(star[0], star[1], 0),
+      'Mesa band': mesa ? P(mesa[0], mesa[1], 0) : P(400, -6000, 0),
+      'Hollow Teeth: snowfield': P(best[0] + 60, best[1] + 60, Math.PI),
+      'Strait (view north)': P(-300, -1550, Math.PI),
+    });
+  }
   const toggles = {
     Clouds: [() => flags.clouds, (v) => (flags.clouds = v)],
     'Ground cover': [() => world.flora.group.visible, (v) => (world.flora.group.visible = v)],

@@ -95,8 +95,8 @@ void main() {
   vec2 root = wc + jit * uSpacing * 0.95;
   float dist = length(root - uCamPos.xz);
   float h = terrainH(root);
-  vec4 m = texture2D(uMaskTex, worldUV(root));
-  vec4 bk = texture2D(uBakeTex, worldUV(root));
+  vec4 m = maskAt(root);
+  vec4 bk = bakeAt(root);
   float e = 1.6;
   vec3 gn = normalize(vec3(h - terrainH(root + vec2(e, 0)), e, h - terrainH(root + vec2(0, e))));
   // density: meadow grass, sparse marram tufts on the dunes, nothing on rock, wet sand or underwater
@@ -187,8 +187,7 @@ void main() {
 export function makeGrass(D, extra, quality = 1) {
   const u = atmUniforms();
   const shared = {
-    uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore }, uRiverTex: { value: D.textures.river }, uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
-    uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN },
+    ...D.uniforms,
     uPlayer: { value: new THREE.Vector3() }, uPlayerVel: { value: new THREE.Vector2() }, uCardTex: { value: cardTexture() },
     ...extra,
   };

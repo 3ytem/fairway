@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ATM } from './atmosphere.js';
 
 // Loads the baked island (tools/bake_world.mjs) and exposes it as GPU textures + CPU queries.
 async function fetchGz(url) {
@@ -42,6 +43,36 @@ export async function loadWorldData(asset, onProgress = () => {}) {
   textures.river = tex(river, MN, THREE.RedFormat, THREE.FloatType, THREE.NearestFilter);
   const D = new WorldData(meta, height, mb, bb, shore, textures);
   D.riverMap = river;
+  // the mainland across the strait (tools/bake_main.mjs)
+  try {
+    const mm = await (await fetch(asset('world/main/main.json'))).json();
+    onProgress(0.65, 'Seeing the far shore');
+    const [h2, m2, b2, s2] = await Promise.all(['height', 'mask', 'bake', 'shore'].map((n) => fetchGz(asset(`world/main/${n}.fwz`))));
+    const N2 = mm.n, MN2 = mm.mn;
+    const hq2 = new Uint16Array(h2.buffer, h2.byteOffset, N2 * N2), H2 = new Float32Array(N2 * N2);
+    for (let k = 0; k < N2 * N2; k++) H2[k] = hq2[k] / mm.hScale - mm.hOff;
+    const sq2 = new Int16Array(s2.buffer, s2.byteOffset, MN2 * MN2), S2 = new Float32Array(MN2 * MN2);
+    for (let k = 0; k < MN2 * MN2; k++) S2[k] = sq2[k] / 10;
+    const t2 = {
+      height: tex(H2, N2, THREE.RedFormat, THREE.FloatType, THREE.NearestFilter),
+      mask: tex(m2, MN2, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter),
+      bake: tex(b2, MN2, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter),
+      shore: tex(S2, MN2, THREE.RedFormat, THREE.FloatType, THREE.NearestFilter),
+    };
+    D.main = new WorldData(mm, H2, m2, b2, S2, t2);
+    D.meta2 = mm;
+  } catch (e) { console.warn('no mainland', e); }
+  // every shader that reads the land gets these (TERRAIN_SAMPLE_GLSL)
+  const M = D.main;
+  D.uniforms = {
+    uHeightTex: { value: textures.height }, uShoreTex: { value: textures.shore }, uRiverTex: { value: textures.river },
+    uMaskTex: { value: textures.mask }, uBakeTex: { value: textures.bake },
+    uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN },
+    uHeightTex2: { value: M ? M.textures.height : textures.height }, uShoreTex2: { value: M ? M.textures.shore : textures.shore },
+    uMaskTex2: { value: M ? M.textures.mask : textures.mask }, uBakeTex2: { value: M ? M.textures.bake : textures.bake },
+    uMap2: { value: M ? new THREE.Vector4(M.cx, M.cz, M.half, M.N) : new THREE.Vector4(0, 0, 0, 0) }, uSN2: { value: M ? M.MN : 1 },
+  };
+  ATM.map2 = { bake: D.uniforms.uBakeTex2, map: D.uniforms.uMap2 };
   return D;
 }
 
@@ -75,9 +106,15 @@ export class WorldData {
   constructor(meta, H, mask, bake, shore, textures) {
     this.meta = meta; this.H = H; this.mask = mask; this.bake = bake; this.shore = shore; this.textures = textures;
     this.N = meta.n; this.MN = meta.mn; this.size = meta.size; this.half = meta.size / 2;
+    this.cx = meta.cx ?? 0; this.cz = meta.cz ?? 0;     // centre of this map in the world
     this.cell = meta.size / (meta.n - 1); this.mcell = meta.size / (meta.mn - 1);
   }
+  inside(x, z) { return Math.abs(x - this.cx) < this.half && Math.abs(z - this.cz) < this.half; }
+  // the other map, when (x, z) is off this one and on it
+  other(x, z) { return this.main && !this.inside(x, z) && this.main.inside(x, z) ? this.main : null; }
   h(x, z) { // terrain height, bilinear (matches the GPU exactly)
+    const o = this.other(x, z); if (o) return o.h(x, z);
+    x -= this.cx; z -= this.cz;
     const N = this.N, u = (x + this.half) / this.cell, v = (z + this.half) / this.cell;
     if (u < 0 || v < 0 || u > N - 1 || v > N - 1) return -80;
     const i = Math.min(N - 2, u | 0), j = Math.min(N - 2, v | 0), fu = u - i, fv = v - j, H = this.H;
@@ -85,6 +122,8 @@ export class WorldData {
     return (a * (1 - fu) + b * fu) * (1 - fv) + (c * (1 - fu) + d * fu) * fv;
   }
   m(x, z, c) { // mask channel 0..1 (0 sand, 1 grass, 2 pebbles, 3 forest)
+    const o = this.other(x, z); if (o) return o.m(x, z, c);
+    x -= this.cx; z -= this.cz;
     const MN = this.MN, u = (x + this.half) / this.mcell, v = (z + this.half) / this.mcell;
     if (u < 0 || v < 0 || u > MN - 1 || v > MN - 1) return 0;
     const i = Math.min(MN - 2, u | 0), j = Math.min(MN - 2, v | 0), fu = u - i, fv = v - j, A = this.mask;
@@ -92,17 +131,23 @@ export class WorldData {
     return ((g(i, j) * (1 - fu) + g(i + 1, j) * fu) * (1 - fv) + (g(i, j + 1) * (1 - fu) + g(i + 1, j + 1) * fu) * fv) / 255;
   }
   b(x, z, c) { // bake channel (0 ao, 1 sun shadow, 2 stream wetness)
+    const o = this.other(x, z); if (o) return o.b(x, z, c);
+    x -= this.cx; z -= this.cz;
     const MN = this.MN, i = Math.round((x + this.half) / this.mcell), j = Math.round((z + this.half) / this.mcell);
     if (i < 0 || j < 0 || i >= MN || j >= MN) return c === 1 ? 1 : 0;
     return this.bake[(j * MN + i) * 4 + c] / 255;
   }
   river(x, z) { // 0..1, see riverField
+    if (!this.inside(x, z)) return 0;
+    x -= this.cx; z -= this.cz;
     const MN = this.MN, u = (x + this.half) / this.mcell, v = (z + this.half) / this.mcell;
     if (u < 0 || v < 0 || u > MN - 1 || v > MN - 1 || !this.riverMap) return 0;
     const i = Math.min(MN - 2, u | 0), j = Math.min(MN - 2, v | 0), fu = u - i, fv = v - j, S = this.riverMap;
     return (S[j * MN + i] * (1 - fu) + S[j * MN + i + 1] * fu) * (1 - fv) + (S[(j + 1) * MN + i] * (1 - fu) + S[(j + 1) * MN + i + 1] * fu) * fv;
   }
   sd(x, z) { // signed distance to the shoreline in metres (+ out to sea)
+    const o = this.other(x, z); if (o) return o.sd(x, z);
+    x -= this.cx; z -= this.cz;
     const MN = this.MN, u = (x + this.half) / this.mcell, v = (z + this.half) / this.mcell;
     if (u < 0 || v < 0 || u > MN - 1 || v > MN - 1) return 400;
     const i = Math.min(MN - 2, u | 0), j = Math.min(MN - 2, v | 0), fu = u - i, fv = v - j, S = this.shore;
