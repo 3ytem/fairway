@@ -1,5 +1,8 @@
 # Fairway
 
+> **Starting a new session?** Read [`docs/HANDOVER.md`](docs/HANDOVER.md) first: the brief, every request, current state, known bugs and the next tasks.
+
+
 A 3D browser game of exploration in an enormous, old, half-forgotten world.
 Built with HTML, CSS, JavaScript and Three.js (Vite). Characters and props are built in Blender from code.
 
