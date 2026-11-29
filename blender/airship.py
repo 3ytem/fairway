@@ -148,7 +148,8 @@ TX = {}
 for name, fn in [
     ('hull', lambda: painted_planks(512, 12, '#8e5735', 0.07, '#4a2817', 41, butts=2)),
     ('deck', lambda: painted_planks(512, 6, '#b07b4a', 0.07, '#5e3c22', 42, butts=1, seam_w=0.035)),
-    ('cabin', lambda: painted_planks(512, 7, '#d8b47c', 0.05, '#8a6038', 43, vertical=True, butts=0, seam_w=0.03)),
+    ('cabin', lambda: painted_planks(512, 9, '#9c6a40', 0.07, '#4e2e1a', 43, vertical=False, butts=1, seam_w=0.05)),
+    ('door', lambda: painted_planks(256, 5, '#8a5a34', 0.08, '#3e2413', 47, vertical=True, butts=0, seam_w=0.05)),
     ('cargo', lambda: painted_planks(256, 5, '#a8703f', 0.07, '#53331c', 44, butts=0)),
     ('canvas', lambda: painted_canvas(1024, '#e6cfa3', '#b8996a', 45, (4, 1))),
     ('sail', lambda: painted_canvas(512, '#ddb985', '#a8844f', 46, (4, 3))),
@@ -175,6 +176,7 @@ M['rope'] = mat_pbr('Hemp Rope', 'rope', 0, 0.95)
 M['deck'] = mat_pbr('Deck Wood', 'deck', 0, 0.8)
 M['hull'] = mat_pbr('Hull Wood', 'hull', 0, 0.8)
 M['cabin'] = mat_pbr('Cabin Wood', 'cabin', 0, 0.8)
+M['doorwood'] = mat_pbr('Door Wood', 'door', 0, 0.8)
 M['cargo'] = mat_pbr('Cargo Wood', 'cargo', 0, 0.8)
 
 def mat_plain(name, color, rough=0.8, metal=0.0, emit=None, es=0.0, alpha=1.0):
@@ -199,7 +201,8 @@ M['iron'] = mat_plain('Forged Iron', lin('#4a4a4f'), 0.55, 0.35)
 M['iron_dark'] = mat_plain('Dark Iron', lin('#34343a'), 0.6, 0.3)
 M['brass'] = mat_plain('Brass', lin('#d4a24e'), 0.35, 0.6)
 M['trim'] = mat_plain('Red Trim', lin('#a8402f'), 0.7)
-M['timber'] = mat_plain('Timber', lin('#8f5a36'), 0.75)                # posts, rails, beams, spokes: plain painted wood
+M['timber'] = mat_plain('Timber', lin('#8f5a36'), 0.75)
+M['frame'] = mat_plain('Dark Timber', lin('#5a3721'), 0.75)                 # the cabin's frame, window and door frames                # posts, rails, beams, spokes: plain painted wood
            # painted accent: gunwale cap, window and door frames
 M['glass'] = mat_plain('Lantern Glass', lin('#f2c27a'), 0.08, alpha=0.5)
 M['flame'] = mat_plain('Lantern Flame', (1.0, 0.75, 0.35), 0.5, emit=(1.0, 0.62, 0.22), es=6.0)
@@ -787,9 +790,106 @@ for poly in deck.data.polygons:
         deck.data.uv_layers[0].data[li].uv = (co.x * 0.22, co.y * 0.55)
 
 # deck beams
+# ---------------------------------------------------------------- the hold (lower deck)
+# A hatch in the foredeck, a steep ship's stair down, and a hold under the deck from the cabin to the bow.
+HX0, HX1, HY = 1.5, 3.7, 0.5             # hatch opening (x fore-aft, y half width)
+LOW_Z = DECK_Z - 2.15                     # hold floor
+HOLD_X0, HOLD_X1 = -4.6, 5.2
+def hull_half_at(u, z):
+    """half width of the hull's inside at height z for station u (walk the section profile from the gunwale down)"""
+    prev = None
+    for py, pz in HP[:9]:
+        y, zz = hull_yz(u, py, pz)
+        if prev and (prev[1] - z) * (zz - z) <= 0:
+            t = (z - prev[1]) / ((zz - prev[1]) or 1e-6); return prev[0] + (y - prev[0]) * t
+        prev = (y, zz)
+    return 0.0
+def hold_w(x, z=LOW_Z): return max(0.0, hull_half_at((x - HULL_X0) / (HULL_X1 - HULL_X0), z) - 0.06)
+
+# cut the hatch out of the deck
+bm = bmesh.new(); bm.from_mesh(deck.data)
+for co, no in (((HX0, 0, 0), (1, 0, 0)), ((HX1, 0, 0), (1, 0, 0)), ((0, -HY, 0), (0, 1, 0)), ((0, HY, 0), (0, 1, 0))):
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no)
+dead = [f for f in bm.faces if HX0 < f.calc_center_median().x < HX1 and abs(f.calc_center_median().y) < HY]
+bmesh.ops.delete(bm, geom=dead, context='FACES')
+bm.to_mesh(deck.data); bm.free()
+uvl = deck.data.uv_layers[0]
+for poly in deck.data.polygons:
+    for li in poly.loop_indices:
+        co = deck.data.vertices[deck.data.loops[li].vertex_index].co
+        uvl.data[li].uv = (co.x * 0.22, co.y * 0.55)
+
+# deck beams (the one over the hatch is cut in two, with trimmers either side of the opening)
 for bx in (-5.6, -3.6, -1.4, 0.8, 3.0, 5.2, 6.8):
     w = hull_w((bx - HULL_X0) / (HULL_X1 - HULL_X0)) - 0.05
-    box(f'Deck_Beam_{bx}', (bx, 0, DECK_Z - 0.045), (0.14, 2 * w, 0.10), M['timber'], 0.01, coll('Gondola'))
+    if HX0 < bx < HX1:
+        for sy in (-1, 1):
+            box(f'Deck_Beam_{bx}_{sy}', (bx, sy * (HY + w) / 2, DECK_Z - 0.045), (0.14, w - HY, 0.10), M['timber'], 0.01, coll('Gondola'))
+    else:
+        box(f'Deck_Beam_{bx}', (bx, 0, DECK_Z - 0.045), (0.14, 2 * w, 0.10), M['timber'], 0.01, coll('Gondola'))
+for sy in (-1, 1):
+    box(f'Hatch_Trimmer_{sy}', ((HX0 + HX1) / 2, sy * (HY + 0.06), DECK_Z - 0.05), (HX1 - HX0 + 0.3, 0.12, 0.1), M['timber'], 0.01, coll('Gondola'))
+# coaming: a raised frame on the fore and side edges (the aft edge is the way in), and handrails down each side
+box('Hatch_Coaming_F', (HX1 + 0.05, 0, DECK_Z + 0.08), (0.1, 2 * HY + 0.2, 0.16), M['frame'], 0.012, coll('Gondola'))
+for sy in (-1, 1):
+    box(f'Hatch_Coaming_{sy}', ((HX0 + HX1) / 2, sy * (HY + 0.05), DECK_Z + 0.08), (HX1 - HX0 + 0.1, 0.1, 0.16), M['frame'], 0.012, coll('Gondola'))
+    for xp in (HX0 + 0.05, (HX0 + HX1) / 2, HX1):
+        cyl(f'Hatch_RailPost_{sy}_{xp:.2f}', (xp, sy * (HY + 0.05), DECK_Z + 0.55), 0.03, 0.8, M['timber'], 'Z', 8, coll('Gondola'))
+    add_tube(f'Hatch_Rail_{sy}', [V((HX0 + 0.05, sy * (HY + 0.05), DECK_Z + 0.95)), V((HX1, sy * (HY + 0.05), DECK_Z + 0.95))], 0.035, M['timber'], coll('Gondola'), sides=6)
+add_tube('Hatch_Rail_F', [V((HX1, -(HY + 0.05), DECK_Z + 0.95)), V((HX1, HY + 0.05, DECK_Z + 0.95))], 0.035, M['timber'], coll('Gondola'), sides=6)
+# the hatch cover, lifted off and leaning against the fore rail
+box('Hatch_Cover', (HX1 + 0.75, 0.15, DECK_Z + 0.035), (0.95, 2 * HY + 0.1, 0.06), M['doorwood'], 0.01, coll('Gondola'), rot=(0, 0, 0.12))
+# the stair: two stringers and ten treads from the aft edge down toward the bow
+ST_X0, ST_X1 = HX0 + 0.05, HX1 - 0.15
+rise = DECK_Z - LOW_Z; run = ST_X1 - ST_X0; sl = math.hypot(rise, run); sa = math.atan2(rise, run)
+for sy in (-1, 1):
+    box(f'Stair_Stringer_{sy}', ((ST_X0 + ST_X1) / 2, sy * (HY - 0.06), (DECK_Z + LOW_Z) / 2 - 0.08), (sl, 0.06, 0.24), M['timber'], 0.01, coll('Gondola'), rot=(0, sa, 0))
+for k in range(10):
+    f = (k + 0.5) / 10
+    box(f'Stair_Tread_{k}', (ST_X0 + run * f, 0, DECK_Z - rise * f - 0.03), (run / 10 + 0.06, 2 * HY - 0.14, 0.05), M['deck'], 0.008, coll('Gondola'))
+# the hold floor: planks across the boat between the bulkheads, following the hull's curve
+ring_x = np.linspace(HOLD_X0, HOLD_X1, 24)
+frings = []
+for x in ring_x:
+    w = hold_w(x)
+    frings.append([V((x, -w + 2 * w * k / 8, LOW_Z)) for k in range(9)])
+fv, ff, fu = loft(frings, False, 1, 1)
+floor = new_obj('Hold_Floor', fv, ff, M['deck'], False, fu, coll('Gondola'))
+for poly in floor.data.polygons:
+    for li in poly.loop_indices:
+        co = floor.data.vertices[floor.data.loops[li].vertex_index].co
+        floor.data.uv_layers[0].data[li].uv = (co.x * 0.22, co.y * 0.55)
+# lining along the hull sides (so the inside reads as planking, not the hull's back faces)
+for sy in (-1, 1):
+    lr = []
+    for x in ring_x:
+        lr.append([V((x, sy * (hold_w(x, z) - 0.02), z)) for z in np.linspace(LOW_Z, DECK_Z - 0.12, 6)])
+    lv, lf, lu = loft(lr, False, 1, 1)
+    if sy < 0: lf = [tuple(reversed(f)) for f in lf]
+    lob = new_obj(f'Hold_Lining_{sy}', lv, lf, M['cabin'], True, lu, coll('Gondola'))
+    for poly in lob.data.polygons:
+        for li in poly.loop_indices:
+            co = lob.data.vertices[lob.data.loops[li].vertex_index].co
+            lob.data.uv_layers[0].data[li].uv = (co.x * 0.4, co.z * 0.75)
+    # ribs every metre and a half
+    for xr in np.arange(HOLD_X0 + 0.6, HOLD_X1, 1.45):
+        pts = [V((xr, sy * (hold_w(xr, z) - 0.06), z)) for z in np.linspace(LOW_Z, DECK_Z - 0.1, 6)]
+        add_tube(f'Hold_Rib_{sy}_{xr:.2f}', pts, 0.06, M['timber'], coll('Gondola'), sides=6)
+    # portholes: a brass ring and a disc of glass, inside and out
+    for xp in (-3.2, -1.2, 0.8, 4.3):
+        zp = LOW_Z + 1.35; wy = hull_half_at((xp - HULL_X0) / (HULL_X1 - HULL_X0), zp)
+        cyl(f'Porthole_Ring_{sy}_{xp}', (xp, sy * wy, zp), 0.17, 0.16, M['brass'], 'Y', 20, coll('Gondola'))
+        cyl(f'Porthole_Glass_{sy}_{xp}', (xp, sy * wy, zp), 0.13, 0.17, M['window'], 'Y', 20, coll('Gondola'))
+# bulkheads closing the hold fore and aft
+for xb in (HOLD_X0, HOLD_X1):
+    w = hold_w(xb, DECK_Z - 0.3)
+    bb = box(f'Hold_Bulkhead_{xb}', (xb, 0, (LOW_Z + DECK_Z) / 2), (0.08, 2 * w + 0.1, DECK_Z - LOW_Z), M['cabin'], 0.01, coll('Gondola'))
+    box_uv(bb, 0.5)
+# posts holding up the deck
+HOLD_POSTS = [(-2.6, 0.0), (0.4, 0.0)]
+for (px, py) in HOLD_POSTS:
+    box(f'Hold_Post_{px}', (px, py, (LOW_Z + DECK_Z) / 2), (0.16, 0.16, DECK_Z - LOW_Z), M['frame'], 0.015, coll('Gondola'))
+
 
 # railing around the open foredeck, with a gate in the port rail where the dock's gangplank meets it
 GATE_X0, GATE_X1 = 0.0, 1.4
@@ -921,32 +1021,57 @@ for sy in (-1, 1):
     for i, cx in enumerate(WIN_X):
         yy = sy * (CY + 0.012)
         zc = (WIN_Z0 + WIN_Z1) / 2
-        box(f'WinFrame_T_{sy}_{i}', (cx, yy, WIN_Z1 + 0.02), (WIN_W + 0.14, 0.06, 0.08), M['trim'], 0.01, coll('Cabin'))
-        box(f'WinFrame_B_{sy}_{i}', (cx, yy, WIN_Z0 - 0.01), (WIN_W + 0.10, 0.06, 0.06), M['trim'], 0.01, coll('Cabin'))
-        box(f'WinSill_{sy}_{i}', (cx, sy * (CY + 0.05), WIN_Z0 - 0.055), (WIN_W + 0.22, 0.12, 0.05), M['trim'], 0.012, coll('Cabin'))
+        box(f'WinFrame_T_{sy}_{i}', (cx, yy, WIN_Z1 + 0.02), (WIN_W + 0.14, 0.06, 0.08), M['frame'], 0.01, coll('Cabin'))
+        box(f'WinFrame_B_{sy}_{i}', (cx, yy, WIN_Z0 - 0.01), (WIN_W + 0.10, 0.06, 0.06), M['frame'], 0.01, coll('Cabin'))
+        box(f'WinSill_{sy}_{i}', (cx, sy * (CY + 0.05), WIN_Z0 - 0.055), (WIN_W + 0.22, 0.12, 0.05), M['frame'], 0.012, coll('Cabin'))
         for sx in (-1, 1):
-            box(f'WinFrame_{sx}_{sy}_{i}', (cx + sx * WIN_W / 2, yy, zc), (0.07, 0.06, WIN_Z1 - WIN_Z0), M['trim'], 0.01, coll('Cabin'))
-        box(f'WinMull_V_{sy}_{i}', (cx, yy, zc), (0.035, 0.035, WIN_Z1 - WIN_Z0), M['trim'], 0.005, coll('Cabin'))
-        box(f'WinMull_H_{sy}_{i}', (cx, yy, zc), (WIN_W, 0.035, 0.035), M['trim'], 0.005, coll('Cabin'))
+            box(f'WinFrame_{sx}_{sy}_{i}', (cx + sx * WIN_W / 2, yy, zc), (0.07, 0.06, WIN_Z1 - WIN_Z0), M['frame'], 0.01, coll('Cabin'))
+        box(f'WinMull_V_{sy}_{i}', (cx, yy, zc), (0.035, 0.035, WIN_Z1 - WIN_Z0), M['frame'], 0.005, coll('Cabin'))
+        box(f'WinMull_H_{sy}_{i}', (cx, yy, zc), (WIN_W, 0.035, 0.035), M['frame'], 0.005, coll('Cabin'))
         # little iron latch and two shutter hinges on the frame
         cyl(f'WinLatch_{sy}_{i}', (cx + 0.06, sy * (CY + 0.045), zc - 0.06), 0.012, 0.03, M['iron'], 'Y', 6, coll('Cabin'))
 
-# door frame and the open door
-box('DoorFrame_L', (CX1 + 0.01, DOOR_Y0, CZ0 + DOOR_H / 2), (0.08, 0.07, DOOR_H + 0.06), M['cabin'], 0.01, coll('Cabin'))
-box('DoorFrame_R', (CX1 + 0.01, DOOR_Y1, CZ0 + DOOR_H / 2), (0.08, 0.07, DOOR_H + 0.06), M['cabin'], 0.01, coll('Cabin'))
-box('DoorFrame_T', (CX1 + 0.01, (DOOR_Y0 + DOOR_Y1) / 2, CZ0 + DOOR_H), (0.08, DOOR_Y1 - DOOR_Y0 + 0.14, 0.08), M['cabin'], 0.01, coll('Cabin'))
+# the cabin's timber frame: corner posts, a sill beam and an eave beam all round
+for (px, py) in ((CX0, -CY), (CX0, CY), (CX1, -CY), (CX1, CY)):
+    box(f'Cab_Post_{px}_{py}', (px, py, (CZ0 + CZ1) / 2), (0.16, 0.16, CZ1 - CZ0), M['frame'], 0.015, coll('Cabin'))
+for zz, hh in ((CZ0 + 0.07, 0.14), (CZ1 - 0.06, 0.14)):
+    for sy in (-1, 1):
+        box(f'Cab_Beam_S{sy}_{zz:.2f}', ((CX0 + CX1) / 2, sy * (CY + 0.015), zz), (CX1 - CX0, 0.08, hh), M['frame'], 0.012, coll('Cabin'))
+    box(f'Cab_Beam_A_{zz:.2f}', (CX0 - 0.015, 0, zz), (0.08, 2 * CY, hh), M['frame'], 0.012, coll('Cabin'))
+    if zz > CZ0 + 1:
+        box(f'Cab_Beam_F_{zz:.2f}', (CX1 + 0.015, 0, zz), (0.08, 2 * CY, hh), M['frame'], 0.012, coll('Cabin'))
+# mid posts between the windows on the sides
+for sy in (-1, 1):
+    for xm in (-4.575, -3.125):
+        box(f'Cab_MidPost_{sy}_{xm}', (xm, sy * (CY + 0.02), (CZ0 + CZ1) / 2), (0.1, 0.06, CZ1 - CZ0), M['frame'], 0.01, coll('Cabin'))
+
+# door frame and the door: vertical boards on a Z-brace, strap hinges, a round porthole and a ring pull
+box('DoorFrame_L', (CX1 + 0.02, DOOR_Y0 - 0.02, CZ0 + DOOR_H / 2), (0.1, 0.09, DOOR_H + 0.06), M['frame'], 0.012, coll('Cabin'))
+box('DoorFrame_R', (CX1 + 0.02, DOOR_Y1 + 0.02, CZ0 + DOOR_H / 2), (0.1, 0.09, DOOR_H + 0.06), M['frame'], 0.012, coll('Cabin'))
+box('DoorFrame_T', (CX1 + 0.02, (DOOR_Y0 + DOOR_Y1) / 2, CZ0 + DOOR_H + 0.03), (0.1, DOOR_Y1 - DOOR_Y0 + 0.22, 0.12), M['frame'], 0.012, coll('Cabin'))
+box('DoorStep', (CX1 + 0.12, (DOOR_Y0 + DOOR_Y1) / 2, CZ0 + 0.03), (0.3, DOOR_Y1 - DOOR_Y0 + 0.1, 0.06), M['frame'], 0.01, coll('Cabin'))
 door_parts = []
-door_parts.append(box('Door_Leaf', (CX1 + 0.05, DOOR_Y0 + 0.46, CZ0 + 1.0), (0.05, 0.90, 1.96), M['cabin'], 0.012, coll('Cabin')))
-for zz in (0.25, 0.75, 1.25, 1.72):
-    door_parts.append(box(f'Door_Batten_{zz}', (CX1 + 0.08, DOOR_Y0 + 0.46, CZ0 + zz), (0.02, 0.84, 0.10), M['timber'], 0.006, coll('Cabin')))
-door_parts.append(box('Door_Window', (CX1 + 0.08, DOOR_Y0 + 0.46, CZ0 + 1.58), (0.02, 0.50, 0.34), M['window'], 0, coll('Cabin')))
-door_parts.append(box('Door_WinFrame_T', (CX1 + 0.09, DOOR_Y0 + 0.46, CZ0 + 1.77), (0.03, 0.58, 0.05), M['trim'], 0.006, coll('Cabin')))
-door_parts.append(box('Door_WinFrame_B', (CX1 + 0.09, DOOR_Y0 + 0.46, CZ0 + 1.39), (0.03, 0.58, 0.05), M['trim'], 0.006, coll('Cabin')))
-door_parts.append(box('Door_WinBar', (CX1 + 0.09, DOOR_Y0 + 0.46, CZ0 + 1.58), (0.025, 0.025, 0.34), M['trim'], 0.004, coll('Cabin')))
-door_parts.append(cyl('Door_Handle', (CX1 + 0.11, DOOR_Y0 + 0.80, CZ0 + 1.02), 0.035, 0.09, M['brass'], 'X', 8, coll('Cabin')))
-door_parts.append(cyl('Door_Handle_In', (CX1 - 0.01, DOOR_Y0 + 0.80, CZ0 + 1.02), 0.035, 0.07, M['brass'], 'X', 8, coll('Cabin')))
-for zz in (0.35, 1.65):   # strap hinges on the hinge edge
-    door_parts.append(box(f'Door_Hinge_{zz}', (CX1 + 0.085, DOOR_Y0 + 0.17, CZ0 + zz), (0.012, 0.30, 0.05), M['iron_dark'], 0.003, coll('Cabin')))
+DW = DOOR_Y1 - DOOR_Y0 - 0.05; DC = DOOR_Y0 + 0.025 + DW / 2
+dl = box('Door_Leaf', (CX1 + 0.05, DC, CZ0 + 0.99), (0.06, DW, 1.96), M['doorwood'], 0.01, coll('Cabin'))
+box_uv(dl, 1.1); door_parts.append(dl)
+for zz in (0.32, 1.68):   # ledges
+    door_parts.append(box(f'Door_Ledge_{zz}', (CX1 + 0.09, DC, CZ0 + zz), (0.03, DW - 0.08, 0.12), M['frame'], 0.008, coll('Cabin')))
+# the brace, rising from the hinge side at the bottom to the latch side at the top
+bl = math.hypot(1.36 - 0.0, DW - 0.14); ang = math.atan2(1.36, DW - 0.14)
+door_parts.append(box('Door_Brace', (CX1 + 0.09, DC, CZ0 + 1.0), (0.025, bl, 0.1), M['frame'], 0.006, coll('Cabin'), rot=(-ang, 0, 0)))
+for zz in (0.32, 1.68):   # long iron strap hinges with round ends
+    door_parts.append(box(f'Door_Strap_{zz}', (CX1 + 0.11, DOOR_Y0 + 0.36, CZ0 + zz), (0.012, 0.62, 0.045), M['iron_dark'], 0.004, coll('Cabin')))
+    door_parts.append(cyl(f'Door_StrapEnd_{zz}', (CX1 + 0.115, DOOR_Y0 + 0.67, CZ0 + zz), 0.035, 0.014, M['iron_dark'], 'X', 10, coll('Cabin')))
+    for k in range(3):
+        door_parts.append(sphere(f'Door_Rivet_{zz}_{k}', (CX1 + 0.122, DOOR_Y0 + 0.12 + k * 0.2, CZ0 + zz), 0.011, M['brass'], coll('Cabin'), segs=6, rings=4))
+# porthole: brass ring and glass
+door_parts.append(cyl('Door_Port_Ring', (CX1 + 0.09, DC, CZ0 + 1.5), 0.15, 0.04, M['brass'], 'X', 20, coll('Cabin')))
+door_parts.append(cyl('Door_Window', (CX1 + 0.09, DC, CZ0 + 1.5), 0.115, 0.05, M['window'], 'X', 20, coll('Cabin')))
+# ring pull on a round plate, and its twin inside
+door_parts.append(cyl('Door_Plate', (CX1 + 0.09, DOOR_Y0 + DW - 0.06, CZ0 + 1.0), 0.05, 0.012, M['iron_dark'], 'X', 12, coll('Cabin')))
+ring = [V((CX1 + 0.105, DOOR_Y0 + DW - 0.06 + 0.04 * math.sin(t), CZ0 + 0.96 + 0.04 * math.cos(t))) for t in np.linspace(0, TAU, 13)]
+door_parts.append(add_tube('Door_Handle', ring, 0.008, M['brass'], coll('Cabin'), sides=6))
+door_parts.append(cyl('Door_Handle_In', (CX1 - 0.01, DOOR_Y0 + DW - 0.06, CZ0 + 1.0), 0.035, 0.07, M['brass'], 'X', 8, coll('Cabin')))
 door = join(door_parts, 'Cabin_Door')
 # origin on the hinge line (the doorway's starboard jamb), so it swings about its edge, not its middle
 HINGE = V((CX1 + 0.05, DOOR_Y0, CZ0 + 1.0))
@@ -954,24 +1079,42 @@ door.data.transform(Matrix.Translation(-HINGE))
 door.location = HINGE
 door.rotation_euler = (0, 0, 0)
 
-# roof, ceiling, beams
-box('Cabin_Roof', ((CX0 + CX1) / 2, 0, CZ1 + 0.08), (CX1 - CX0 + 0.42, 2 * CY + 0.32, 0.16), M['cabin'], 0.02, coll('Cabin'))
+# roof: a cambered, planked roof with a generous overhang and a dark eave board; ceiling and beams inside
+RO = 0.26; RISE = 0.2; RT = 0.09
+def roof_ring(x):
+    top, bot = [], []
+    for k in range(13):
+        t = -1 + 2 * k / 12
+        y = t * (CY + RO); z = CZ1 + 0.06 + RISE * (1 - t * t)
+        top.append(V((x, y, z + RT))); bot.append(V((x, y, z)))
+    return top + bot[::-1]
+rv, rf, ru = loft([roof_ring(CX0 - RO), roof_ring(CX1 + RO)], True, 1, 1, True, True)
+roof = new_obj('Cabin_Roof', rv, rf, M['deck'], False, ru, coll('Cabin'))
+for poly in roof.data.polygons:
+    for li in poly.loop_indices:
+        co = roof.data.vertices[roof.data.loops[li].vertex_index].co
+        roof.data.uv_layers[0].data[li].uv = (co.x * 0.3, co.y * 0.9)
+for sy in (-1, 1):   # eave boards along both sides
+    box(f'Roof_Eave_{sy}', ((CX0 + CX1) / 2, sy * (CY + RO), CZ1 + 0.1), (CX1 - CX0 + 2 * RO, 0.05, 0.12), M['frame'], 0.01, coll('Cabin'))
+for xe in (CX0 - RO, CX1 + RO):   # gable boards fore and aft follow the camber
+    pts = [V((xe, t * (CY + RO), CZ1 + 0.06 + RISE * (1 - t * t) + RT * 0.5)) for t in np.linspace(-1, 1, 13)]
+    add_tube(f'Roof_Gable_{xe}', pts, 0.05, M['frame'], coll('Cabin'), sides=6)
 box('Cabin_Ceiling', ((CX0 + CX1) / 2, 0, CZ1 - 0.02), (CX1 - CX0 - 0.06, 2 * CY - 0.08, 0.04), M['cabin'], 0, coll('Cabin'))
 for bx in (-5.9, -4.5, -3.1, -1.7):
-    box(f'Roof_Beam_{bx}', (bx, 0, CZ1 + 0.19), (0.12, 2 * CY + 0.30, 0.09), M['timber'], 0.01, coll('Cabin'))
+    box(f'Roof_Beam_{bx}', (bx, 0, CZ1 - 0.08), (0.12, 2 * CY - 0.1, 0.09), M['timber'], 0.01, coll('Cabin'))
 
 # railed walk on the cabin roof (the stern castle)
 for i, xr in enumerate([-6.25 + k * 0.8 for k in range(7)]):
     for sy in (-1, 1):
-        cyl(f'Roof_Rail_Post_{i}_{sy}', (xr, sy * (CY + 0.08), CZ1 + 0.55), 0.035, 0.78, M['timber'], 'Z', 8, coll('Cabin'))
+        cyl(f'Roof_Rail_Post_{i}_{sy}', (xr, sy * (CY + 0.08), CZ1 + 0.6), 0.035, 0.78, M['timber'], 'Z', 8, coll('Cabin'))
 for sy in (-1, 1):
-    add_tube(f'Roof_Rail_{sy}', [V((-6.3, sy * (CY + 0.08), CZ1 + 0.92)), V((-1.35, sy * (CY + 0.08), CZ1 + 0.92))], 0.04, M['timber'], coll('Cabin'), sides=6)
-add_tube('Roof_Rail_Aft', [V((-6.3, -(CY + 0.08), CZ1 + 0.92)), V((-6.3, CY + 0.08, CZ1 + 0.92))], 0.04, M['timber'], coll('Cabin'), sides=6)
+    add_tube(f'Roof_Rail_{sy}', [V((-6.3, sy * (CY + 0.08), CZ1 + 0.97)), V((-1.35, sy * (CY + 0.08), CZ1 + 0.97))], 0.04, M['timber'], coll('Cabin'), sides=6)
+add_tube('Roof_Rail_Aft', [V((-6.3, -(CY + 0.08), CZ1 + 0.97)), V((-6.3, CY + 0.08, CZ1 + 0.97))], 0.04, M['timber'], coll('Cabin'), sides=6)
 
 # a plain roof hatch (the glazed skylight was removed)
-box('Roof_Hatch', (-4.05, 0, CZ1 + 0.22), (1.1, 0.95, 0.14), M['cabin'], 0.02, coll('Cabin'))
-box('Roof_Hatch_Lid', (-4.05, 0, CZ1 + 0.31), (1.0, 0.85, 0.05), M['timber'], 0.01, coll('Cabin'))
-cyl('Roof_Hatch_Ring', (-4.05, -0.3, CZ1 + 0.35), 0.06, 0.03, M['iron_dark'], 'Z', 10, coll('Cabin'))
+box('Roof_Hatch', (-4.05, 0, CZ1 + 0.38), (1.1, 0.95, 0.14), M['frame'], 0.02, coll('Cabin'))
+box('Roof_Hatch_Lid', (-4.05, 0, CZ1 + 0.47), (1.0, 0.85, 0.05), M['timber'], 0.01, coll('Cabin'))
+cyl('Roof_Hatch_Ring', (-4.05, -0.3, CZ1 + 0.51), 0.06, 0.03, M['iron_dark'], 'Z', 10, coll('Cabin'))
 
 # ---------------------------------------------------------------- interior
 print('BUILDING INTERIOR')
@@ -1159,6 +1302,9 @@ def lantern(name, loc, chain_len, parent=None):
 BOW_EYE = V((HULL_X1 + 2.80, 0, DECK_Z + 1.40))
 cyl('Bow_Lamp_Hook', BOW_EYE + V((0, 0, 0.06)), 0.018, 0.12, M['iron'], 'Z', 6, coll('Gondola'))
 lantern('Lantern_Bow', BOW_EYE, 0.55)
+# lanterns in the hold, hung from the deck beams
+for i, (hx, hy) in enumerate(((-1.4, 0.75), (4.6, -0.6))):
+    lantern(f'Lantern_Hold_{i}', V((hx, hy, DECK_Z - 0.1)), 0.32)
 
 # outriggers and their lanterns
 OUTRIG = []
@@ -1318,6 +1464,11 @@ def export_all():
     parts = {
         'door': to3(pivots['Cabin_Door']), 'wheel': to3(pivots['Ship_Wheel']), 'propeller': to3(pivots['Propeller']),
         'lanterns': [{'name': n, 'eye': to3(e), 'chain': round(c, 3)} for n, e, c in LANTERNS],
+        # the hold, in the three.js frame (x bow, y up, z starboard = -blender y)
+        'hold': {'floorY': round(LOW_Z, 3), 'x0': HOLD_X0, 'x1': HOLD_X1,
+                 'hw': [[round(float(x), 3), round(hold_w(float(x)), 3)] for x in np.linspace(HOLD_X0, HOLD_X1, 25)],
+                 'hwMid': [[round(float(x), 3), round(hold_w(float(x), LOW_Z + 1.0), 3)] for x in np.linspace(HOLD_X0, HOLD_X1, 25)],
+                 'hatch': [HX0, HX1, HY], 'stair': [ST_X0, ST_X1], 'posts': [[p[0], -p[1]] for p in HOLD_POSTS]},
     }
     import json
     with open(os.path.join(OUT_DIR, 'parts.json'), 'w') as f: json.dump(parts, f, indent=1)

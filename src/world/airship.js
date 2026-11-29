@@ -33,12 +33,12 @@ const LADDER = {
 const GATE = { x0: 0.0, x1: 1.4 };                             // opening in the port rail for the gangplank
 const DOCK_AT = new THREE.Vector3(0.7, DECK_Y, -1.92);         // the landing stage's ship-side edge, ship-local, at the berth
 const STACKS = [new THREE.Vector3(-14.35, 17.4 + 2.97, -1.18), new THREE.Vector3(-14.35, 17.4 + 2.97, 1.18)];
-// cargo on the foredeck (prop name, x, z, scale, yaw) - kept clear of the gangway gate and the ladder
+// the deck is kept clear; the cargo (shared props library) is stowed in the hold: prop, x, z, scale, yaw
 const CARGO = [
-  ['Prop_Barrel', 2.95, 1.28, 1.05, 0.3], ['Prop_Barrel', 3.75, 1.35, 1.0, 1.1], ['Prop_Keg', 3.35, 0.72, 1.0, 2.0],
-  ['Prop_Barrel', 4.75, -1.2, 1.05, 2.0], ['Prop_Crate', 0.85, 1.22, 0.85, 0.15], ['Prop_Crate_Small', 5.95, -0.9, 1.0, -0.4],
-  ['Prop_Crate_Long', 5.75, 1.05, 0.85, 0.08], ['Prop_Crate_Small', 4.05, -1.3, 1.0, 0.55], ['Prop_Sack', 6.55, -0.35, 1.0, 0.7],
-  ['Prop_Sack', 6.2, 0.45, 0.9, 1.9], ['Prop_RopeCoil', 1.85, 1.25, 1.0, 0.4], ['Prop_Bucket', 6.9, 0.95, 1.0, 0.2], ['Prop_Chest', -1.05, 1.0, 0.9, Math.PI / 2],
+  ['Prop_Barrel', -4.1, 0.42, 1.0, 0.3], ['Prop_Barrel', -4.05, -0.4, 1.0, 1.2], ['Prop_Keg', -3.55, 0.72, 1.0, 2.0],
+  ['Prop_Crate', -1.75, -0.8, 0.85, 0.1], ['Prop_Chest', -0.75, 1.0, 0.9, 0.05], ['Prop_Crate_Long', 0.95, 1.0, 0.8, Math.PI / 2],
+  ['Prop_Sack', 2.0, 1.0, 1.0, 0.7], ['Prop_Sack', 2.6, 1.05, 0.9, 1.9], ['Prop_Crate_Small', 2.4, -1.0, 1.0, 0.5],
+  ['Prop_Bucket', 3.95, -0.85, 1.0, 0.2], ['Prop_RopeCoil', 4.75, 0.6, 1.0, 0.4], ['Prop_Barrel', 4.85, -0.45, 0.95, 2.0],
 ];
 export function hullHalfWidth(x) {
   const u = (x - HULL_X0) / (HULL_X1 - HULL_X0);
@@ -103,13 +103,23 @@ export async function makeAirship(asset, scene, world, audio) {
     return { o: pivot, L, ax: 0, az: 0, vx: 0, vz: 0, seed: Math.random() * 100 };
   };
   const lanterns = parts.lanterns.map((l) => { const L = makeLantern(v3(l.eye), l.chain); tilt.add(L.o); return L; });
+  // ---- the hold (lower deck): floor, stair, hatch, posts (from airship.py via parts.json)
+  const HOLD = parts.hold;
+  const tableAt = (T, x) => { if (x <= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (x <= T[i][0]) { const [x0, a] = T[i - 1], [x1, b] = T[i]; return a + (b - a) * (x - x0) / (x1 - x0); } return T[T.length - 1][1]; };
+  const holdW = (x) => tableAt(HOLD.hw, x), holdWMid = (x) => tableAt(HOLD.hwMid, x);
+  const [HX0, HX1, HY] = HOLD.hatch, [STX0, STX1] = HOLD.stair;
+  const stairY = (x) => DECK_Y - THREE.MathUtils.clamp((x - STX0) / (STX1 - STX0), 0, 1) * (DECK_Y - HOLD.floorY);
+  const inHatch = (l) => l.x > HX0 && l.x < HX1 && Math.abs(l.z) < HY;
+  // a warm lamp glow down there (the hold lanterns are the visible source)
+  const holdLight = new THREE.PointLight(0xffb070, 4, 8, 2);
+  holdLight.position.set(0.6, DECK_Y - 1.35, 0); tilt.add(holdLight);
   // cargo from the shared props library
   const colliders = [];
   const findIn = (root, n) => { let o = null; root.traverse((c) => { if (!o && c.name === n) o = c; }); return o; };
   for (const [name, x, z, s, yaw] of CARGO) {
     const src = findIn(props.scene, name); if (!src) continue;
     const o = src.clone(true); fix(o, 'prop');
-    o.scale.setScalar(s); o.rotation.y = yaw; o.position.set(x, DECK_Y, z);
+    o.scale.setScalar(s); o.rotation.y = yaw; o.position.set(x, HOLD.floorY, z);
     tilt.add(o);
     const bb = new THREE.Box3().setFromObject(o);
     colliders.push({ x, z, r: Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) * 0.42 + 0.05 });
@@ -234,12 +244,20 @@ export async function makeAirship(asset, scene, world, audio) {
     // deck surface under (x, z), or null when off the deck / far below it
     deckHeightAt(x, z, py) {
       const l = this.toLocal(new THREE.Vector3(x, py ?? this.deckWorldY(), z));
+      const Y = (y) => this.toWorld(new THREE.Vector3(l.x, y, l.z)).y;
       if (l.x < HULL_X0 + 0.25 || l.x > HULL_X1 - 0.35) return null;
+      const below = py !== undefined && l.y < DECK_Y - 0.7;
+      // the stair down through the hatch (a ramp under the treads); under its top end, the hold floor
+      if (inHatch(l) && !(below && stairY(l.x) > l.y + 0.7)) return Y(stairY(l.x));
+      if (below) {
+        if (l.y < HOLD.floorY - 1.0) return null;
+        return l.x > HOLD.x0 + 0.08 && l.x < HOLD.x1 - 0.08 && Math.abs(l.z) < holdW(l.x) ? Y(HOLD.floorY) : null;
+      }
       if (Math.abs(l.z) > hullHalfWidth(l.x) - 0.12) return null;
-      if (py !== undefined && py < this.deckWorldY() - 1.2) return null;
-      return this.toWorld(new THREE.Vector3(l.x, DECK_Y, l.z)).y;
+      return Y(DECK_Y);
     },
-    onDeck(p) { return this.deckHeightAt(p.x, p.z, p.y) !== null && Math.abs(p.y - this.deckWorldY()) < 0.6; },
+    onDeck(p) { const h = this.deckHeightAt(p.x, p.z, p.y); return h !== null && Math.abs(p.y - h) < 0.6; },
+    inHold(p) { const l = this.toLocal(p.clone()); return l.y < DECK_Y - 0.7 && l.y > HOLD.floorY - 0.5 && l.x > HOLD.x0 && l.x < HOLD.x1 && Math.abs(l.z) < holdWMid(l.x); },
     // the landing stage
     dockHeightAt,
     onDock(p) { const h = dockHeightAt(p.x, p.z, p.y); return h !== null && Math.abs(p.y - h) < 0.6; },
@@ -265,9 +283,27 @@ export async function makeAirship(asset, scene, world, audio) {
         if (doorOpen < 0.6) segs.push([CAB.x1, CAB.doorZ0, CAB.x1, CAB.doorZ1]);
         else segs.push([CAB.x1, CAB.doorZ1, CAB.x1 - 0.9, CAB.doorZ1]);
         for (const [ax, az, bx, bz] of segs) { const q = pushSeg(l.x, l.z, ax, az, bx, bz, r + 0.06); if (q) [l.x, l.z] = q; }
-        for (const c of [...colliders, { x: WHEEL.x, z: WHEEL.z, r: 0.3 }]) {
+        // the hatch: rails down both sides and across the fore end; the aft end is the way down
+        if (dy > -0.3) for (const [ax, az, bx, bz] of [[HX0, -HY - 0.05, HX1, -HY - 0.05], [HX0, HY + 0.05, HX1, HY + 0.05], [HX1, -HY - 0.05, HX1, HY + 0.05]]) { const q = pushSeg(l.x, l.z, ax, az, bx, bz, r + 0.04); if (q) [l.x, l.z] = q; }
+        for (const c of [{ x: WHEEL.x, z: WHEEL.z, r: 0.3 }]) {
           const dx = l.x - c.x, dz = l.z - c.z, d = Math.hypot(dx, dz), m = c.r + r;
           if (d < m && d > 1e-5) { l.x = c.x + dx / d * m; l.z = c.z + dz / d * m; }
+        }
+      }
+      if (inHatch(l) && dy < -0.25 && dy > -2.4) {
+        // in the stairwell: between its sides
+        l.z = THREE.MathUtils.clamp(l.z, -HY + r * 0.6, HY - r * 0.6);
+      } else if (dy <= -0.6 && l.y > HOLD.floorY - 0.5 && l.x > HOLD.x0 - 0.3 && l.x < HOLD.x1 + 0.3 && Math.abs(l.z) < holdWMid(l.x) + 0.3) {
+        // in the hold: the hull's sides, the bulkheads, the posts, the cargo, and the space under the stair
+        l.x = THREE.MathUtils.clamp(l.x, HOLD.x0 + r + 0.05, HOLD.x1 - r - 0.05);
+        const hw = holdW(l.x) + 0.12 - r;
+        if (Math.abs(l.z) > hw) l.z = Math.sign(l.z) * hw;
+        for (const c of [...colliders, ...HOLD.posts.map(([x, z]) => ({ x, z, r: 0.12 }))]) {
+          const dx = l.x - c.x, dz = l.z - c.z, d = Math.hypot(dx, dz), m = c.r + r;
+          if (d < m && d > 1e-5) { l.x = c.x + dx / d * m; l.z = c.z + dz / d * m; }
+        }
+        if (l.x > HX0 - r && l.x < STX1 - 0.55 && Math.abs(l.z) < HY + r && stairY(l.x) > l.y + 0.7) {
+          const out = HY + r; l.z = Math.sign(l.z || 1) * out;
         }
       } else if (dy <= -0.4 && l.y > KEEL_Y - 2.0) {
         // under the deck: the hull is solid, push sideways out of it
@@ -281,6 +317,13 @@ export async function makeAirship(asset, scene, world, audio) {
       const f = this.toLocal(focusW), c = this.toLocal(camW);
       const B = { x0: CAB.x0 - 0.12, x1: CAB.x1 + 0.12, y0: DECK_Y - 0.2, y1: DECK_Y + 2.55, z0: -CAB.z - 0.12, z1: CAB.z + 0.12 };
       const inside = f.x > CAB.x0 && f.x < CAB.x1 && Math.abs(f.z) < CAB.z && f.y > DECK_Y && f.y < DECK_Y + 2.4;
+      if (f.y < DECK_Y - 0.3 && f.y > HOLD.floorY - 0.3 && f.x > HOLD.x0 && f.x < HOLD.x1 && Math.abs(f.z) < holdWMid(f.x)) {
+        // in the hold: the camera stays in the hold
+        c.x = THREE.MathUtils.clamp(c.x, HOLD.x0 + 0.25, HOLD.x1 - 0.25);
+        const w = holdWMid(c.x) - 0.25; c.z = THREE.MathUtils.clamp(c.z, -w, w);
+        c.y = THREE.MathUtils.clamp(c.y, HOLD.floorY + 0.4, DECK_Y - 0.25);
+        camW.copy(this.toWorld(c)); return;
+      }
       if (inside) {
         c.x = THREE.MathUtils.clamp(c.x, CAB.x0 + 0.25, CAB.x1 - 0.2); c.z = THREE.MathUtils.clamp(c.z, -CAB.z + 0.22, CAB.z - 0.22);
         c.y = THREE.MathUtils.clamp(c.y, DECK_Y + 0.5, DECK_Y + 2.15);

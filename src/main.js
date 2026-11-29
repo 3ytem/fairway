@@ -307,6 +307,12 @@ async function start() {
       world.interact.splash(bx, bz, 0.5, 0.018 * Math.min(ctl.speed, 3));
     }
     hero.update(dt, ctl, { world: env, camYaw: cam.yaw, camPitch: cam.pitch, wind, force: mode === 'climb' ? ladder.ctx.force : null, forceTime: mode === 'climb' ? ladder.ctx.forceTime : undefined });
+    // below decks the camera comes in close (the hold is narrow); it goes back out on deck
+    if (airship) {
+      const hold = airship.inHold(ctl.pos);
+      if (hold && !cam.holdDist) { cam.holdDist = cam.distT; cam.distT = Math.min(cam.distT, 2.3); }
+      else if (!hold && cam.holdDist) { cam.distT = cam.holdDist; cam.holdDist = 0; }
+    }
     cam.update(dt, mapScroll?.busy ? stillInput : input, ctl, env);
     world.interact.update(dt, ctl.pos);
     sandKick.update(dt, (x, z) => world.groundHeight(x, z));
