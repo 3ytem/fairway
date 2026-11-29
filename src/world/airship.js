@@ -2,27 +2,30 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { patchMaterial, atmUniforms, ATM_GLSL } from './atmosphere.js';
 
-// The airship: a ship you can board by its rope ladder, walk around on while it flies, and pilot from
-// the wheel. Model from blender/airship.py, cargo from the shared props library (blender/props.py).
+// The airship: a ship you can board by its rope ladder or from its landing stage, walk around on while it
+// flies, and pilot from the wheel. Built from separate models (blender/airship.py -> public/models/airship/):
+// the body, and the parts that move on it - door (hinged), wheel (turns with the helm), propeller (spins),
+// lanterns (swing on their chains). The landing stage is blender/dock.py; cargo is the shared props library.
 //
-// Ship-local frame (three.js): +x = bow, +y = up, +z = starboard. Numbers below come from airship.py
-// (Blender x, y, z -> three x, z, -y).
+// Ship-local frame (three.js): +x = bow, +y = up, +z = starboard (port is -z).
 const DECK_Y = 8.85, KEEL_Y = 5.9;
 const HULL_X0 = -6.8, HULL_X1 = 7.8;
 const HULL_W = [[0, 0.62], [0.04, 0.88], [0.10, 1.12], [0.18, 1.38], [0.28, 1.63], [0.40, 1.81], [0.52, 1.90], [0.62, 1.90], [0.72, 1.82], [0.80, 1.66], [0.87, 1.42], [0.92, 1.14], [0.96, 0.78], [0.99, 0.34], [1, 0.02]];
 const CAB = { x0: -6.15, x1: -1.45, z: 1.30, doorZ0: -0.875, doorZ1: 0.075 };
-const WHEEL = new THREE.Vector3(-0.55, DECK_Y, 0);
+const WHEEL = new THREE.Vector3(-0.5, DECK_Y, 0);
 const HELM = new THREE.Vector3(-1.15, DECK_Y, 0);
-const LADDER_TOP = new THREE.Vector3(2.1, DECK_Y, -1.32);       // where you step off the ladder onto the deck
-const LADDER_X = 2.1, LADDER_Z = -2.25;                        // the ladder hangs outside the port rail
+const LADDER_TOP = new THREE.Vector3(3.0, DECK_Y, -1.32);       // where you step off the ladder onto the deck
+const LADDER_X = 3.0, LADDER_Z = -2.25;                        // the ladder hangs outside the port rail
 const LADDER_Y0 = DECK_Y - 4.25, LADDER_Y1 = DECK_Y + 0.4;
+const GATE = { x0: 0.0, x1: 1.4 };                             // opening in the port rail for the gangplank
+const DOCK_AT = new THREE.Vector3(0.7, DECK_Y, -1.92);         // the landing stage's ship-side edge, ship-local, at the berth
 const STACKS = [new THREE.Vector3(-14.35, 17.4 + 2.97, -1.18), new THREE.Vector3(-14.35, 17.4 + 2.97, 1.18)];
-// cargo on the foredeck (prop name, x, z, scale, yaw)
+// cargo on the foredeck (prop name, x, z, scale, yaw) - kept clear of the gangway gate and the ladder
 const CARGO = [
   ['Prop_Barrel', 2.95, 1.28, 1.05, 0.3], ['Prop_Barrel', 3.75, 1.35, 1.0, 1.1], ['Prop_Keg', 3.35, 0.72, 1.0, 2.0],
-  ['Prop_Barrel', 4.75, -1.2, 1.05, 2.0], ['Prop_Crate', 0.85, 1.22, 0.85, 0.15], ['Prop_Crate_Small', 0.75, -1.3, 1.0, -0.4],
-  ['Prop_Crate_Long', 5.75, 1.05, 0.85, 0.08], ['Prop_Crate_Small', 5.55, -1.12, 1.0, 0.55], ['Prop_Sack', 6.55, -0.55, 1.0, 0.7],
-  ['Prop_Sack', 6.2, 0.35, 0.9, 1.9], ['Prop_RopeCoil', 1.55, 1.25, 1.0, 0.4], ['Prop_Bucket', 6.9, 0.95, 1.0, 0.2], ['Prop_Chest', -1.05, 1.0, 0.9, Math.PI / 2],
+  ['Prop_Barrel', 4.75, -1.2, 1.05, 2.0], ['Prop_Crate', 0.85, 1.22, 0.85, 0.15], ['Prop_Crate_Small', 5.95, -0.9, 1.0, -0.4],
+  ['Prop_Crate_Long', 5.75, 1.05, 0.85, 0.08], ['Prop_Crate_Small', 4.05, -1.3, 1.0, 0.55], ['Prop_Sack', 6.55, -0.35, 1.0, 0.7],
+  ['Prop_Sack', 6.2, 0.45, 0.9, 1.9], ['Prop_RopeCoil', 1.85, 1.25, 1.0, 0.4], ['Prop_Bucket', 6.9, 0.95, 1.0, 0.2], ['Prop_Chest', -1.05, 1.0, 0.9, Math.PI / 2],
 ];
 export function hullHalfWidth(x) {
   const u = (x - HULL_X0) / (HULL_X1 - HULL_X0);
@@ -33,47 +36,74 @@ export function hullHalfWidth(x) {
   }
   return 0;
 }
+const smooth = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+// push point (x, z) out of segment a-b by radius r; returns the corrected [x, z] or null
+function pushSeg(x, z, ax, az, bx, bz, r) {
+  const abx = bx - ax, abz = bz - az; const t = THREE.MathUtils.clamp(((x - ax) * abx + (z - az) * abz) / (abx * abx + abz * abz), 0, 1);
+  const cx = ax + abx * t, cz = az + abz * t; const dx = x - cx, dz = z - cz; const d = Math.hypot(dx, dz);
+  if (d < r && d > 1e-5) return [cx + dx / d * r, cz + dz / d * r];
+  return null;
+}
 
 export async function makeAirship(asset, scene, world, audio) {
   const loader = new GLTFLoader();
-  const [gltf, props] = await Promise.all([loader.loadAsync(asset('models/airship.glb')), loader.loadAsync(asset('models/props.glb'))]);
+  const M = (n) => asset(`models/airship/${n}`);
+  const [body, doorG, wheelG, propG, lanternG, props, dockG, parts] = await Promise.all([
+    loader.loadAsync(M('body.glb')), loader.loadAsync(M('door.glb')), loader.loadAsync(M('wheel.glb')), loader.loadAsync(M('propeller.glb')),
+    loader.loadAsync(M('lantern.glb')), loader.loadAsync(asset('models/props.glb')), loader.loadAsync(asset('models/dock.glb')),
+    fetch(M('parts.json')).then((r) => r.json()),
+  ]);
   const bake = world.D.textures.bake, half = world.D.half;
-  const fix = (root, key) => root.traverse((c) => {
+  // the small parts ship without textures; they share the body's materials (matched by name)
+  const shared = new Map();
+  body.scene.traverse((c) => { if (c.isMesh) for (const m of [].concat(c.material)) shared.set(m.name, m); });
+  const fix = (root, key, share = false) => root.traverse((c) => {
     if (!c.isMesh) return;
     c.castShadow = true; c.receiveShadow = true;
+    if (share && shared.has(c.material.name)) { c.material = shared.get(c.material.name); return; }
     const m = c.material;
-    if (m && m.isMeshStandardMaterial) {
+    if (m && m.isMeshStandardMaterial && !m.userData.fw) {
+      m.userData.fw = true;
       if (/glass|window/i.test(m.name)) { m.emissive = new THREE.Color(1.0, 0.62, 0.28); m.emissiveIntensity = 2.4; }
       patchMaterial(m, bake, half, { key, aoStrength: '0.0' });
     }
   });
-  const model = gltf.scene; fix(model, 'airship');
-  // Blender bow is +X, port is +Y -> after glTF: bow +X, up +Y, port -Z. That already matches our frame.
+  fix(body.scene, 'airship');
   const ship = new THREE.Group(); ship.name = 'AirshipRoot';
-  const tilt = new THREE.Group(); ship.add(tilt); tilt.add(model);
-  // shared props on the deck (they move with the gondola)
-  const findIn = (root, n) => { let o = null; root.traverse((c) => { if (!o && c.name === n) o = c; }); return o; };
-  const gondola = findIn(model, 'Gondola_Pivot');
-  const deckParent = gondola || tilt;
+  const tilt = new THREE.Group(); ship.add(tilt); tilt.add(body.scene);
+  const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+  const place = (gltf, at) => { const o = gltf.scene; fix(o, 'airship', true); o.position.copy(at); tilt.add(o); return o; };
+  const door = place(doorG, v3(parts.door));
+  const wheel = place(wheelG, v3(parts.wheel));
+  const prop = place(propG, v3(parts.propeller));
+  // lanterns: a pivot at the chain's eye, the chain scaled to length, the lamp hung at its end
+  const lanternSrc = lanternG.scene; fix(lanternSrc, 'airship', true);
+  const chainSrc = lanternSrc.getObjectByName('Lantern_Chain'), lampSrc = lanternSrc.getObjectByName('Lantern_Body');
+  const makeLantern = (eye, L) => {
+    const pivot = new THREE.Group(); pivot.position.copy(eye);
+    const ch = chainSrc.clone(); ch.position.set(0, 0, 0); ch.scale.set(1, Math.max(0.01, L - 0.2), 1); pivot.add(ch);
+    const lamp = lampSrc.clone(); lamp.position.set(0, -L, 0); pivot.add(lamp);
+    return { o: pivot, L, ax: 0, az: 0, vx: 0, vz: 0, seed: Math.random() * 100 };
+  };
+  const lanterns = parts.lanterns.map((l) => { const L = makeLantern(v3(l.eye), l.chain); tilt.add(L.o); return L; });
+  // cargo from the shared props library
   const colliders = [];
+  const findIn = (root, n) => { let o = null; root.traverse((c) => { if (!o && c.name === n) o = c; }); return o; };
   for (const [name, x, z, s, yaw] of CARGO) {
     const src = findIn(props.scene, name); if (!src) continue;
     const o = src.clone(true); fix(o, 'prop');
-    o.scale.setScalar(s); o.rotation.y = yaw;
-    // props live in the ship's frame; the gondola pivot hangs at the envelope, so convert
-    const p = new THREE.Vector3(x, DECK_Y, z);
-    if (gondola) { gondola.updateMatrixWorld(true); model.updateMatrixWorld(true); }
-    o.position.copy(p);
-    if (gondola) { const inv = new THREE.Matrix4().copy(gondola.matrixWorld).invert(); const m = new THREE.Matrix4().makeTranslation(p.x, p.y, p.z); o.position.setFromMatrixPosition(inv.multiply(m)); }
-    deckParent.add(o);
+    o.scale.setScalar(s); o.rotation.y = yaw; o.position.set(x, DECK_Y, z);
+    tilt.add(o);
     const bb = new THREE.Box3().setFromObject(o);
-    colliders.push({ x, z, r: Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) * 0.5 / Math.max(s, 0.01) * s * 0.85 + 0.05 });
+    colliders.push({ x, z, r: Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) * 0.42 + 0.05 });
   }
+  // a rope across the rail gate whenever the ship is not alongside its landing stage
+  const ropeMat = shared.get('Hemp Rope') || new THREE.MeshStandardMaterial({ color: 0x8a7350 });
+  const gateRope = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, GATE.x1 - GATE.x0, 6), ropeMat);
+  gateRope.rotation.z = Math.PI / 2; gateRope.position.set((GATE.x0 + GATE.x1) / 2, DECK_Y + 0.82, -(hullHalfWidth(0.7) - 0.16));
+  tilt.add(gateRope);
   scene.add(ship);
-  const prop = findIn(model, 'Propeller');
-  const door = findIn(model, 'Cabin_Door');
-  let doorOpen = 0;
-  const lanterns = []; model.traverse((c) => { if (/^Lantern_[A-Za-z]+$/.test(c.name)) lanterns.push({ o: c, a: 0, v: 0, base: c.rotation.x }); });
+  let doorOpen = 0, wheelAngle = 0, wheelV = 0;
 
   // ---------------------------------------------------------------- smoke from the stacks (world-space puffs)
   const SMOKE_N = 90;
@@ -105,25 +135,81 @@ export async function makeAirship(asset, scene, world, audio) {
   // ---------------------------------------------------------------- state + physics
   const S = {
     pos: new THREE.Vector3(), yaw: 0, vel: new THREE.Vector3(), yawRate: 0, vy: 0,
-    throttle: 0, roll: 0, pitch: 0, piloted: false, t: 0, sway: new THREE.Vector2(), swayV: new THREE.Vector2(),
+    throttle: 0, roll: 0, pitch: 0, piloted: false, t: 0,
   };
-  const prevMatrix = new THREE.Matrix4(), invMatrix = new THREE.Matrix4();
+  const prevMatrix = new THREE.Matrix4(), invMatrix = new THREE.Matrix4(), prevVel = new THREE.Vector3(), accW = new THREE.Vector3();
   const groundUnder = (x, z, yaw) => {
     let g = -1e9; const c = Math.cos(yaw), s = Math.sin(yaw);
     for (const lx of [-6, -3, 0, 3, 6.5]) for (const lz of [-1.6, 0, 1.6]) {
       const wx = x + lx * c + lz * s, wz = z - lx * s + lz * c;
-      g = Math.max(g, world.groundHeight(wx, wz), world.waterSurface ? Math.max(0, -1e9) : -1e9);
+      g = Math.max(g, world.groundHeight(wx, wz));
     }
     return g;
   };
-  // moor just off the beach, west of the start, the ladder touching the sand
+  // the berth: just off the beach west of the start, alongside its landing stage
   const moor = { x: -175, z: 292, yaw: 0.12 };
   S.yaw = moor.yaw;
   S.pos.set(moor.x, groundUnder(moor.x, moor.z, moor.yaw) + 1.25 - KEEL_Y, moor.z);
+  const berth = { pos: S.pos.clone(), yaw: moor.yaw };
+  let berthed = true, plankK = 1;
+
+  // ---------------------------------------------------------------- the landing stage (static, in the world)
+  const dock = new THREE.Group(); dock.name = 'LandingStage';
+  fix(dockG.scene, 'dock');
+  const dPlat = dockG.scene.getObjectByName('Dock_Platform'), dStairs = dockG.scene.getObjectByName('Dock_Stairs');
+  const dPlank = dockG.scene.getObjectByName('Dock_Plank'), dEye = dockG.scene.getObjectByName('Dock_LampEye');
+  dock.add(dockG.scene);
+  ship.position.copy(S.pos); ship.rotation.set(0, S.yaw, 0); ship.updateMatrixWorld(true);
+  dock.position.copy(DOCK_AT).applyMatrix4(ship.matrixWorld); dock.rotation.y = S.yaw;
+  dock.updateMatrixWorld(true);
+  const dockInv = dock.matrixWorld.clone().invert();
+  const D_TOP = 0.10, D_X = 1.1, D_Z0 = -0.2, D_Z1 = -2.8, ST_W = 0.55, ST_H = 4.2, ST_RUN = 6.0;
+  // fit the stairs to the sand at their foot
+  let stK = 1;
+  for (let i = 0; i < 4; i++) {
+    const foot = new THREE.Vector3(0, 0, D_Z1 - ST_RUN * stK).applyMatrix4(dock.matrixWorld);
+    const drop = dock.position.y + D_TOP - world.groundHeight(foot.x, foot.z);
+    stK = THREE.MathUtils.clamp(drop / ST_H, 0.15, 2.5);
+  }
+  dStairs.scale.set(1, stK, stK);
+  const plankHome = dPlank.position.clone();
+  const dockLamp = makeLantern(new THREE.Vector3(0, 0, 0), 0.35); dEye.add(dockLamp.o);
+  scene.add(dock);
+  const dockLocal = (p) => p.clone().applyMatrix4(dockInv);
+  // walking surface of the stage (world y) at (x, z), or null
+  const dockHeightAt = (x, z, py) => {
+    const l = dockLocal(new THREE.Vector3(x, py ?? dock.position.y, z));
+    let y = null;
+    if (Math.abs(l.x) <= D_X && l.z <= D_Z0 + 0.02 && l.z >= D_Z1) y = D_TOP;
+    else if (Math.abs(l.x) <= 0.47 && l.z > D_Z0 && l.z < D_Z0 + 0.95 * plankK) y = D_TOP;              // the gangplank
+    else if (Math.abs(l.x) <= ST_W + 0.02 && l.z < D_Z1 && l.z > D_Z1 - ST_RUN * stK) y = D_TOP - (D_Z1 - l.z) * (ST_H / ST_RUN);
+    if (y === null) return null;
+    if (py !== undefined && l.y < y - 1.3) return null;      // underneath it
+    return dock.position.y + y;
+  };
+  const dockCollide = (pos, r) => {
+    const l = dockLocal(pos);
+    const onPlat = l.y > D_TOP - 0.7 && l.y < D_TOP + 2.2;
+    const segs = [];
+    if (onPlat) segs.push([-D_X, D_Z0, -D_X, D_Z1], [D_X, D_Z0, D_X, D_Z1], [-D_X, D_Z1, -0.62, D_Z1], [0.62, D_Z1, D_X, D_Z1],
+      [-D_X, D_Z0, -0.5, D_Z0], [0.5, D_Z0, D_X, D_Z0]);
+    if (l.z < D_Z1 + 0.3 && l.z > D_Z1 - ST_RUN * stK - 0.3) {
+      const sy = D_TOP - (D_Z1 - l.z) * (ST_H / ST_RUN);
+      if (l.y > sy - 0.7 && l.y < sy + 2.2) for (const sx of [-1, 1]) segs.push([sx * (ST_W + 0.06), D_Z1, sx * (ST_W + 0.06), D_Z1 - ST_RUN * stK]);
+    }
+    // posts (under the stage too), bollard, lamp post
+    const circles = [[-1.08, -0.3, 0.13], [1.08, -0.3, 0.13], [-1.08, -2.7, 0.13], [1.08, -2.7, 0.13]];
+    if (onPlat) circles.push([0.8, -0.65, 0.16]);
+    let moved = false;
+    for (const [ax, az, bx, bz] of segs) { const q = pushSeg(l.x, l.z, ax, az, bx, bz, r + 0.05); if (q) { [l.x, l.z] = q; moved = true; } }
+    for (const [cx, cz, cr] of circles) { const dx = l.x - cx, dz = l.z - cz, d = Math.hypot(dx, dz), m = cr + r; if (d < m && d > 1e-5) { l.x = cx + dx / d * m; l.z = cz + dz / d * m; moved = true; } }
+    if (moved) pos.copy(l.applyMatrix4(dock.matrixWorld));
+  };
 
   const api = {
-    ship, S, DECK_Y,
+    ship, S, DECK_Y, dock, lanterns,
     get matrix() { return ship.matrixWorld; },
+    get berthed() { return berthed; },
     toLocal(p, out = new THREE.Vector3()) { return out.copy(p).applyMatrix4(invMatrix); },
     toWorld(p, out = new THREE.Vector3()) { return out.copy(p).applyMatrix4(ship.matrixWorld); },
     deckWorldY() { return this.toWorld(new THREE.Vector3(0, DECK_Y, 0)).y; },
@@ -136,29 +222,32 @@ export async function makeAirship(asset, scene, world, audio) {
       return this.toWorld(new THREE.Vector3(l.x, DECK_Y, l.z)).y;
     },
     onDeck(p) { return this.deckHeightAt(p.x, p.z, p.y) !== null && Math.abs(p.y - this.deckWorldY()) < 0.6; },
+    // the landing stage
+    dockHeightAt,
+    onDock(p) { const h = dockHeightAt(p.x, p.z, p.y); return h !== null && Math.abs(p.y - h) < 0.6; },
     // push a walker (world position, radius) out of the cabin walls, the rails, the wheel, the cargo, the hull
     collide(pos, r) {
+      dockCollide(pos, r);
       const l = this.toLocal(pos);
       const dy = l.y - DECK_Y;
+      if (Math.abs(l.x) > 30 || Math.abs(l.z) > 20) return;
       if (dy > -0.4 && dy < 2.4) {
-        // rails keep you aboard unless you jump over them
+        // rails keep you aboard unless you jump over them; the port gate is open when the gangplank is out
         if (dy < 0.9) {
           const hw = hullHalfWidth(THREE.MathUtils.clamp(l.x, HULL_X0 + 0.3, HULL_X1 - 0.4)) - 0.32;
-          if (Math.abs(l.z) > hw && hw > 0) l.z = Math.sign(l.z) * hw;
-          l.x = THREE.MathUtils.clamp(l.x, HULL_X0 + 0.45, HULL_X1 - 0.9);
+          const gate = plankK > 0.9 && l.z < 0 && l.x > GATE.x0 + 0.2 && l.x < GATE.x1 - 0.2;
+          if (Math.abs(l.z) > hw && hw > 0 && !gate && Math.abs(l.z) < hw + 0.6) l.z = Math.sign(l.z) * hw;
+          if (Math.abs(l.z) < hw + 0.6) l.x = THREE.MathUtils.clamp(l.x, HULL_X0 + 0.45, HULL_X1 - 0.9);
         }
-        // cabin walls as segments (door gap in the forward wall)
+        // cabin walls as segments (door gap in the forward wall; the door leaf itself when shut or open)
         const segs = [
           [CAB.x0, -CAB.z, CAB.x1, -CAB.z], [CAB.x0, CAB.z, CAB.x1, CAB.z], [CAB.x0, -CAB.z, CAB.x0, CAB.z],
           [CAB.x1, -CAB.z, CAB.x1, CAB.doorZ0], [CAB.x1, CAB.doorZ1, CAB.x1, CAB.z],
         ];
         if (doorOpen < 0.6) segs.push([CAB.x1, CAB.doorZ0, CAB.x1, CAB.doorZ1]);
-        for (const [ax, az, bx, bz] of segs) {
-          const abx = bx - ax, abz = bz - az; const t = THREE.MathUtils.clamp(((l.x - ax) * abx + (l.z - az) * abz) / (abx * abx + abz * abz), 0, 1);
-          const cx = ax + abx * t, cz = az + abz * t; const dx = l.x - cx, dz = l.z - cz; const d = Math.hypot(dx, dz);
-          if (d < r + 0.06 && d > 1e-5) { l.x = cx + dx / d * (r + 0.06); l.z = cz + dz / d * (r + 0.06); }
-        }
-        for (const c of [...colliders, { x: WHEEL.x, z: WHEEL.z, r: 0.28 }]) {
+        else segs.push([CAB.x1, CAB.doorZ1, CAB.x1 - 0.9, CAB.doorZ1]);
+        for (const [ax, az, bx, bz] of segs) { const q = pushSeg(l.x, l.z, ax, az, bx, bz, r + 0.06); if (q) [l.x, l.z] = q; }
+        for (const c of [...colliders, { x: WHEEL.x, z: WHEEL.z, r: 0.3 }]) {
           const dx = l.x - c.x, dz = l.z - c.z, d = Math.hypot(dx, dz), m = c.r + r;
           if (d < m && d > 1e-5) { l.x = c.x + dx / d * m; l.z = c.z + dz / d * m; }
         }
@@ -193,11 +282,11 @@ export async function makeAirship(asset, scene, world, audio) {
     ladderBottom() { return this.toWorld(new THREE.Vector3(LADDER_X, LADDER_Y0 + 0.2, LADDER_Z)); },
     ladderTopDeck() { return this.toWorld(LADDER_TOP.clone()); },
     ladderAt(s) { return this.toWorld(new THREE.Vector3(LADDER_X, THREE.MathUtils.lerp(LADDER_Y0, LADDER_Y1, s), LADDER_Z - 0.32)); },
-    ladderFacing() { return S.yaw + Math.PI / 2 * 0 + Math.atan2(0, 1) + this.faceToward(new THREE.Vector3(0, 0, 1)); },
     faceToward(localDir) { const d = localDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), S.yaw); return Math.atan2(d.x, d.z); },
     helmWorld() { return this.toWorld(HELM.clone()); },
     wheelWorld() { return this.toWorld(WHEEL.clone()); },
     centerWorld() { return this.toWorld(new THREE.Vector3(0, 12.5, 0)); },
+    dockTopWorld() { return new THREE.Vector3(0, D_TOP, -1.5).applyMatrix4(dock.matrixWorld); },
     // carry a passenger from the old ship pose to the new one
     carry(p) { const l = p.clone().applyMatrix4(new THREE.Matrix4().copy(prevMatrix).invert()); p.copy(l.applyMatrix4(ship.matrixWorld)); },
     yawDelta: 0,
@@ -205,64 +294,95 @@ export async function makeAirship(asset, scene, world, audio) {
     update(dt, input) {
       S.t += dt;
       prevMatrix.copy(ship.matrixWorld);
+      prevVel.copy(S.vel);
       const prevYaw = S.yaw;
-      // ---- controls (only while someone holds the wheel)
-      let steer = 0, climb = 0;
-      if (S.piloted && input) {
-        if (input.down('KeyW')) S.throttle = Math.min(1, S.throttle + dt * 0.45);
-        if (input.down('KeyS')) S.throttle = Math.max(-0.35, S.throttle - dt * 0.45);
-        steer = (input.down('KeyA') ? 1 : 0) - (input.down('KeyD') ? 1 : 0);
-        climb = (input.down('KeyE') ? 1 : 0) - (input.down('KeyQ') ? 1 : 0);   // more hot air / vent it
-      } else S.throttle *= Math.exp(-dt * 0.25);     // nobody at the wheel: the engine idles down
       const fwd = new THREE.Vector3(Math.cos(S.yaw), 0, -Math.sin(S.yaw));
+      let steer = 0, climb = 0, acc = 0;
+      // ---- coming home: let go of the wheel near the landing stage and the ship eases into its berth
+      const toB = berth.pos.clone().sub(S.pos), dB = Math.hypot(toB.x, toB.z);
+      let yawErr = berth.yaw - S.yaw; yawErr = Math.atan2(Math.sin(yawErr), Math.cos(yawErr));
+      const homing = !S.piloted && dB < 70 && Math.abs(toB.y) < 60;
+      if (S.piloted) berthed = false;
+      if (homing) {
+        const want = toB.clone().multiplyScalar(0.35); if (want.length() > 4) want.setLength(4);
+        S.vel.lerp(new THREE.Vector3(want.x, 0, want.z), Math.min(1, dt * 0.9));
+        S.vy += (THREE.MathUtils.clamp(toB.y * 0.4, -2, 2) - S.vy) * Math.min(1, dt * 0.9);
+        S.yawRate += (THREE.MathUtils.clamp(yawErr * 0.4, -0.2, 0.2) - S.yawRate) * Math.min(1, dt * 1.2);
+        S.throttle *= Math.exp(-dt * 0.8);
+        if (dB < 0.06 && Math.abs(toB.y) < 0.05 && Math.abs(yawErr) < 0.004) { berthed = true; }
+        if (berthed) { S.pos.copy(berth.pos); S.yaw = berth.yaw; S.vel.set(0, 0, 0); S.vy = 0; S.yawRate = 0; }
+      } else {
+        // ---- controls (only while someone holds the wheel)
+        if (S.piloted && input) {
+          if (input.down('KeyW')) S.throttle = Math.min(1, S.throttle + dt * 0.45);
+          if (input.down('KeyS')) S.throttle = Math.max(-0.35, S.throttle - dt * 0.45);
+          steer = (input.down('KeyA') ? 1 : 0) - (input.down('KeyD') ? 1 : 0);
+          climb = (input.down('KeyE') ? 1 : 0) - (input.down('KeyQ') ? 1 : 0);   // more hot air / vent it
+        } else S.throttle *= Math.exp(-dt * 0.25);     // nobody at the wheel: the engine idles down
+        // nobody may fly off while the gangplank is still out
+        if (plankK > 0.05) { S.throttle = 0; climb = 0; steer = 0; }
+        const speed = S.vel.dot(fwd);
+        acc = THREE.MathUtils.clamp(S.throttle * 17 - speed, -1.4, 1.1);
+        S.vel.addScaledVector(fwd, acc * dt);
+        // drift: sideways velocity bleeds away, but not instantly
+        const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
+        S.vel.addScaledVector(side, -S.vel.dot(side) * Math.min(1, dt * 0.8));
+        S.vel.multiplyScalar(Math.exp(-dt * 0.04));
+        // turning: heavy, needs a little way on to bite
+        const yawTarget = steer * 0.24 * (0.35 + 0.65 * Math.min(1, Math.abs(speed) / 6));
+        S.yawRate += (yawTarget - S.yawRate) * Math.min(1, dt * 0.9);
+        S.vy += ((climb * 4.0) - S.vy) * Math.min(1, dt * 0.7);
+      }
+      if (!berthed) {
+        S.yaw += S.yawRate * dt;
+        S.pos.addScaledVector(S.vel, dt);
+        S.pos.y += S.vy * dt;
+        // keep the keel off the ground and the sea, and below the ceiling
+        const floor = Math.max(groundUnder(S.pos.x, S.pos.z, S.yaw), 0) + 1.1 - KEEL_Y;
+        if (S.pos.y < floor) { S.pos.y += (floor - S.pos.y) * Math.min(1, dt * 6); S.vy = Math.max(S.vy, 0); }
+        S.pos.y = Math.min(S.pos.y, 1100);
+      }
+      // the gangplank runs out once she is tied up, and is drawn in before she leaves
+      plankK = THREE.MathUtils.clamp(plankK + (berthed && !S.piloted ? 1 : -1) * dt * 1.2, 0, 1);
+      if (S.piloted && plankK > 0) berthed = false;
+      dPlank.position.copy(plankHome); dPlank.position.z -= 0.95 * (1 - plankK); dPlank.position.y += 0.05 * (1 - plankK);
+      gateRope.visible = plankK < 0.5;
+      // gentle bob when hanging free (none when tied up alongside)
+      const free = 1 - plankK;
+      const bob = (Math.sin(S.t * 0.6) * 0.06 + Math.sin(S.t * 0.23) * 0.05) * free;
       const speed = S.vel.dot(fwd);
-      const target = S.throttle * 17;
-      const acc = THREE.MathUtils.clamp(target - speed, -1.4, 1.1);
-      S.vel.addScaledVector(fwd, acc * dt);
-      // drift: sideways velocity bleeds away, but not instantly
-      const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
-      S.vel.addScaledVector(side, -S.vel.dot(side) * Math.min(1, dt * 0.8));
-      S.vel.multiplyScalar(Math.exp(-dt * 0.04));
-      // turning: heavy, needs a little way on to bite
-      const yawTarget = steer * 0.24 * (0.35 + 0.65 * Math.min(1, Math.abs(speed) / 6));
-      S.yawRate += (yawTarget - S.yawRate) * Math.min(1, dt * 0.9);
-      S.yaw += S.yawRate * dt;
-      // altitude
-      S.vy += ((climb * 4.0) - S.vy) * Math.min(1, dt * 0.7);
-      S.pos.addScaledVector(S.vel, dt);
-      S.pos.y += S.vy * dt;
-      // keep the keel off the ground and the sea, and below the ceiling
-      const floor = Math.max(groundUnder(S.pos.x, S.pos.z, S.yaw), 0) + 1.1 - KEEL_Y;
-      if (S.pos.y < floor) { S.pos.y += (floor - S.pos.y) * Math.min(1, dt * 6); S.vy = Math.max(S.vy, 0); }
-      S.pos.y = Math.min(S.pos.y, 1100);
-      // gentle bob when hanging still
-      const bob = Math.sin(S.t * 0.6) * 0.06 + Math.sin(S.t * 0.23) * 0.05;
-      // bank into turns, nose follows climb and acceleration
-      S.roll += ((-S.yawRate * Math.max(speed, 2) * 0.05) - S.roll) * Math.min(1, dt * 1.5);
-      S.pitch += ((S.vy * 0.012 + acc * 0.01) - S.pitch) * Math.min(1, dt * 1.2);
+      S.roll += ((-S.yawRate * Math.max(speed, 2) * 0.05) * free - S.roll) * Math.min(1, dt * 1.5);
+      S.pitch += ((S.vy * 0.012 + acc * 0.01) * free - S.pitch) * Math.min(1, dt * 1.2);
       ship.position.set(S.pos.x, S.pos.y + bob, S.pos.z);
       ship.rotation.set(0, S.yaw, 0);
       tilt.rotation.set(THREE.MathUtils.clamp(S.roll, -0.12, 0.12), 0, THREE.MathUtils.clamp(S.pitch, -0.06, 0.06), 'YXZ');
       ship.updateMatrixWorld(true);
       invMatrix.copy(ship.matrixWorld).invert();
       api.yawDelta = S.yaw - prevYaw;
-      // the gondola swings under the envelope against acceleration and turns
-      if (gondola) {
-        const f = new THREE.Vector2(-acc * 0.02 - S.vy * 0.004, S.yawRate * speed * 0.015);
-        S.swayV.addScaledVector(f.sub(S.sway).multiplyScalar(3.5), dt); S.swayV.multiplyScalar(Math.exp(-dt * 0.9));
-        S.sway.addScaledVector(S.swayV, dt);
-        gondola.rotation.z = THREE.MathUtils.clamp(S.sway.x, -0.08, 0.08) + Math.sin(S.t * 0.9) * 0.006;
-        gondola.rotation.x = THREE.MathUtils.clamp(S.sway.y, -0.08, 0.08) + Math.sin(S.t * 0.7 + 1) * 0.005;
-      }
-      if (prop) prop.rotation.x += dt * (2 + 26 * Math.abs(S.throttle));
-      // the cabin door swings open when someone comes near and closes behind them
-      if (door && api.walker) {
+      // ---- moving parts
+      prop.rotation.x += dt * (1.2 + 26 * Math.abs(S.throttle));
+      wheelV += ((steer * 2.6 - wheelAngle) * 6 - wheelV * 4) * dt; wheelAngle += wheelV * dt;   // the wheel turns with the helm and comes back
+      wheel.rotation.x = -wheelAngle;
+      if (api.walker) {
         const l = api.toLocal(api.walker);
         const near = Math.hypot(l.x - CAB.x1, l.z - (CAB.doorZ0 + CAB.doorZ1) / 2) < 2.0 && Math.abs(l.y - DECK_Y) < 1.5;
         doorOpen += ((near ? 1 : 0) - doorOpen) * Math.min(1, dt * 3.5);
-        door.rotation.y = -1.75 * doorOpen * doorOpen * (3 - 2 * doorOpen);
+        door.rotation.y = 1.6 * doorOpen * doorOpen * (3 - 2 * doorOpen);    // swings in, about its hinge
       }
-      for (const L of lanterns) { L.v += (-(L.a) * 8 - L.v * 0.5 + (S.sway.x - L.a) * 2 + Math.sin(S.t * 1.7 + L.o.id) * 0.2) * dt; L.a += L.v * dt; L.o.rotation.z = L.a; }
+      // lanterns: pendulums. The ship's acceleration (in its own frame) and its tilt push them; a breeze keeps them alive
+      accW.copy(S.vel).sub(prevVel).divideScalar(Math.max(dt, 1e-3));
+      const aL = accW.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -S.yaw);
+      const swingOne = (L, tx, tz, wind) => {
+        const g = 9.81 / L.L;
+        const n1 = Math.sin(S.t * 0.83 + L.seed) + Math.sin(S.t * 1.91 + L.seed * 2.3) * 0.5, n2 = Math.sin(S.t * 0.67 + L.seed * 1.7) + Math.sin(S.t * 1.37 + L.seed) * 0.5;
+        L.vz += (g * (-tz - L.az) - aL.x / L.L - L.vz * 0.45 + n1 * wind) * dt;
+        L.vx += (g * (-tx - L.ax) + aL.z / L.L - L.vx * 0.45 + n2 * wind) * dt;
+        L.az = THREE.MathUtils.clamp(L.az + L.vz * dt, -0.7, 0.7); L.ax = THREE.MathUtils.clamp(L.ax + L.vx * dt, -0.7, 0.7);
+        L.o.rotation.set(L.ax, 0, L.az);
+      };
+      const wind = 0.6 + 0.6 * Math.min(1, S.vel.length() / 12);
+      for (const L of lanterns) swingOne(L, tilt.rotation.x, tilt.rotation.z, wind * Math.min(1, 1.3 / L.L));
+      swingOne(dockLamp, 0, 0, 0.3);
       // smoke puffs
       smokeT -= dt;
       if (smokeT <= 0) {

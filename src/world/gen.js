@@ -131,10 +131,9 @@ export function generate(seed = 7, onProgress = () => {}) {
   let edgeA = null;
   {
     let [x, z] = pathA[pathA.length - 1];
-    const top = hAt(x, z);
+    // the lip is where the ground starts to fall away sharply, not somewhere down the drop
     for (let k = 0; k < 400; k++) {
-      const h = hAt(x, z + 1);
-      if (h < top - 40) { edgeA = [x, z]; break; }
+      if (hAt(x, z + 6) < hAt(x, z) - 12) { edgeA = [x, z]; break; }
       z += 1;
     }
     edgeA = edgeA || [x, z];
@@ -161,7 +160,8 @@ export function generate(seed = 7, onProgress = () => {}) {
     let prev = hAt(x, z);
     for (let k = 0; k < 900; k++) {
       const h = hAt(x + dx, z + dz);
-      if (prev > 90 && h < prev - 25) { edgeC = [x, z]; break; }
+      // the lip: high ground with a sheer drop a few metres further on
+      if (h > 90 && hAt(x + dx * 10, z + dz * 10) < h - 35) { edgeC = [x, z]; break; }
       prev = h; x += dx; z += dz;
     }
     edgeC = edgeC || [560, 520];
@@ -185,6 +185,8 @@ export function generate(seed = 7, onProgress = () => {}) {
       prof = prof.map((v, k) => { const lin = s0 + (endLevel - s0) * Math.pow(k / (n - 1), 1.15); return Math.min(v, v * 0.4 + lin * 0.6); });
       prof = prof.map((v, k) => { const t = smoothstep(n - 22, n - 1, k); return v + (endLevel - v) * t; });
     }
+    // never above the land it runs through (no streams on embankments, none floating off a cliff)
+    prof = prof.map((v, k) => Math.min(v, Math.max(g[k] - 0.4, endLevel ?? -1e9)));
     const mono = (arr) => { for (let k = 1; k < arr.length; k++) arr[k] = Math.min(arr[k], arr[k - 1] - 0.004); return arr; };
     prof = mono(prof); prof = mono(avg(prof, 4)); prof = mono(avg(prof, 3));
     if (endLevel !== undefined) prof[n - 1] = Math.min(prof[n - 1], endLevel);

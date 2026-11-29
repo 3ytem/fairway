@@ -50,13 +50,19 @@ let world, post, clouds, reflection, airship;
 let mode = 'walk', climb = null;     // walk | climb (rope ladder) | pilot (at the airship's wheel)
 // the ground the traveler stands on: the island, or the airship's deck when aboard
 const env = {
-  groundHeight(x, z) { const g = world.groundHeight(x, z); const d = airship ? airship.deckHeightAt(x, z, ctl.pos.y) : null; return d !== null ? Math.max(d, g) : g; },
+  groundHeight(x, z) {
+    let g = world.groundHeight(x, z);
+    if (airship) { const d = airship.deckHeightAt(x, z, ctl.pos.y), k = airship.dockHeightAt(x, z, ctl.pos.y); if (d !== null) g = Math.max(g, d); if (k !== null) g = Math.max(g, k); }
+    return g;
+  },
   waterSurface(x, z) { return world.waterSurface(x, z); },
-  groundNormal(x, z, out) { if (airship && airship.deckHeightAt(x, z, ctl.pos.y) !== null) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
+  groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
   collide(pos, r) { airship?.collide(pos, r); },
-  surfaceAt(x, z) { if (airship && airship.onDeck(ctl.pos)) return 'stone'; return world.surfaceAt(x, z); },
+  surfaceAt(x, z) { if (onTimber()) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
 };
+// standing on the ship's deck or its landing stage (wooden footsteps, no prints in the sand)
+const onTimber = () => !!airship && (airship.onDeck(ctl.pos) || airship.onDock(ctl.pos));
 const DEBUG = params.has('debug');
 if (!DEBUG) hud.style.display = 'none';
 const _camDir = new THREE.Vector3();
@@ -110,7 +116,7 @@ async function start() {
   window.__fw_steps = 0;
   hero.onFoot = (side, p, c, kind) => {
     window.__fw_steps++;
-    const deck = airship && airship.onDeck(ctl.pos);
+    const deck = onTimber();
     const surf = deck ? 'wood' : world.surfaceAt(p.x, p.z);
     if (deck && kind !== 'strike') return;
     if (kind === 'strike') {
@@ -180,7 +186,7 @@ async function start() {
       ctl.pos.copy(airship.ladderAt(climb.s)); ctl.yaw = airship.faceToward(new THREE.Vector3(0, 0, 1));
       ctl.vel.set(0, 0, 0); ctl.speed = 0; ctl.grounded = true; ctl.events.length = 0;
       if (climb.s >= 1 && climb.dir > 0) { mode = 'walk'; ctl.pos.copy(airship.ladderTopDeck()); }
-      if (climb.s <= 0 && climb.dir < 0) { mode = 'walk'; const b = airship.ladderBottom(); const out = airship.toWorld(new THREE.Vector3(2.1, 0, -3.2)); ctl.pos.set(out.x, world.groundHeight(out.x, out.z), out.z); ctl.grounded = false; }
+      if (climb.s <= 0 && climb.dir < 0) { mode = 'walk'; const b = airship.ladderBottom(); const out = airship.toWorld(new THREE.Vector3(3.0, 0, -3.2)); ctl.pos.set(out.x, world.groundHeight(out.x, out.z), out.z); ctl.grounded = false; }
     } else if (mode === 'pilot') {
       ctl.pos.copy(airship.helmWorld()); ctl.yaw = airship.faceToward(new THREE.Vector3(1, 0, 0));
       ctl.vel.set(0, 0, 0); ctl.speed = 0; ctl.grounded = true; ctl.events.length = 0;
@@ -201,7 +207,7 @@ async function start() {
     } else if (mode === 'walk') ctl.update(dt, input, cam, env);
     for (const e of ctl.events) {
       if (e === 'jump') audio.jump();
-      if (e === 'land') audio.land(ctl.landImpact, airship && airship.onDeck(ctl.pos) ? 'wood' : world.surfaceAt(ctl.pos.x, ctl.pos.z), ctl.wadeDepth);
+      if (e === 'land') audio.land(ctl.landImpact, onTimber() ? 'wood' : world.surfaceAt(ctl.pos.x, ctl.pos.z), ctl.wadeDepth);
       if (e === 'land' && ctl.wadeDepth > 0.05) world.interact.splash(ctl.pos.x, ctl.pos.z, 0.8, 0.35);
       if (e === 'enterSwim') { audio.enterWater(Math.min(1, Math.abs(ctl.vel.y) / 6)); world.interact.splash(ctl.pos.x, ctl.pos.z, 1.0, 0.4); }
       if (e === 'land' && ctl.landImpact > 0.6) cam.shake = ctl.landImpact;

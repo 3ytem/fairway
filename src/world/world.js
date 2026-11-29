@@ -109,7 +109,9 @@ export class World {
   }
   waterSurface(x, z) {
     const h = this.D.h(x, z), sd = this.D.sd(x, z);
-    const sea = sd > -60 ? seaHeight(x, z, this.time, h, sd, this._swell || (this._swell = (a, b, t) => this.swellAt(a, b, t))) : -Infinity;
+    let sea = sd > -60 ? seaHeight(x, z, this.time, h, sd, this._swell || (this._swell = (a, b, t) => this.swellAt(a, b, t))) : -Infinity;
+    const rk = this.D.river(x, z);
+    if (rk > 0) sea = rk > 0.85 ? -Infinity : sea * (1 - rk) - 0.6 * rk;   // same as riverSea() on the GPU
     return Math.max(sea, this.freshWater(x, z));
   }
   // FFT swell height: exact (GPU probe) near the probed points, otherwise the CPU approximation
@@ -118,7 +120,7 @@ export class World {
     return this.fft.height(x, z, t) * this.waveScale;
   }
   setWaveScale(v) { this.waveScale = v; this.ocean.shared.uWaveScale.value = v; }
-  isSea(x, z) { return this.D.h(x, z) < 0.2 && this.D.sd(x, z) > -20; }
+  isSea(x, z) { return this.D.h(x, z) < 0.2 && this.D.sd(x, z) > -20 && this.D.river(x, z) < 0.5; }
   surfaceAt(x, z) {
     const D = this.D, h = D.h(x, z);
     const n = this.groundNormal(x, z, new THREE.Vector3());

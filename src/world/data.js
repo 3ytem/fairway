@@ -38,8 +38,37 @@ export async function loadWorldData(asset, onProgress = () => {}) {
     bake: tex(bb, MN, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter),
     shore: tex(shore, MN, THREE.RedFormat, THREE.FloatType, THREE.NearestFilter),
   };
+  const river = riverField(meta, MN);
+  textures.river = tex(river, MN, THREE.RedFormat, THREE.FloatType, THREE.NearestFilter);
   const D = new WorldData(meta, height, mb, bb, shore, textures);
+  D.riverMap = river;
   return D;
+}
+
+// How far "up a river" each point is: 0 at sea and on dry land away from the streams, rising to 1 inside a
+// channel a few tens of metres in from the mouth. The sea's waves die out over it, so the ocean never
+// rolls up a river bed, and the river's own surface takes over.
+function riverField(meta, MN) {
+  const R = new Float32Array(MN * MN), half = meta.size / 2, cell = meta.size / (MN - 1);
+  const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (const st of meta.streams) {
+    const n = st.pts.length, endsAtSea = st.surf[n - 1] < 0.5;
+    const along = [0]; for (let i = 1; i < n; i++) along.push(along[i - 1] + Math.hypot(st.pts[i][0] - st.pts[i - 1][0], st.pts[i][1] - st.pts[i - 1][1]));
+    const L = along[n - 1], w = st.width * 0.5, rOut = w + 16;
+    for (let i = 0; i < n; i++) {
+      const [x, z] = st.pts[i];
+      const inland = endsAtSea ? sm(4, 44, L - along[i]) : 1;
+      const i0 = Math.max(0, Math.floor((x - rOut + half) / cell)), i1 = Math.min(MN - 1, Math.ceil((x + rOut + half) / cell));
+      const j0 = Math.max(0, Math.floor((z - rOut + half) / cell)), j1 = Math.min(MN - 1, Math.ceil((z + rOut + half) / cell));
+      for (let j = j0; j <= j1; j++) for (let ii = i0; ii <= i1; ii++) {
+        const d = Math.hypot(-half + ii * cell - x, -half + j * cell - z);
+        if (d > rOut) continue;
+        const v = (1 - sm(w + 3, rOut, d)) * inland, k = j * MN + ii;
+        if (v > R[k]) R[k] = v;
+      }
+    }
+  }
+  return R;
 }
 
 export class WorldData {
@@ -66,6 +95,12 @@ export class WorldData {
     const MN = this.MN, i = Math.round((x + this.half) / this.mcell), j = Math.round((z + this.half) / this.mcell);
     if (i < 0 || j < 0 || i >= MN || j >= MN) return c === 1 ? 1 : 0;
     return this.bake[(j * MN + i) * 4 + c] / 255;
+  }
+  river(x, z) { // 0..1, see riverField
+    const MN = this.MN, u = (x + this.half) / this.mcell, v = (z + this.half) / this.mcell;
+    if (u < 0 || v < 0 || u > MN - 1 || v > MN - 1 || !this.riverMap) return 0;
+    const i = Math.min(MN - 2, u | 0), j = Math.min(MN - 2, v | 0), fu = u - i, fv = v - j, S = this.riverMap;
+    return (S[j * MN + i] * (1 - fu) + S[j * MN + i + 1] * fu) * (1 - fv) + (S[(j + 1) * MN + i] * (1 - fu) + S[(j + 1) * MN + i + 1] * fu) * fv;
   }
   sd(x, z) { // signed distance to the shoreline in metres (+ out to sea)
     const MN = this.MN, u = (x + this.half) / this.mcell, v = (z + this.half) / this.mcell;

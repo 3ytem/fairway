@@ -177,8 +177,13 @@ void main(){
   vec3 spec = uSunColor * pow(max(dot(N, H), 0.0), 500.0) * 6.0 * shadow;
   vec3 body = mix(vec3(0.05, 0.22, 0.20), vec3(0.01, 0.06, 0.07), smoothstep(0.3, 3.5, th)) * (0.5 + 0.5 * shadow) * 1.3;
   float trans = exp(-th * 0.7) * (1.0 - F);
-  float foam = smoothstep(0.45, 0.85, texture2D(uFoam, vW.xz / 2.5 - fl * uTime * 0.5).r + imp * 0.6) * (imp + vFlow * 0.35);
-  foam += (1.0 - smoothstep(0.0, 0.15, th)) * 0.5 * smoothstep(0.4, 0.8, texture2D(uFoam, vW.xz / 1.8).r);
+  // foam streaks drawn out along the current (not the cellular sea-foam net)
+  vec2 fd = normalize(vDir + 1e-4), fp = vec2(-fd.y, fd.x);
+  vec2 fuv = vec2(dot(vW.xz, fp) / 1.3, dot(vW.xz, fd) / 7.0 - uTime * (0.25 + vFlow * 0.9));
+  float streaks = texture2D(uFoam, fuv).r * 0.6 + texture2D(uFoam, fuv * vec2(2.3, 1.7) + 0.41).r * 0.5;
+  float foam = smoothstep(0.75, 1.05, streaks) * vFlow * 0.45;
+  foam += smoothstep(0.45, 0.85, texture2D(uFoam, vW.xz / 2.5 - fl * uTime * 0.5).r + imp * 0.6) * imp;
+  foam += (1.0 - smoothstep(0.0, 0.12, th)) * 0.3 * smoothstep(0.5, 0.85, texture2D(uFoam, vW.xz / 1.8).r);
   foam += texture2D(uRipple, ruv).b * rk * 0.8;
   foam = clamp(foam, 0.0, 1.0);
   vec2 suv = gl_FragCoord.xy / uRes;
@@ -193,7 +198,7 @@ void main(){
   col = mix(col, fc, foam);
   col = applyAtmos(col, vW);
   float k = smoothstep(0.0, 0.03, th) * vFade;
-  gl_FragColor = vec4(mix(straight, col, k), 1.0);
+  gl_FragColor = vec4(col, k);   // blended: at a river mouth the sea shows through as the stream fades out
 }`;
 
 export function makeFreshWater(D, meta, oceanTex, rippleU, impact, postU) {
@@ -222,7 +227,7 @@ export function makeFreshWater(D, meta, oceanTex, rippleU, impact, postU) {
       const w = st.width * 0.5 + 1.2;
       const remain = (n - 1 - i) * 4;              // metres left to the end
       const endsAtSea = st.surf[n - 1] < 0.5;
-      const fd = endsAtSea ? Math.min(1, remain / 36) : 1;
+      const ft = Math.max(0, Math.min(1, (remain - 4) / 26)), fd = endsAtSea ? ft * ft * (3 - 2 * ft) : 1;
       const slope = Math.max(0, (st.surf[Math.max(i - 1, 0)] - st.surf[Math.min(i + 1, n - 1)]) / 8);
       for (const s of [-1, 0, 1]) { pos.push(x - dz * w * s, st.surf[i], z + dx * w * s); flow.push(Math.min(1, 0.25 + slope * 6)); dirs.push(dx, dz); fade.push(fd); }
     }
@@ -238,11 +243,11 @@ export function makeFreshWater(D, meta, oceanTex, rippleU, impact, postU) {
   g.setAttribute('aFade', new THREE.Float32BufferAttribute(fade, 1));
   g.setIndex(idx);
   const m = premul(new THREE.ShaderMaterial({
-    uniforms: { ...atmUniforms(), ...rippleU, ...postU, uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore }, uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
+    uniforms: { ...atmUniforms(), ...rippleU, ...postU, uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore }, uRiverTex: { value: D.textures.river }, uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
       uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN }, uDetail: { value: oceanTex.detail }, uFoam: { value: oceanTex.foam }, uImpact: { value: new THREE.Vector3(...impact) } },
     vertexShader: FRESH_VS, fragmentShader: FRESH_FS, side: THREE.DoubleSide,
   }));
-  m.depthWrite = true; m.transparent = false; m.blending = THREE.NoBlending;
+  m.depthWrite = true; m.transparent = false; m.blending = THREE.NormalBlending;
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 11;
   return mesh;
 }

@@ -26,6 +26,8 @@ Controls: click to begin · WASD move · mouse look · Shift run · Space jump �
 
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/traveler.py -- export render poses
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/airship.py -- export render   # -> public/models/airship/ (separate parts)
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/dock.py -- export render      # landing stage (run after airship.py)
 ```
 
 ## Changelog

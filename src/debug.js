@@ -69,8 +69,9 @@ export function createDebug(ctx) {
   }
   const actEl = el.querySelector('#dbgActs');
   btn('Jump test (run + leap)', () => { ctl.vel.set(Math.sin(ctl.yaw) * 5, 6.6, Math.cos(ctl.yaw) * 5); ctl.grounded = false; ctl.events.push('jump'); }, actEl);
-  btn('Airship: at the ladder', () => { const a = world.airship; if (!a) return; const o = a.toWorld(new THREE.Vector3(2.1, 0, -3.4)); ctl.spawn(o.x, o.z, world, a.faceToward(new THREE.Vector3(0, 0, 1))); cam.yaw = ctl.yaw + Math.PI; cam.focus.copy(ctl.pos); }, actEl);
+  btn('Airship: at the ladder', () => { const a = world.airship; if (!a) return; const o = a.toWorld(new THREE.Vector3(3.0, 0, -3.4)); ctl.spawn(o.x, o.z, world, a.faceToward(new THREE.Vector3(0, 0, 1))); cam.yaw = ctl.yaw + Math.PI; cam.focus.copy(ctl.pos); }, actEl);
   btn('Airship: on deck', () => { const a = world.airship; if (!a) return; const p = a.ladderTopDeck(); ctl.pos.copy(p); ctl.vel.set(0, 0, 0); ctl.grounded = true; cam.focus.copy(p); }, actEl);
+  btn('Airship: landing stage', () => { const a = world.airship; if (!a) return; const p = a.dockTopWorld(); ctl.pos.copy(p); ctl.vel.set(0, 0, 0); ctl.grounded = true; cam.focus.copy(p); }, actEl);
   btn('Drop from 6 m', () => { ctl.pos.y += 6; ctl.grounded = false; ctl.vel.y = 0; }, actEl);
   btn('Release mouse', () => document.exitPointerLock?.(), actEl);
   const statsEl = el.querySelector('#dbgStats');

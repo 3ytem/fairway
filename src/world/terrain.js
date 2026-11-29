@@ -75,7 +75,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
   const [alb, nrm] = await Promise.all([loadArray(asset, 'd'), loadArray(asset, 'n')]);
   const u = atmUniforms();
   const shared = {
-    uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore },
+    uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore }, uRiverTex: { value: D.textures.river },
     uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
     uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN },
     uAlb: { value: alb }, uNrm: { value: nrm },
@@ -144,7 +144,8 @@ export async function makeTerrain(D, asset, extraUniforms) {
           // wet sand: below the run-up line of the last waves, underwater, or by the streams
           vec3 sw = swash(P.xz, uTime);
           float sdv = shoreSD(P.xz);
-          float nearSea = 1.0 - smoothstep(30.0, 60.0, -sdv);
+          float fwRk = riverK(P.xz);
+          float nearSea = (1.0 - smoothstep(30.0, 60.0, -sdv)) * (1.0 - smoothstep(0.1, 0.6, fwRk));
           float wetLine = max(sw.z, runupMax(floor(uTime / SH_PERIOD + shoreOff(P.xz)) - 1.0, P.xz)) + 0.06;
           float wet = (1.0 - smoothstep(wetLine - 0.45, wetLine + 0.08, P.y)) * nearSea;
           wet = wet * wet * (3.0 - 2.0 * wet);
@@ -207,7 +208,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           col *= 0.88 + 0.24 * macro;
           col *= mix(1.0, 0.66, fwWet * (1.0 - rockW));
           // underwater: seabed tinted, caustics
-          float uw = smoothstep(0.1, -0.6, P.y);
+          float uw = smoothstep(0.1, -0.6, P.y) * (1.0 - smoothstep(0.1, 0.6, fwRk));
           if (uw > 0.0) {
             vec2 cp = P.xz * 0.45 + uTime * vec2(0.08, 0.05);
             float ca = pow(1.0 - abs(sin(cp.x * 2.1 + sin(cp.y * 1.7 + uTime * 0.6) * 1.4) * sin(cp.y * 2.3 + sin(cp.x * 1.3 - uTime * 0.5) * 1.3)), 6.0);

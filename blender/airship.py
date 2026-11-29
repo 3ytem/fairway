@@ -695,10 +695,8 @@ for sy in (-1, 1):
                                  (-12.2, sy * 0.9, Z_ENV + 1.55)], 0.07, M['brass'], coll('Details'), sides=6)
 
 # propeller: origin at the hub so the game can spin it
-prop_pivot = bpy.data.objects.new('Propeller', None)
-prop_pivot.empty_display_type = 'ARROWS'; prop_pivot.empty_display_size = 0.6
-prop_pivot.location = (-17.72, 0, Z_ENV)
-coll('Details').objects.link(prop_pivot)
+PROP_PIV = V((-17.72, 0, Z_ENV))
+prop_pivot = None
 cyl('Prop_Shaft', (-16.95, 0, Z_ENV), 0.115, 1.5, M['iron'], 'X', 12, coll('Details'))
 hub = cyl('Prop_Hub', (-17.72, 0, Z_ENV), 0.34, 0.55, M['brass'], 'X', 16, coll('Details'))
 cone_rings = []
@@ -708,7 +706,7 @@ for i in range(6):
     r = 0.34 * (1 - u) + 0.01
     cone_rings.append([V((x, math.cos(k / 14 * TAU) * r, Z_ENV + math.sin(k / 14 * TAU) * r)) for k in range(14)])
 pv, pf, puv = loft(cone_rings, True, 2, 2, True, True)
-new_obj('Prop_Cone', pv, pf, M['brass'], True, puv, coll('Details'), parent=prop_pivot)
+prop_cone = new_obj('Prop_Cone', pv, pf, M['brass'], True, puv, coll('Details'))
 
 blade_objs = []
 for bi in range(4):
@@ -730,9 +728,10 @@ for bi in range(4):
             ring.append(V((-17.72 + xr, y2, Z_ENV + z2)))
         sections.append(ring)
     bv, bf, buv = loft(sections, True, 1, 1, True, True)
-    blade_objs.append(new_obj(f'Prop_Blade_{bi+1}', bv, bf, M['cabin'], True, buv, coll('Details'), parent=prop_pivot))
-blades = join(blade_objs, 'Prop_Blades')
-blades.parent = prop_pivot
+    blade_objs.append(new_obj(f'Prop_Blade_{bi+1}', bv, bf, M['cabin'], True, buv, coll('Details')))
+# hub, nose cone and blades are one part whose origin sits on the shaft axis, so it spins in place
+propeller = join(blade_objs + [prop_cone, hub], 'Propeller')
+propeller.data.transform(Matrix.Translation(-PROP_PIV)); propeller.location = PROP_PIV
 
 # ---------------------------------------------------------------- gondola hull
 print('BUILDING GONDOLA')
@@ -853,14 +852,15 @@ for bx in (-5.6, -3.6, -1.4, 0.8, 3.0, 5.2, 6.8):
     w = hull_w((bx - HULL_X0) / (HULL_X1 - HULL_X0)) - 0.05
     box(f'Deck_Beam_{bx}', (bx, 0, DECK_Z - 0.06), (0.14, 2 * w, 0.10), M['hull'], 0.01, coll('Gondola'))
 
-# railing around the open foredeck
+# railing around the open foredeck, with a gate in the port rail where the dock's gangplank meets it
+GATE_X0, GATE_X1 = 0.0, 1.4
 post_pos = []
 for sy in (-1, 1):
     x = -1.15
     while x < 7.35:
         u = (x - HULL_X0) / (HULL_X1 - HULL_X0)
         w = hull_w(u) - 0.16
-        if w > 0.12:
+        if w > 0.12 and not (sy > 0 and GATE_X0 < x < GATE_X1):
             post_pos.append((x, sy * w))
         x += 0.92
 rail_posts = []
@@ -868,13 +868,16 @@ for i, (x, y) in enumerate(post_pos):
     rail_posts.append(cyl(f'Rail_Post_{i}', (x, y, DECK_Z + 0.48), 0.038, 0.96, M['hull'], 'Z', 8, coll('Gondola')))
 for sy in (-1, 1):
     for zz, rr in ((0.96, 0.045), (0.52, 0.034)):
-        pts = []
-        for x in [p[0] for p in post_pos if (p[1] > 0) == (sy > 0)]:
-            u = (x - HULL_X0) / (HULL_X1 - HULL_X0)
-            w = hull_w(u) - 0.16
-            pts.append(V((x, sy * w, DECK_Z + zz)))
-        if len(pts) > 1:
-            add_tube(f'Rail_{zz}_{sy}', pts, rr, M['hull'], coll('Gondola'), sides=6)
+        xs = [p[0] for p in post_pos if (p[1] > 0) == (sy > 0)]
+        runs = [[x for x in xs if x < GATE_X0], [x for x in xs if x > GATE_X1]] if sy > 0 else [xs]
+        for ri, run in enumerate(runs):
+            pts = []
+            for x in run:
+                u = (x - HULL_X0) / (HULL_X1 - HULL_X0)
+                w = hull_w(u) - 0.16
+                pts.append(V((x, sy * w, DECK_Z + zz)))
+            if len(pts) > 1:
+                add_tube(f'Rail_{zz}_{sy}_{ri}', pts, rr, M['hull'], coll('Gondola'), sides=6)
 # bow rail across the point
 bow_pts = []
 for k in range(9):
@@ -884,20 +887,43 @@ for k in range(9):
     bow_pts.append(V((hull_x(u) - abs(a) * 0.5, a * w, DECK_Z + 0.96)))
 add_tube('Rail_Bow', bow_pts, 0.045, M['hull'], coll('Gondola'), sides=6)
 
-# ship's wheel on the foredeck
-wheel_c = V((-0.55, 0.0, DECK_Z + 1.05))
-cyl('Wheel_Column', (-0.55, 0, DECK_Z + 0.45), 0.075, 0.9, M['hull'], 'Z', 10, coll('Gondola'))
+# ship's wheel on the foredeck: a pedestal, and the wheel itself facing aft toward the helmsman
+# (axle fore-aft) with eight spokes that run out past the rim into turned hand grips
+WHEEL_C = V((-0.62, 0.0, DECK_Z + 1.08))
+box('Wheel_Pedestal', (-0.40, 0, DECK_Z + 0.52), (0.20, 0.24, 1.04), M['hull'], 0.02, coll('Gondola'))
+box('Wheel_Pedestal_Foot', (-0.40, 0, DECK_Z + 0.05), (0.42, 0.44, 0.10), M['hull'], 0.02, coll('Gondola'))
+box('Wheel_Pedestal_Cap', (-0.40, 0, DECK_Z + 1.08), (0.26, 0.30, 0.16), M['hull'], 0.02, coll('Gondola'))
+cyl('Wheel_Axle', (-0.50, 0, WHEEL_C.z), 0.035, 0.22, M['iron'], 'X', 10, coll('Gondola'))
+wparts = []
+RIM_R = 0.40
 ring_pts = []
-for k in range(25):
-    a = k / 24 * TAU
-    ring_pts.append(V((wheel_c.x + math.cos(a) * 0.42, wheel_c.y, wheel_c.z + math.sin(a) * 0.42)))
-add_tube('Wheel_Rim', ring_pts, 0.045, M['hull'], coll('Gondola'), sides=6)
+for k in range(33):
+    a = k / 32 * TAU
+    ring_pts.append(V((WHEEL_C.x, WHEEL_C.y + math.cos(a) * RIM_R, WHEEL_C.z + math.sin(a) * RIM_R)))
+wparts.append(add_tube('Wheel_Rim', ring_pts, 0.042, M['hull'], coll('Gondola'), sides=8))
+ring2 = [V((WHEEL_C.x, WHEEL_C.y + math.cos(k / 32 * TAU) * 0.17, WHEEL_C.z + math.sin(k / 32 * TAU) * 0.17)) for k in range(33)]
+wparts.append(add_tube('Wheel_Inner_Ring', ring2, 0.022, M['brass'], coll('Gondola'), sides=6))
+def lathe(name, axis_dir, base, profile, mat, segs=10):
+    # a turned part: profile = [(distance along axis, radius)], swept around the axis
+    ax = V(axis_dir).normalized()
+    t1 = ax.orthogonal().normalized(); t2 = ax.cross(t1)
+    rings = []
+    for d, r in profile:
+        c = base + ax * d
+        rings.append([c + (t1 * math.cos(k / segs * TAU) + t2 * math.sin(k / segs * TAU)) * r for k in range(segs)])
+    vv, ff, uu = loft(rings, True, 1, 1, True, True)
+    return new_obj(name, vv, ff, mat, True, uu, coll('Gondola'))
 for k in range(8):
-    a = k / 8 * TAU
-    p0 = V((wheel_c.x, wheel_c.y, wheel_c.z))
-    p1 = V((wheel_c.x + math.cos(a) * 0.46, wheel_c.y, wheel_c.z + math.sin(a) * 0.46))
-    add_tube(f'Wheel_Spoke_{k}', [p0, p1], 0.026, M['hull'], coll('Gondola'), sides=5)
-cyl('Wheel_Hub', wheel_c, 0.10, 0.16, M['brass'], 'Y', 10, coll('Gondola'))
+    a = k / 8 * TAU + TAU / 16
+    d = V((0, math.cos(a), math.sin(a)))
+    # spoke: hub to rim, thickening a little, then a turned grip beyond the rim
+    wparts.append(lathe(f'Wheel_Spoke_{k}', d, WHEEL_C, [(0.06, 0.020), (0.10, 0.026), (RIM_R - 0.02, 0.022), (RIM_R + 0.03, 0.024)], M['hull']))
+    wparts.append(lathe(f'Wheel_Grip_{k}', d, WHEEL_C, [(RIM_R + 0.03, 0.022), (RIM_R + 0.06, 0.030), (RIM_R + 0.09, 0.034), (RIM_R + 0.13, 0.028),
+                                                        (RIM_R + 0.16, 0.032), (RIM_R + 0.19, 0.026), (RIM_R + 0.205, 0.012)], M['deck']))
+wparts.append(cyl('Wheel_Hub', WHEEL_C, 0.085, 0.14, M['brass'], 'X', 12, coll('Gondola')))
+wparts.append(cyl('Wheel_Hub_Cap', WHEEL_C + V((-0.075, 0, 0)), 0.05, 0.03, M['brass'], 'X', 10, coll('Gondola')))
+wheel = join(wparts, 'Ship_Wheel')
+wheel.data.transform(Matrix.Translation(-WHEEL_C)); wheel.location = WHEEL_C
 
 # iron straps around the hull, gunwale to keel
 for u in (0.10, 0.27, 0.45, 0.63, 0.80, 0.92):
@@ -969,11 +995,16 @@ door_parts.append(box('Door_Leaf', (CX1 + 0.05, DOOR_Y0 + 0.46, CZ0 + 1.0), (0.0
 for zz in (0.25, 0.75, 1.25, 1.72):
     door_parts.append(box(f'Door_Batten_{zz}', (CX1 + 0.08, DOOR_Y0 + 0.46, CZ0 + zz), (0.02, 0.84, 0.10), M['hull'], 0.006, coll('Cabin')))
 door_parts.append(box('Door_Window', (CX1 + 0.08, DOOR_Y0 + 0.46, CZ0 + 1.58), (0.02, 0.50, 0.34), M['window'], 0, coll('Cabin')))
+door_parts.append(cyl('Door_Handle', (CX1 + 0.11, DOOR_Y0 + 0.80, CZ0 + 1.02), 0.035, 0.09, M['brass'], 'X', 8, coll('Cabin')))
+door_parts.append(cyl('Door_Handle_In', (CX1 - 0.01, DOOR_Y0 + 0.80, CZ0 + 1.02), 0.035, 0.07, M['brass'], 'X', 8, coll('Cabin')))
+for zz in (0.35, 1.65):   # strap hinges on the hinge edge
+    door_parts.append(box(f'Door_Hinge_{zz}', (CX1 + 0.085, DOOR_Y0 + 0.17, CZ0 + zz), (0.012, 0.30, 0.05), M['iron_dark'], 0.003, coll('Cabin')))
 door = join(door_parts, 'Cabin_Door')
-door.data.transform(Matrix.Translation((-CX1 - 0.05, -(DOOR_Y0 + 0.46), -(CZ0 + 1.0))))
-door.location = (CX1 + 0.05, DOOR_Y0, CZ0 + 1.0)
+# origin on the hinge line (the doorway's starboard jamb), so it swings about its edge, not its middle
+HINGE = V((CX1 + 0.05, DOOR_Y0, CZ0 + 1.0))
+door.data.transform(Matrix.Translation(-HINGE))
+door.location = HINGE
 door.rotation_euler = (0, 0, 0)
-cyl('Door_Handle', (0, 0.36, 0.02), 0.035, 0.09, M['brass'], 'X', 8, coll('Cabin'), parent=door)
 
 # roof, ceiling, beams
 box('Cabin_Roof', ((CX0 + CX1) / 2, 0, CZ1 + 0.08), (CX1 - CX0 + 0.42, 2 * CY + 0.32, 0.16), M['cabin'], 0.02, coll('Cabin'))
@@ -1132,7 +1163,9 @@ def bucket(name, loc, rot=0.0):
 
 # ---------------------------------------------------------------- lanterns
 print('BUILDING LANTERNS')
+LANTERNS = []   # (name, eye, chain length): the game hangs its own lantern model at each of these
 def lantern(name, loc, chain_len, parent=None):
+    LANTERNS.append((name, V(loc), chain_len))
     parts = []
     top = -chain_len
     parts.append(add_tube(name + '_Chain', [(0, 0, 0), (0, 0, top + 0.20)], 0.014, M['iron'], COLL, sides=5))
@@ -1205,89 +1238,86 @@ for (top, bot, sag) in rope_specs:
     box('Rig_Eye', (bot.x, bot.y, bot.z - 0.02), (0.16, 0.10, 0.10), M['iron_dark'], 0.012, coll('Gondola'))
 
 # rope ladder over the port side
-lad_pts_top = V((2.1, 1.86, DECK_Z + 0.95))
+LAD_X = 3.0   # clear of the landing stage, which meets the rail gate just aft of here
+lad_pts_top = V((LAD_X, 1.86, DECK_Z + 0.95))
 for sy in (-1, 1):
     add_tube('Ladder_Side', [lad_pts_top + V((0, sy * 0.24, 0)), lad_pts_top + V((0, sy * 0.24, -5.2))],
              0.028, M['rope'], coll('Details'), sides=5)
 for k in range(8):
     z = DECK_Z + 0.70 - k * 0.62
-    add_tube(f'Ladder_Rung_{k}', [(2.1, 1.62, z), (2.1, 2.10, z)], 0.026, M['hull'], coll('Details'), sides=5)
+    add_tube(f'Ladder_Rung_{k}', [(LAD_X, 1.62, z), (LAD_X, 2.10, z)], 0.026, M['hull'], coll('Details'), sides=5)
 
-# ---------------------------------------------------------------- hierarchy
-print('PARENTING')
-root = bpy.data.objects.new('Airship', None)
-root.empty_display_type = 'PLAIN_AXES'; root.empty_display_size = 2.0
-COLL.objects.link(root)
-pivot = bpy.data.objects.new('Gondola_Pivot', None)
-pivot.empty_display_type = 'ARROWS'; pivot.empty_display_size = 1.2
-pivot.location = (0, 0, Z_ENV - 0.55)
-COLL.objects.link(pivot)
-pivot.parent = root
-bpy.context.view_layer.update()
+# ---------------------------------------------------------------- separate models
+# The ship is exported as separate models, each with its origin on its own pivot:
+#   airship/body.glb       everything that never moves relative to the hull (one merged mesh)
+#   airship/door.glb       the cabin door, origin on the hinge line
+#   airship/wheel.glb      the ship's wheel, origin on the axle
+#   airship/propeller.glb  hub + blades, origin on the shaft
+#   airship/lantern.glb    one lantern (Lantern_Chain: 1 m of chain, Lantern_Body: origin at its top), reused 3x
+#   airship/parts.json     where each part goes on the ship (three.js frame: x bow, y up, z starboard)
+print('SEPARATING MODELS')
+OUT_DIR = os.path.join(ROOT, 'public', 'models', 'airship')
+os.makedirs(OUT_DIR, exist_ok=True)
+MOVING = ['Cabin_Door', 'Ship_Wheel', 'Propeller']
+LANTERN_NAMES = {n for n, _, _ in LANTERNS}
+def to3(v): return [round(v.x, 4), round(v.z, 4), round(-v.y, 4)]
 
-gondola_set = set()
-for cname in ('Gondola', 'Cabin', 'Interior'):
-    for o in coll(cname).objects:
-        gondola_set.add(o)
-for o in PROPS: gondola_set.add(o)
-for o in OUTRIG: gondola_set.add(o)
-for nm in ('Cabin_Light', 'Cupola_Light'):
-    if nm in bpy.data.objects: gondola_set.add(bpy.data.objects[nm])
-
-def set_parent(ob, par):
-    ob.parent = par
-    ob.matrix_parent_inverse = par.matrix_world.inverted()
-
+# flatten: no parents, every object in world space
 for o in list(bpy.data.objects):
-    if o in (root, pivot) or o.type in ('CAMERA',):
-        continue
     if o.parent is not None:
-        continue
-    if o in gondola_set:
-        set_parent(o, pivot)
-    else:
-        set_parent(o, root)
-# anything parented to a gondola part already follows; keep prop under the root chain
-set_parent(bpy.data.objects['Propeller'], root)
+        mw = o.matrix_world.copy(); o.parent = None; o.matrix_world = mw
+bpy.context.view_layer.update()
+pivots = {n: bpy.data.objects[n].location.copy() for n in MOVING}
 
-# tidy: nothing outside the Airship hierarchy should be exported
-
-# ---------------------------------------------------------------- merge static meshes
-def merge_static(parent, name):
-    keep = {'Propeller', 'Cabin_Door'}
-    group = [c for c in parent.children if c.type == 'MESH' and not c.children and c.name not in keep
-             and not c.name.startswith('Lantern_') and not c.name.startswith('Prop_')]
-    if len(group) < 2: return
+def export(objs, path, images=True):
     bpy.ops.object.select_all(action='DESELECT')
-    for o in group: o.select_set(True)
-    bpy.context.view_layer.objects.active = group[0]
-    bpy.ops.object.join()
-    ob = bpy.context.view_layer.objects.active; ob.name = name
-    print('MERGED', name, len(group), 'parts')
-if 'nomerge' not in ARGS:
-    merge_static(root, 'Ship_Static')
-    merge_static(pivot, 'Gondola_Static')
-
-# ---------------------------------------------------------------- export
-def export_glb():
-    bpy.ops.object.select_all(action='DESELECT')
-    def walk(o):
-        o.select_set(True)
-        for c in o.children:
-            walk(c)
-    walk(root)
-    bpy.context.view_layer.objects.active = root
+    for o in objs: o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
     props = bpy.ops.export_scene.gltf.get_rna_type().properties.keys()
-    kw = dict(filepath=OUT_GLB, export_format='GLB', use_selection=True, export_yup=True,
+    kw = dict(filepath=path, export_format='GLB', use_selection=True, export_yup=True,
               export_apply=False, export_animations=False, export_skins=False, export_morph=False)
-    opt = {'export_image_format': 'AUTO', 'export_texcoords': True, 'export_normals': True,
+    opt = {'export_image_format': 'AUTO' if images else 'NONE', 'export_texcoords': True, 'export_normals': True,
            'export_tangents': False, 'export_lights': False, 'export_cameras': False,
-           'export_extras': True, 'export_materials': 'EXPORT'}
+           'export_extras': False, 'export_materials': 'EXPORT'}
     for k, v in opt.items():
         if k in props: kw[k] = v
-    os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
     bpy.ops.export_scene.gltf(**kw)
-    print('EXPORTED', OUT_GLB, round(os.path.getsize(OUT_GLB) / 1e6, 2), 'MB')
+    print('EXPORTED', os.path.relpath(path, ROOT), round(os.path.getsize(path) / 1e6, 2), 'MB')
+
+def export_all():
+    # moving parts: exported at the origin (their pivot), then put back
+    for n in MOVING:
+        o = bpy.data.objects[n]; loc = o.location.copy(); o.location = (0, 0, 0)
+        bpy.context.view_layer.update()
+        export([o], os.path.join(OUT_DIR, {'Cabin_Door': 'door', 'Ship_Wheel': 'wheel', 'Propeller': 'propeller'}[n] + '.glb'), images=False)
+        o.location = loc
+    # one canonical lantern
+    lc = add_tube('Lantern_Chain', [(0, 0, 0), (0, 0, -1.0)], 0.014, M['iron'], COLL, sides=5)
+    body_parts = []
+    lantern('Lantern_Tmp', (0, 0, 0), 0.0)
+    LANTERNS.pop()
+    lb = bpy.data.objects['Lantern_Tmp']
+    # drop its zero-length chain: rebuild the body without it by deleting chain-only verts is fiddly, so
+    # the chain here is just 0.2 m long and sits inside the ring; harmless
+    lb.name = 'Lantern_Body'
+    export([lc, lb], os.path.join(OUT_DIR, 'lantern.glb'), images=False)
+    bpy.data.objects.remove(lc); bpy.data.objects.remove(lb)
+    # the body: every remaining mesh, merged
+    body = [o for o in bpy.data.objects if o.type == 'MESH' and o.name not in MOVING and o.name not in LANTERN_NAMES]
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in body: o.select_set(True)
+    bpy.context.view_layer.objects.active = body[0]
+    bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active; ob.name = 'Airship_Body'
+    ob.data.transform(ob.matrix_world); ob.matrix_world = Matrix.Identity(4)
+    export([ob], os.path.join(OUT_DIR, 'body.glb'), images=True)
+    parts = {
+        'door': to3(pivots['Cabin_Door']), 'wheel': to3(pivots['Ship_Wheel']), 'propeller': to3(pivots['Propeller']),
+        'lanterns': [{'name': n, 'eye': to3(e), 'chain': round(c, 3)} for n, e, c in LANTERNS],
+    }
+    import json
+    with open(os.path.join(OUT_DIR, 'parts.json'), 'w') as f: json.dump(parts, f, indent=1)
+    print('PARTS', parts)
 
 # ---------------------------------------------------------------- preview render
 def setup_render():
@@ -1342,8 +1372,7 @@ def shot(cam, name, eye, target, lens=85, res=(1600, 900)):
     bpy.ops.render.render(write_still=True)
     print('RENDER', scene.render.filepath)
 
-if 'export' in ARGS:
-    export_glb()
+
 if 'save' in ARGS:
     bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
     print('SAVED', OUT_BLEND)
@@ -1357,6 +1386,8 @@ if 'render' in ARGS:
     shot(cam, 'back', (-74, 4, 16), (0, 0, 13.4), 70)
     shot(cam, 'deck', (6.2, 0.0, 10.15), (-2.6, 0.15, 9.55), 26, (1200, 800))
 
+if 'export' in ARGS:
+    export_all()
 mesh_objs = [o for o in bpy.data.objects if o.type == 'MESH']
 tris = sum(len(o.data.polygons) for o in mesh_objs)
 print(f'STATS objects={len(bpy.data.objects)} meshes={len(mesh_objs)} faces={tris} '

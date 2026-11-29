@@ -153,6 +153,7 @@ uniform sampler2D uHeightTex;
 uniform sampler2D uShoreTex;
 uniform sampler2D uMaskTex;
 uniform sampler2D uBakeTex;
+uniform sampler2D uRiverTex;
 uniform float uWorldHalf;
 uniform float uHN;   // heightmap samples per side
 uniform float uSN;   // shore map samples per side
@@ -168,5 +169,8 @@ float sampleBil(sampler2D tex, float n, vec2 xz, float outside) {
 }
 float terrainH(vec2 xz) { return sampleBil(uHeightTex, uHN, xz, -80.0); }
 float shoreSD(vec2 xz) { return sampleBil(uShoreTex, uSN, xz, 400.0); }
+float riverK(vec2 xz) { return sampleBil(uRiverTex, uSN, xz, 0.0); }
+// the sea surface inside a river mouth: waves die out and the level sinks under the river's own surface
+float riverSea(float y, float rk) { return y * (1.0 - rk) - 0.6 * rk; }
 vec2 worldUV(vec2 xz) { return (xz + uWorldHalf) / (2.0 * uWorldHalf); }
 `;

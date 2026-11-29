@@ -187,7 +187,7 @@ void main() {
 export function makeGrass(D, extra, quality = 1) {
   const u = atmUniforms();
   const shared = {
-    uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore }, uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
+    uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore }, uRiverTex: { value: D.textures.river }, uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
     uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN },
     uPlayer: { value: new THREE.Vector3() }, uPlayerVel: { value: new THREE.Vector2() }, uCardTex: { value: cardTexture() },
     ...extra,

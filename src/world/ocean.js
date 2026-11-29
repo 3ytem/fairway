@@ -90,7 +90,7 @@ uniform vec3 uCamPos; uniform float uTime;
 uniform mat4 uInvProj; uniform mat4 uInvView;
 uniform sampler2D uFftDisp; uniform float uFftSize; uniform float uWaveScale;
 ${WAVES_GLSL}
-varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd; varying float vAtt; varying float vPh; varying float vDepth;
+varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd; varying float vAtt; varying float vPh; varying float vDepth; varying float vRk;
 void main() {
   // cast this grid point from the screen onto the sea plane
   vec2 ndc = vec2(mix(-1.45, 1.45, position.x), mix(-2.2, 1.02, position.y));
@@ -115,8 +115,10 @@ void main() {
     float R = swash(wp, uTime).x;
     y = max(y * smoothstep(-4.0, 25.0, sd), R * (1.0 - smoothstep(10.0, 45.0, sd)) + y * smoothstep(10.0, 45.0, sd));
   }
+  float rk = riverK(wp);
+  y = riverSea(y, rk); disp.xz *= 1.0 - rk; vRk = rk;
   vec3 P = vec3(wp.x + disp.x, y, wp.y + disp.z);
-  vW = P; vBreak = sw.y; vSwell = disp.y; vSd = sd; vAtt = att; vDepth = depth;
+  vW = P; vBreak = sw.y; vSwell = disp.y; vSd = sd; vAtt = att * (1.0 - rk); vDepth = depth;
   { float ph = sd / SH_LAMBDA + uTime / SH_PERIOD + shoreOff(wp); float g = fract(ph); vPh = g > 0.5 ? g - 1.0 : g; }
   // normals: swell analytically, shore waves from the slope along the shore distance field
   vec3 n = vec3(0.0, 1.0, 0.0);
@@ -125,6 +127,7 @@ void main() {
   float sl = shoreWaveSlope(wp, uTime, sd, depth);
   n.xz -= gsd * sl;
   if (sd < 45.0) n = mix(n, vec3(0.0, 1.0, 0.0), (1.0 - smoothstep(-4.0, 25.0, sd)) * 0.7);
+  n.xz *= 1.0 - rk;
   vN = n;
   vFlow = normalize(gsd + 1e-5);
   gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.0);
@@ -140,12 +143,12 @@ uniform sampler2D uScene; uniform vec2 uRes;
 vec3 wn(vec2 uv) { return texture2D(uWaterN, uv).rbg * 2.0 - 1.0; }
 uniform sampler2D uRipple; uniform vec4 uRippleXform;  // origin xz, 1/size, radius
 uniform vec3 uInner; uniform sampler2D uFftNrm; uniform float uFftSize; uniform float uWaveScale;
-varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd; varying float vAtt; varying float vPh; varying float vDepth;
+varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd; varying float vAtt; varying float vPh; varying float vDepth; varying float vRk;
 void main() {
   vec3 P = vW;
   float hT = terrainH(P.xz);
   float th = P.y - hT;                 // water thickness above the ground
-  if (th < -0.02) discard;
+  if (th < -0.02 || vRk > 0.85) discard;   // up a river the stream's own surface takes over
   th = max(th, 0.0);
   float sd = vSd;
   vec3 toCam = uCamPos - P; float dist = length(toCam); vec3 V = toCam / dist;
@@ -238,7 +241,7 @@ void main() {
   foam += smoothstep(0.55, 0.15, jac) * vAtt * smoothstep(0.4, 0.8, bubbles + big * 0.35) * 0.8;
   // g) churn around the traveler
   foam += rp.b * rk * smoothstep(0.35, 0.8, bubbles) * 0.8;
-  foam = clamp(foam, 0.0, 1.0) * (1.0 - smoothstep(300.0, 1500.0, dist) * 0.7);
+  foam = clamp(foam, 0.0, 1.0) * (1.0 - smoothstep(300.0, 1500.0, dist) * 0.7) * (1.0 - smoothstep(0.1, 0.6, vRk));
   vec3 foamC = vec3(0.92, 0.95, 0.95) * (uSunColor * max(dot(N, uSunDir), 0.0) * 0.32 * shadow + skyColor(vec3(0.0, 1.0, 0.0)) * 0.75);
   // ---- compose: look through the surface at what lies beneath, absorbed per colour by the depth travelled
   vec2 suv = gl_FragCoord.xy / uRes;
@@ -255,7 +258,7 @@ void main() {
   col = mix(col, foamC, foam);
   col = applyAtmos(col, P);
   // the thin edge of a swash sheet melts into the sand behind it
-  col = mix(straight, col, smoothstep(0.0, 0.02, th) + (1.0 - smoothstep(0.0, 10.0, sd)) * 0.0 + smoothstep(8.0, 12.0, sd));
+  col = mix(straight, col, clamp(smoothstep(0.0, 0.02, th) + smoothstep(8.0, 12.0, sd), 0.0, 1.0));
   float a = 1.0;
   if (!gl_FrontFacing) {
     // seen from below (a crest passing over the camera): the underside of the surface
@@ -269,7 +272,7 @@ export function makeOcean(D, uniformsExtra, waterNormals, fft, postU) {
   const u = atmUniforms();
   const detailA = periodicNormalTex(256, 3, 70, 9), detailB = periodicNormalTex(256, 17, 60, 14), foam = foamTex(512);
   const shared = {
-    uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore },
+    uHeightTex: { value: D.textures.height }, uShoreTex: { value: D.textures.shore }, uRiverTex: { value: D.textures.river },
     uMaskTex: { value: D.textures.mask }, uBakeTex: { value: D.textures.bake },
     uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN },
     uDetailA: { value: detailA }, uDetailB: { value: detailB }, uFoam: { value: foam }, uWaterN: { value: waterNormals },

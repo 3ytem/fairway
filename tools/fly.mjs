@@ -8,7 +8,7 @@ await p.evaluate(() => { document.getElementById('overlay').classList.add('hidde
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const state = () => p.evaluate(() => { const f = window.__fw, a = f.world.airship, c = f.ctl; return { pos: [c.pos.x, c.pos.y, c.pos.z].map((v) => +v.toFixed(1)), deck: +a.deckWorldY().toFixed(1), onDeck: a.onDeck(c.pos), ship: [a.S.pos.x, a.S.pos.y, a.S.pos.z].map((v) => +v.toFixed(1)), thr: +a.S.throttle.toFixed(2), piloted: a.S.piloted, w: Object.entries(f.hero.w).filter(([, v]) => v > 0.1).map(([k, v]) => k + ':' + v.toFixed(2)).join(' ') }; });
 // stand at the ladder
-await p.evaluate(() => { const f = window.__fw, a = f.world.airship, V = f.camera.position.constructor; const o = a.toWorld(new V(2.1, 0, -2.9)); f.ctl.spawn(o.x, o.z, f.world, a.faceToward(new V(0, 0, 1))); f.cam.yaw = f.ctl.yaw + Math.PI + 0.6; f.cam.pitch = 0.15; f.cam.distT = 5; f.cam.focus.copy(f.ctl.pos); });
+await p.evaluate(() => { const f = window.__fw, a = f.world.airship, V = f.camera.position.constructor; const o = a.toWorld(new V(3.0, 0, -2.9)); f.ctl.spawn(o.x, o.z, f.world, a.faceToward(new V(0, 0, 1))); f.cam.yaw = f.ctl.yaw + Math.PI + 0.6; f.cam.pitch = 0.15; f.cam.distT = 5; f.cam.focus.copy(f.ctl.pos); });
 await wait(1500); console.log('at ladder', JSON.stringify(await state()));
 await p.screenshot({ path: 'tools/out/fly0.png' });
 await p.keyboard.press('KeyF'); await wait(1300); await p.screenshot({ path: 'tools/out/fly1.png' }); console.log('climbing', JSON.stringify(await state()));
