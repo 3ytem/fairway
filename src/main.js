@@ -16,6 +16,7 @@ import { makeAirship } from './world/airship.js';
 import { DayNight } from './world/daynight.js';
 import { makeWorms } from './world/worm.js';
 import { makeScorpions } from './world/scorpion.js';
+import { MapScroll } from './ui/mapScroll.js';
 
 const canvas = document.getElementById('game');
 const overlay = document.getElementById('overlay');
@@ -54,7 +55,9 @@ const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
 let world, post, clouds, reflection, airship;
-let mode = 'walk', climb = null, helmW = 0, swallow = null;
+let mode = 'walk', climb = null, helmW = 0, swallow = null, mapScroll = null;
+// an input that presses nothing (the traveler is busy with the map)
+const stillInput = { down: () => false, hit: () => false, axis: () => ({ x: 0, y: 0 }), mouseDX: 0, mouseDY: 0, wheel: 0 };
 const fadeEl = document.createElement('div');
 fadeEl.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:40;transition:none';
 document.body.appendChild(fadeEl);
@@ -113,6 +116,7 @@ async function start() {
   post = new Post(renderer);
   world = await World.create(renderer, scene, asset, (p, m) => { status.textContent = m + '…'; }, reflection.uniforms, post.uniforms);
   post.waterScene = world.waterScene;
+  world.dayNight = dayNight;
   if (params.has('scale')) { post.scale = +params.get('scale'); post.resize(innerWidth, innerHeight, renderer.getPixelRatio()); }
   clouds = new Clouds(renderer, params.has('cloudscale') ? +params.get('cloudscale') : 0.4);
   status.textContent = 'Waking the traveler…';
@@ -126,6 +130,8 @@ async function start() {
   world.scorpions = await makeScorpions(asset, scene, world, audio).catch((e) => { console.warn('scorpions', e); return null; });
   if (airship) cam.collideHook = (f, p) => airship.cameraClip(f, p);
   scene.add(hero.root);
+  mapScroll = new MapScroll(hero, world);
+  setTimeout(() => mapScroll.ensureArt(), 4000);     // paint the chart while nothing much is happening
   const sp = world.meta.spawn;
   ctl.spawn(sp[0], sp[2], world, Math.PI * 0.95);
   if (params.has('x')) ctl.spawn(+params.get('x'), +params.get('z'), world, +(params.get('yaw') || 0));
@@ -155,7 +161,7 @@ async function start() {
   const wind = new THREE.Vector3(1.4, 0, 0.5);
   const flags = { clouds: true, reflections: true };
   renderer.info.autoReset = false;
-  window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags, dayNight, mode: () => mode };
+  window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags, dayNight, mode: () => mode, mapCanvas: () => mapScroll?.canvas };
   const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms(), dayNight });
   window.__fw.dbg = dbg;
   renderer.setAnimationLoop(() => {
@@ -177,7 +183,7 @@ async function start() {
       hero.lampK = 0.15 + 4.0 * glow;
       const lb = hero.bone?.('lantern');
       if (lb) { lb.getWorldPosition(lampLight.position); lampLight.position.y -= 0.12; }
-      lampLight.intensity = 3.2 * glow;
+      lampLight.intensity = 3.2 * glow * (mapScroll?.open ? 0.3 : 1);
     }
     world.update(dt, camera.position, camera.getWorldDirection(_camDir), ctl.pos, camera);
     // ---- the sandworm
@@ -282,7 +288,14 @@ async function start() {
       ctl.pos.addScaledVector(f, ax.y * sp).addScaledVector(r, ax.x * sp);
       if (input.down('Space')) ctl.pos.y += sp; if (input.down('KeyC')) ctl.pos.y -= sp;
       ctl.vel.set(0, 0, 0); ctl.speed = 0; ctl.grounded = true; ctl.events.length = 0;
-    } else if (mode === 'walk') ctl.update(dt, input, cam, env);
+    } else if (mode === 'walk') {
+      // the map: M takes it out or puts it away; setting off walking puts it away too
+      if (mapScroll && input.hit('KeyM') && ctl.grounded && !ctl.swimming) mapScroll.toggle(ctl);
+      const ax = input.axis();
+      if (mapScroll?.open && (Math.abs(ax.x) + Math.abs(ax.y) > 0 || input.hit('Space'))) mapScroll.toggle(ctl);
+      ctl.update(dt, mapScroll?.busy ? stillInput : input, cam, env);
+    }
+    mapScroll?.update(dt, input, cam);
     for (const e of ctl.events) {
       if (e === 'jump') audio.jump();
       if (e === 'land') audio.land(ctl.landImpact, onTimber() ? 'wood' : world.surfaceAt(ctl.pos.x, ctl.pos.z), ctl.wadeDepth);
@@ -298,7 +311,7 @@ async function start() {
       world.interact.splash(bx, bz, 0.45, 0.035 * Math.min(ctl.speed, 3));
     }
     hero.update(dt, ctl, { world: env, camYaw: cam.yaw, camPitch: cam.pitch, wind, force: mode === 'climb' ? (climb.over !== undefined ? 'climb_top' : 'climb') : null, forceTime: mode === 'climb' && climb.over !== undefined ? climb.over * 1.6 * 0.999 : undefined, climbRate: climb ? climb.dir : 0 });
-    cam.update(dt, input, ctl, env);
+    cam.update(dt, mapScroll?.busy ? stillInput : input, ctl, env);
     world.interact.update(dt, ctl.pos);
     amb.update(dt, ctl, cam, world, audio);
     // the shadow map follows the traveler, snapped to texels to avoid shimmer

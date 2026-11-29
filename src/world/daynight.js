@@ -74,10 +74,8 @@ export class DayNight {
     // relight the environment map now and then
     this.envT -= dt;
     if (renderer && scene && this.envT <= 0) {
-      this.envT = 1.0;
-      const old = scene.environment;
-      scene.environment = makeEnvMap(renderer);
-      if (old && old !== scene.environment) old.dispose();
+      this.envT = 3.0;
+      scene.environment = makeEnvMap(renderer);   // (the previous target is disposed inside)
     }
   }
   get label() { const h = Math.floor(this.hour), m = Math.floor((this.hour - h) * 60); return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`; }

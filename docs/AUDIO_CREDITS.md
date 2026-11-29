@@ -16,6 +16,11 @@ no attribution required; not to be resold or redistributed as sound effects; no 
 - 344 Audio — *Extreme Winds Vol. 1*: "Eye Of The Storm" (calm and strong sections) → `wind_soft`, `wind_strong`
 - InMotionAudio — *Foley T-Shirt*, Epic Stock Media — *Fantasy Game 2* (cloth) → `cloth_*`
 - 344 Audio — *Climbing Gear Foley Vol. 1* → `gear_*`
+- Epic Stock Media — *Ship Repair* (crane motors) → `airship_engine`
+- 344 Audio — *Dinosaurs Vol. 2*: "Large Herbivore Roar 01"; Epic Stock Media — *Humanoid Creatures Vol. 4*: "Sea Beast Creature Pain Intense Yell Long 04" (both pitched down and mixed) → `worm_roar`
+- Jake Fielding — *Interior Wind, Rain and Storms*: "Interior Thunder Rumble 01" (slowed) → `worm_rumble`
+- Cinematic Sound Design — *Colossal Impacts*: "Woosh Debris", "Impact Cut Sweep" → `sand_burst`; "Transition Frantic Shaker Snap" → `scorp_snap_*`
+- SoundBits — *Vox Bestiae Source Elements*: "Insectoid Creature Tremble Attack Long 1" → `scorp_hiss`
 
 **OpenGameArt.org (CC0 1.0, public domain dedication)**
 - "Fantozzi's Footsteps (Grass/Sand & Stone)" by Fantozzi (from freesound.org pack 10338) → `step_sand_*`, `step_stone_*`

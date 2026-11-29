@@ -13,7 +13,7 @@ npm run dev        # http://localhost:5173
 npm run build      # static build in dist/ (deployed to GitHub Pages by .github/workflows/pages.yml)
 ```
 
-Controls: click to begin · WASD move · mouse look · Shift run · Space jump · wheel zoom · Esc release mouse.
+Controls: click to begin · WASD move · mouse look · Shift run · Space jump · wheel zoom · M map · F use (ladder, wheel) · at the helm: W/S thrust, A/D steer, Q/E vent / heat · F3 debug · Esc release mouse.
 
 ## Layout
 
@@ -28,8 +28,13 @@ Controls: click to begin · WASD move · mouse look · Shift run · Space jump �
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/traveler.py -- export render poses
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/airship.py -- export render   # -> public/models/airship/ (separate parts)
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/dock.py -- export render      # landing stage (run after airship.py)
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/sandworm.py -- export render  # sandworm head
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/scorpion.py -- export render  # giant scorpion
+node tools/bake_main.mjs   # the mainland (public/world/main)
+python3 tools/build_creatures.py   # creature sounds
 ```
 
 ## Changelog
 
+- 2026-11-29 — Airship rebuilt as separate models (door, wheel, propeller, lanterns), landing stage, real rope ladder with a climb-over, hands on the wheel. Day/night cycle. The map (M). The mainland across the Narrows: the Sundering Wastes with sandworms and giant scorpions, the Broken Stair, the Hollow Teeth, the Drifting Isles. River mouths, red water and the uphill waterfall fixed. Lore notes in docs/LORE.md.
 - 2026-11-28 — Project started. Traveler character modelled, rigged and animated in Blender (idle, walk, run, wade, jump, fall, land, swim), exported to GLB. Playable third-person controller and camera on a temporary test ground.

@@ -35,3 +35,13 @@ Rule from the user: stay on the environment + character until they say it's good
 - [~] Use the user's better title screen (in ~/Downloads)  (first pass done 2026-11-28, awaiting feedback)
 - [ ] A fun, creative, very simple settings screen
 - [x] Debug panel (F3)
+
+## 2026-11-29 batch
+- [x] Airship: no floating parts (contact check), glass windows, real rope ladder, climb-over animation, hands on the wheel
+- [x] Day/night cycle with a long sunset, moon and stars; lanterns light at night
+- [x] Map on M (drawn from the case, unrolled, read up close)
+- [x] Mainland: Sundering Wastes (megadunes), Broken Stair (mesas, spires), Hollow Teeth (snow peaks), Drifting Isles (floating islands, vines)
+- [x] Sandworms (hunt + breach), giant scorpions (chase + attack)
+- [ ] Small towns / wanderer camps at the edge of the wastes (lore says they exist)
+- [ ] Trees on the island (meta.trees is baked but nothing draws it yet)
+- [ ] Mountain terrain detail (alpine meadow colour, scree, glacier look)

@@ -165,7 +165,10 @@ export function makeSky() {
 }
 
 // Environment map for PBR materials, rendered from the same sky (plus a warm ground bounce)
+let envCache = null;
 export function makeEnvMap(renderer) {
+  // one sky scene and one generator, reused every time the light changes
+  if (envCache) { const rt = envCache.pm.fromScene(envCache.scene, 0.0, 0.1, 100); envCache.rt?.dispose(); envCache.rt = rt; return rt.texture; }
   const scene = new THREE.Scene();
   const u = atmUniforms();
   const m = new THREE.ShaderMaterial({
@@ -181,7 +184,7 @@ export function makeEnvMap(renderer) {
   scene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), m));
   const pm = new THREE.PMREMGenerator(renderer);
   const rt = pm.fromScene(scene, 0.0, 0.1, 100);
-  pm.dispose();
+  envCache = { pm, scene, rt };
   return rt.texture;
 }
 

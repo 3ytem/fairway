@@ -58,6 +58,15 @@ export class OrbitCam {
     // look slightly above the head so the horizon sits higher in frame
     const look = this.focus.clone(); look.y += 0.25 + Math.max(0, -this.pitch) * 0.6;
     this.cam.lookAt(look);
+    // a scripted view (reading the map): blend from the orbit view toward it by manual.k
+    if (this.manual && this.manual.k > 0.001) {
+      const k = this.manual.k;
+      this.cam.position.lerp(this.manual.pos, k);
+      this.cam.lookAt(look.lerp(this.manual.look, k));
+      if (this.manual.fov) { this.cam.fov = THREE.MathUtils.lerp(this.baseFov ?? (this.baseFov = this.cam.fov), this.manual.fov, k); this.cam.updateProjectionMatrix(); }
+      return;
+    }
+    if (this.baseFov && this.cam.fov !== this.baseFov) { this.cam.fov = this.baseFov; this.cam.updateProjectionMatrix(); }
     if (this.quake > 0.01) {   // the ground itself heaving (a sandworm close by)
       const q = this.quake, t = performance.now() * 0.001;
       this.cam.position.x += (Math.sin(t * 23.1) + Math.sin(t * 37.7)) * 0.09 * q;
