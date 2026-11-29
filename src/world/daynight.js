@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { atmUniforms, makeEnvMap } from './atmosphere.js';
-import { SUN_DIR } from './gen.js';
+// the sun direction the old baked shadows were made for (kept as the reference afternoon light)
+const SUN_DIR = (() => { const v = [-0.80, 0.29, 0.52]; const l = Math.hypot(...v); return v.map((x) => x / l); })();
 
 // Day and night. The sun crosses from east (+x) to west (-x), arcing through the south (+z); the sky,
 // the sunlight and the haze follow its height through golden hour, a long red sunset with the belt of

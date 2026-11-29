@@ -166,14 +166,26 @@ export async function makeWorms(asset, scene, world, audio) {
   const api = {
     W, body, head: headRoot, sand,
     get mound() { return W.mound; },
+    paused: false,
+    // debug: bring the worm to the ground near (x, z), or make it breach past / straight at the traveler now
+    summon(x, z) { resetAt(x + 90, z); W.mode = 'cruise'; W.cool = 0; },
+    breachAt(px, pz, direct = false) {
+      const toP = Math.random() * Math.PI * 2, miss = direct ? 0 : 35;
+      W.pos.set(px - Math.cos(toP) * 110, G(px, pz) - 16, pz - Math.sin(toP) * 110);
+      const ax = px + Math.cos(toP + Math.PI / 2) * miss, az = pz + Math.sin(toP + Math.PI / 2) * miss;
+      const dir = Math.atan2(az - W.pos.z, ax - W.pos.x);
+      W.breach = { x0: W.pos.x, z0: W.pos.z, y0: W.pos.y, dir, len: 2 * Math.hypot(ax - W.pos.x, az - W.pos.z) + 90, u: 0, peak: 120 };
+      W.mode = 'breach'; W.roared = false; W.burst = false; W.heading = dir;
+    },
     update(dt, player, playerOnFoot) {
+      if (this.paused) return;
       W.t += dt; W.cool -= dt;
       const px = player.x, pz = player.z;
       // which worm ground is closest to the traveler: the worm lives there
       let best = grounds[0], bd = 1e18;
       for (const g of grounds) { const d = (g[0] - px) ** 2 + (g[1] - pz) ** 2; if (d < bd) { bd = d; best = g; } }
-      const inWastes = world.D.main?.inside(px, pz) && world.D.m(px, pz, 0) > 0.5;
-      if (best !== W.home && W.mode === 'cruise' && Math.hypot(W.pos.x - px, W.pos.z - pz) > 1800) { W.home = best; resetAt(best[0] + 400, best[1]); }
+      const inWastes = world.D.m(px, pz, 0) > 0.5 && Math.hypot(best[0] - px, best[1] - pz) < 400;   // on the sand of its ground
+      if (best !== W.home && W.mode === 'cruise' && Math.hypot(W.pos.x - px, W.pos.z - pz) > 1800) { W.home = best; resetAt(best[0] + 120, best[1]); }
       const dP = Math.hypot(W.pos.x - px, W.pos.z - pz); W.near = dP;
       W.hunting = inWastes && playerOnFoot && dP < 900;
       if (W.mode === 'cruise') {

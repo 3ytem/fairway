@@ -19,6 +19,8 @@ import { makeScorpions } from './world/scorpion.js';
 import { MapScroll } from './ui/mapScroll.js';
 import { Ladder } from './player/ladder.js';
 import { SandKick } from './world/sandkick.js';
+import { TerrainEditor } from './world/editor.js';
+import { makeProps } from './world/props.js';
 
 const canvas = document.getElementById('game');
 const overlay = document.getElementById('overlay');
@@ -77,7 +79,7 @@ const env = {
   },
   waterSurface(x, z) { return world.waterSurface(x, z); },
   groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
-  collide(pos, r) { airship?.collide(pos, r); },
+  collide(pos, r) { airship?.collide(pos, r); world.props?.collide(pos, r); },
   surfaceAt(x, z) { if (onTimber()) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
 };
@@ -93,11 +95,12 @@ addEventListener('resize', () => {
 });
 const begin = () => { input.lock(); audio.init().then(() => applySettings(ui.s)); started = true; };
 overlay.addEventListener('click', begin);
-canvas.addEventListener('click', () => { if (!input.locked) begin(); });
+canvas.addEventListener('click', () => { if (!input.locked && !editor?.on && !dbgRef?.open) begin(); });
 let started = false;
 const ui = new UI((s) => applySettings(s));
 document.getElementById('pause').addEventListener('click', () => begin());
-input.onLockChange = (l) => { if (l) overlay.classList.add('hidden'); ui.showPause(!l && started); };
+let editor = null, dbgRef = null;
+input.onLockChange = (l) => { if (l) overlay.classList.add('hidden'); ui.showPause(!l && started && !editor?.on && !dbgRef?.open); };
 function applySettings(s) {
   if (audio.mus) { audio.mus.gain.value = 0.68 * (s.music / 3); audio.musicOn = s.music > 0; }
   if (audio.amb) audio.amb.gain.value = s.world / 4;
@@ -134,6 +137,7 @@ async function start() {
   status.textContent = 'Listening to the sand…';
   world.worms = await makeWorms(asset, scene, world, audio).catch((e) => { console.warn('worms', e); return null; });
   world.scorpions = await makeScorpions(asset, scene, world, audio).catch((e) => { console.warn('scorpions', e); return null; });
+  world.props = await makeProps(asset, scene, world).catch((e) => { console.warn('props', e); return null; });
   if (airship) cam.collideHook = (f, p) => airship.cameraClip(f, p);
   scene.add(hero.root);
   mapScroll = new MapScroll(hero, world);
@@ -172,7 +176,9 @@ async function start() {
   const flags = { clouds: true, reflections: true };
   renderer.info.autoReset = false;
   window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas };
-  const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms(), dayNight });
+  editor = new TerrainEditor({ world, camera, scene, cam, canvas });
+  const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms(), dayNight, editor });
+  dbgRef = dbg; window.__fw.editor = editor; window.__fw.dbg = dbg;
   window.__fw.dbg = dbg;
   renderer.setAnimationLoop(() => {
     const now = performance.now();
@@ -330,6 +336,7 @@ async function start() {
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) toast.classList.remove('on'); }
     frames++; fpsT += rawDt;
     dbg.update(rawDt, fps);
+    editor.update(rawDt);
     if (fpsT > 0.5) { fps = Math.round(frames / fpsT); frames = 0; fpsT = 0; }
     // dynamic resolution: hold ~60 fps by trading render resolution
     perfSum += rawDt; perfN++; perfT += rawDt;

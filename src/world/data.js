@@ -1,78 +1,55 @@
 import * as THREE from 'three';
 import { ATM } from './atmosphere.js';
+import { makeTestMap, bakeMap, shoreField } from './testmap.js';
+import { loadSavedMap } from './mapstore.js';
 
 // Loads the baked island (tools/bake_world.mjs) and exposes it as GPU textures + CPU queries.
-async function fetchGz(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const buf = new Uint8Array(await res.arrayBuffer());
-  // decompress ourselves unless the server already did (gzip magic 1f 8b)
-  if (buf[0] !== 0x1f || buf[1] !== 0x8b) return buf;
-  const ds = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(ds).arrayBuffer());
+// The world's land data. There is one map: the test ground (testmap.js), or the edited / imported map the
+// browser saved last time (mapstore.js). The old island and mainland are gone.
+export async function loadWorldData(asset, onProgress = () => {}) {
+  onProgress(0.1, 'Laying out the ground');
+  const map = (new URLSearchParams(location.search).has('fresh') ? null : await loadSavedMap()) || makeTestMap();
+  return buildWorldData(map);
 }
 
-export async function loadWorldData(asset, onProgress = () => {}) {
-  const meta = await (await fetch(asset('world/meta.json'))).json();
-  onProgress(0.1, 'Reading the land');
-  const [hb, mb, bb, sb] = await Promise.all([
-    fetchGz(asset('world/height.fwz')), fetchGz(asset('world/mask.fwz')),
-    fetchGz(asset('world/bake.fwz')), fetchGz(asset('world/shore.fwz')),
-  ]);
-  onProgress(0.6, 'Shaping the shore');
+export function buildWorldData(map) {
+  const { meta, H, mask, mask2 } = map;
   const N = meta.n, MN = meta.mn;
-  const hq = new Uint16Array(hb.buffer, hb.byteOffset, N * N);
-  const height = new Float32Array(N * N);
-  for (let k = 0; k < N * N; k++) height[k] = hq[k] / 100 - 100;
-  const sq = new Int16Array(sb.buffer, sb.byteOffset, MN * MN);
-  const shore = new Float32Array(MN * MN);
-  for (let k = 0; k < MN * MN; k++) shore[k] = sq[k] / 10;
-
+  const bake = new Uint8Array(MN * MN * 4); bakeMap(meta, H, bake);
+  const shore = shoreField(meta, H, new Float32Array(MN * MN));
   const tex = (data, n, format, type, filter) => {
     const t = new THREE.DataTexture(data, n, n, format, type);
     t.minFilter = t.magFilter = filter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
     t.generateMipmaps = false; t.needsUpdate = true; return t;
   };
   const textures = {
-    height: tex(height, N, THREE.RedFormat, THREE.FloatType, THREE.NearestFilter),    // bilinear done by hand in GLSL
-    mask: tex(mb, MN, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter),
-    bake: tex(bb, MN, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter),
+    height: tex(H, N, THREE.RedFormat, THREE.FloatType, THREE.NearestFilter),    // bilinear done by hand in GLSL
+    mask: tex(mask, MN, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter),
+    mask2: tex(mask2, MN, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter),
+    bake: tex(bake, MN, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter),
     shore: tex(shore, MN, THREE.RedFormat, THREE.FloatType, THREE.NearestFilter),
   };
   const river = riverField(meta, MN);
   textures.river = tex(river, MN, THREE.RedFormat, THREE.FloatType, THREE.NearestFilter);
-  const D = new WorldData(meta, height, mb, bb, shore, textures);
-  D.riverMap = river;
-  // the mainland across the strait (tools/bake_main.mjs)
-  try {
-    const mm = await (await fetch(asset('world/main/main.json'))).json();
-    onProgress(0.65, 'Seeing the far shore');
-    const [h2, m2, b2, s2] = await Promise.all(['height', 'mask', 'bake', 'shore'].map((n) => fetchGz(asset(`world/main/${n}.fwz`))));
-    const N2 = mm.n, MN2 = mm.mn;
-    const hq2 = new Uint16Array(h2.buffer, h2.byteOffset, N2 * N2), H2 = new Float32Array(N2 * N2);
-    for (let k = 0; k < N2 * N2; k++) H2[k] = hq2[k] / mm.hScale - mm.hOff;
-    const sq2 = new Int16Array(s2.buffer, s2.byteOffset, MN2 * MN2), S2 = new Float32Array(MN2 * MN2);
-    for (let k = 0; k < MN2 * MN2; k++) S2[k] = sq2[k] / 10;
-    const t2 = {
-      height: tex(H2, N2, THREE.RedFormat, THREE.FloatType, THREE.NearestFilter),
-      mask: tex(m2, MN2, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter),
-      bake: tex(b2, MN2, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter),
-      shore: tex(S2, MN2, THREE.RedFormat, THREE.FloatType, THREE.NearestFilter),
-    };
-    D.main = new WorldData(mm, H2, m2, b2, S2, t2);
-    D.meta2 = mm;
-  } catch (e) { console.warn('no mainland', e); }
-  // every shader that reads the land gets these (TERRAIN_SAMPLE_GLSL)
-  const M = D.main;
+  const D = new WorldData(meta, H, mask, bake, shore, textures);
+  D.mask2 = mask2; D.riverMap = river; D.meta2 = meta;
+  // every shader that reads the land gets these (TERRAIN_SAMPLE_GLSL); the second-map slots point at the
+  // same textures and uMap2.w = 0 switches them off
   D.uniforms = {
     uHeightTex: { value: textures.height }, uShoreTex: { value: textures.shore }, uRiverTex: { value: textures.river },
-    uMaskTex: { value: textures.mask }, uBakeTex: { value: textures.bake },
+    uMaskTex: { value: textures.mask }, uMask2Tex: { value: textures.mask2 }, uBakeTex: { value: textures.bake },
     uWorldHalf: { value: D.half }, uHN: { value: D.N }, uSN: { value: D.MN },
-    uHeightTex2: { value: M ? M.textures.height : textures.height }, uShoreTex2: { value: M ? M.textures.shore : textures.shore },
-    uMaskTex2: { value: M ? M.textures.mask : textures.mask }, uBakeTex2: { value: M ? M.textures.bake : textures.bake },
-    uMap2: { value: M ? new THREE.Vector4(M.cx, M.cz, M.half, M.N) : new THREE.Vector4(0, 0, 0, 0) }, uSN2: { value: M ? M.MN : 1 },
+    uHeightTex2: { value: textures.height }, uShoreTex2: { value: textures.shore },
+    uMaskTex2: { value: textures.mask }, uBakeTex2: { value: textures.bake },
+    uMap2: { value: new THREE.Vector4(0, 0, 0, 0) }, uSN2: { value: 1 },
   };
   ATM.map2 = { bake: D.uniforms.uBakeTex2, map: D.uniforms.uMap2 };
+  // after an edit: refresh the derived data and the GPU copies
+  D.refresh = (what = { height: true, mask: true }) => {
+    if (what.height) { bakeMap(meta, H, bake); shoreField(meta, H, shore); textures.height.needsUpdate = true; textures.bake.needsUpdate = true; textures.shore.needsUpdate = true; }
+    if (what.mask) { textures.mask.needsUpdate = true; textures.mask2.needsUpdate = true; }
+  };
+  D.map = map;
   return D;
 }
 

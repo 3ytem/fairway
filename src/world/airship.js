@@ -175,7 +175,7 @@ export async function makeAirship(asset, scene, world, audio) {
     return g;
   };
   // the berth: just off the beach west of the start, alongside its landing stage
-  const moor = { x: -175, z: 292, yaw: 0.12 };
+  const moor = world.meta.moor || { x: 0, z: 0, yaw: 0 };
   S.yaw = moor.yaw;
   S.pos.set(moor.x, groundUnder(moor.x, moor.z, moor.yaw) + 1.25 - KEEL_Y, moor.z);
   const berth = { pos: S.pos.clone(), yaw: moor.yaw };

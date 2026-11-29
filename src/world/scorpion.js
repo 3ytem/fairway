@@ -42,7 +42,15 @@ export async function makeScorpions(asset, scene, world, audio) {
   const api = {
     list,
     // player: Controller; returns a hit {dir, force} when one connects
+    paused: false,
+    // debug: bring the nearest scorpion to a spot near the traveler
+    bring(P) {
+      let best = null, bd = 1e18; for (const s of list) { const d = s.pos.distanceToSquared(P); if (d < bd) { bd = d; best = s; } }
+      if (!best) return; const a = Math.random() * 6.28;
+      best.pos.set(P.x + Math.cos(a) * 14, 0, P.z + Math.sin(a) * 14); best.pos.y = G(best.pos.x, best.pos.z); best.nest = [best.pos.x, best.pos.z]; best.mode = 'wander';
+    },
     update(dt, ctl, onFoot) {
+      if (this.paused) return null;
       const P = ctl.pos;
       let hit = null;
       for (const s of list) {

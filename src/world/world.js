@@ -4,15 +4,26 @@ import { makeTerrain } from './terrain.js';
 import { makeOcean } from './ocean.js';
 import { makeSky, atmUniforms } from './atmosphere.js';
 import { seaHeight } from './waves.js';
-import { polyDist } from './gen.js';
 import { Interaction } from './interact.js';
 import { OceanFFT } from './fft.js';
 import { makeFlora } from './flora.js';
-import { makeFar } from './far.js';
 import { fallPath, makeFallMesh, makeMist, makeFreshWater } from './waterfall.js';
-import { makeFloating } from './floating.js';
 
-// The first region: the island, its sea and sky. Also answers the traveler's questions about the ground.
+// The world: the land (the test ground, or the user's edited / imported map), its sea and sky. Also answers
+// the traveler's questions about the ground.
+// distance from (x, z) to a polyline: { d, k (segment), t (along it) }
+function polyDist(pts, x, z) {
+  let best = 1e9, bk = 0, bt = 0;
+  for (let k = 0; k < pts.length - 1; k++) {
+    const [ax, az] = pts[k], [bx, bz] = pts[k + 1];
+    const abx = bx - ax, abz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * abx + (z - az) * abz) / (abx * abx + abz * abz + 1e-9)));
+    const d = Math.hypot(x - (ax + abx * t), z - (az + abz * t));
+    if (d < best) { best = d; bk = k; bt = t; }
+  }
+  return { d: best, k: bk, t: bt };
+}
+
 export class World {
   static async create(renderer, scene, asset, onProgress, reflectU, postU) {
     const w = new World();
@@ -28,9 +39,6 @@ export class World {
     onProgress?.(0.85, 'Laying the sand');
     w.terrain = await makeTerrain(w.D, asset, { ...w.interact.uniforms, uFoam: { value: w.ocean.foamTex } });
     w.flora = makeFlora(w.D, w.interact.uniforms, w.quality ?? 1);
-    onProgress?.(0.9, 'Raising the far mountains');
-    w.far = makeFar(w.D);
-    scene.add(w.far.mesh);
     // the island's waterfalls, their mist, the pool and the streams
     const foam = w.ocean.foamTex;
     const H = (x, z) => w.D.h(x, z);
@@ -50,24 +58,6 @@ export class World {
     w.waterScene = new THREE.Scene();
     w.waterScene.add(w.ocean.group, w.fresh);
     w.noReflect = [w.ocean.group, w.flora.group, w.fresh, ...(w.fx || [])];
-    // the giant fall off the eastern mesa, 900 m tall, melting into mist before it lands
-    {
-      const FH = (x, z) => w.far.height(x, z);
-      let top = null;
-      for (let x = 9200; x < 12000; x += 20) { const h = FH(x, -650); if (h > 1250) { top = [x - 10, h + 2, -650]; break; } }
-      if (top) {
-        const pts = fallPath(top, FH(top[0] - 300, -650) + 20, [-1, 0.05], 9, FH, 8);
-        const fm = makeFallMesh(pts, 70, 160, foam, true);
-        const end = pts[pts.length - 1];
-        scene.add(fm.mesh, makeMist([end.x, end.y, end.z], 260, 30));
-      }
-    }
-    // floating islands over the mainland
-    if (w.meta2?.floaters?.length) {
-      w.floating = makeFloating(w.meta2.floaters, foam, w.D.textures.bake, w.D.half);
-      scene.add(w.floating.group);
-      w.noReflect.push(...w.floating.fx, w.floating.vines);
-    }
     w.sky = makeSky();
     scene.add(w.sky, w.terrain.group, w.flora.group);
     w.time = 0;

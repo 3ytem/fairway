@@ -211,7 +211,7 @@ export function makeFlora(D, extra, quality = 1) {
     const r = hash(x * 3.1, z * 1.7);
     if (g > 0.5 && patch > 0.56 && r < 0.75) return { kind: 0, scale: 0.65 + 0.55 * (patch - 0.5) * 2 };
     // dune grass: on the island's dunes; in the deep wastes almost nothing grows, only near the coast
-    const waste = D.main && D.main.inside(x, z) ? (D.sd(x, z) > -250 ? 0.35 : 0.03) : 1;
+    const waste = 1;
     if (s > 0.6 && h > 3.5 && patch > 0.62 && r < 0.45 * waste) return { kind: 1, scale: 0.75 + 0.4 * r };
     return null;
   };
@@ -231,5 +231,7 @@ export function makeFlora(D, extra, quality = 1) {
       if (!clover.center || clover.center.distanceTo(player) > 3) fill(clover, 0.3 / q, player, pickClover);
     },
     stats() { return { tufts: tufts.count, clover: clover.count }; },
+    // after the ground is edited: re-place everything
+    refresh() { tufts.center = null; clover.center = null; },
   };
 }

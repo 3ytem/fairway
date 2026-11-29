@@ -2,7 +2,7 @@
 // Parchment, inked coasts with ripple lines out to sea, hatched mountains with snow on the high teeth,
 // dune crescents across the wastes, little trees, rivers, the floating isles with their shadows, sea
 // serpents, a compass rose, a cartouche and the names of things.
-export const MAP_BOUNDS = { x0: -4700, x1: 4700, z0: -11000, z1: 2200 };   // z0 = north (top)
+export const MAP_BOUNDS = { x0: -600, x1: 600, z0: -844, z1: 844 };   // z0 = north (top); the test ground (redo with the real map)
 export const MAP_W = 1456, MAP_H = 2048;
 
 const INK = '#3a2817', INK_SOFT = 'rgba(58,40,23,0.55)', RED = '#8e2414';
