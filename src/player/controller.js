@@ -36,11 +36,19 @@ export class Controller {
     this.stumble = Math.max(0, (this.stumble || 0) - dt);
 
     const gh = world.groundHeight(this.pos.x, this.pos.z);
-    const ws = world.waterSurface(this.pos.x, this.pos.z);
-    const depth = ws - gh;                         // water depth at the feet
-    this.wadeDepth = Math.max(0, ws - this.pos.y);
+    const wsRaw = world.waterSurface(this.pos.x, this.pos.z);
+    // smooth the water level we react to, so a passing wave does not flip us between walk/wade/swim
+    if (this.wsSmooth === undefined || !isFinite(this.wsSmooth)) this.wsSmooth = wsRaw;
+    this.wsSmooth = !isFinite(wsRaw) ? wsRaw : !isFinite(this.wsSmooth) ? wsRaw : this.wsSmooth + (wsRaw - this.wsSmooth) * (1 - Math.exp(-dt * 3));
+    const ws = wsRaw, wsS = this.wsSmooth;
+    const depth = wsS - gh;                         // water depth at the feet (smoothed)
+    const wadeT = isFinite(wsS) ? Math.max(0, wsS - this.pos.y) : 0;
+    this.wadeDepth += (wadeT - (this.wadeDepth || 0)) * (1 - Math.exp(-dt * 6));
+    if (!isFinite(this.wadeDepth)) this.wadeDepth = 0;
     const wasSwim = this.swimming;
-    this.swimming = depth > 1.25 && this.pos.y < ws - 0.9 + 0.3;
+    // hysteresis: start swimming in deeper water than we stop
+    if (!this.swimming) this.swimming = depth > 1.45;
+    else if (depth < 1.05) this.swimming = false;
     if (this.swimming && !wasSwim) this.events.push('enterSwim');
 
     // target speed
@@ -91,8 +99,9 @@ export class Controller {
 
     // vertical
     if (this.swimming) {
-      const floatY = ws - 1.05 + Math.sin(performance.now() * 0.002) * 0.04;
-      this.vel.y += (floatY - this.pos.y) * 8 * dt - this.vel.y * 4 * dt;
+      // ride the swell: follow the raw surface gently so the body bobs with the waves
+      const floatY = (isFinite(ws) ? ws * 0.6 + wsS * 0.4 : wsS) - 1.05;
+      this.vel.y += (floatY - this.pos.y) * 7 * dt - this.vel.y * 3.5 * dt;
       this.grounded = false; this.airT = 0;
     } else if (!this.grounded) {
       const drag = this.wadeDepth > 0.2 ? 3.0 : 0.0;

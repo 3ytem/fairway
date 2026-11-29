@@ -35,7 +35,7 @@ vec3 skyColor(vec3 d) {
   d = normalize(d);
   float y = d.y;
   float mu = dot(d, uSunDir);
-  float sunSide = 0.5 + 0.5 * dot(normalize(vec2(d.x, d.z) + 1e-5), normalize(uSunDir.xz));
+  float sunSide = clamp(0.5 + 0.5 * dot(normalize(vec2(d.x, d.z) + 1e-5), normalize(uSunDir.xz)), 0.0, 1.0);
   vec3 zenith = vec3(0.055, 0.15, 0.38);
   vec3 horizonCool = vec3(0.42, 0.55, 0.70);
   vec3 horizonWarm = vec3(0.98, 0.70, 0.46);
@@ -46,7 +46,7 @@ vec3 skyColor(vec3 d) {
   if (y < 0.0) col = mix(horizon, vec3(0.20, 0.30, 0.36), clamp(-y * 3.0, 0.0, 1.0));
   // sun glow (mie) and halo
   float g = 0.78;
-  float mie = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5);
+  float mie = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * mu, 1e-4), 1.5);
   col += vec3(1.0, 0.72, 0.42) * mie * 0.045 * (0.4 + 0.6 * t);
   col += vec3(1.0, 0.8, 0.55) * pow(max(mu, 0.0), 6.0) * 0.35 * t;
   return col * 1.15;

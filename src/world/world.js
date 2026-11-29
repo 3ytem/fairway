@@ -6,6 +6,9 @@ import { makeSky, atmUniforms } from './atmosphere.js';
 import { seaHeight } from './waves.js';
 import { polyDist } from './gen.js';
 import { Interaction } from './interact.js';
+import { makeGrass } from './grass.js';
+import { makeFar } from './far.js';
+import { fallPath, makeFallMesh, makeMist, makeFreshWater } from './waterfall.js';
 
 // The first region: the island, its sea and sky. Also answers the traveler's questions about the ground.
 export class World {
@@ -18,21 +21,52 @@ export class World {
     w.ocean = makeOcean(w.D, w.interact.uniforms);
     onProgress?.(0.85, 'Laying the sand');
     w.terrain = await makeTerrain(w.D, asset, { ...w.interact.uniforms, uFoam: { value: w.ocean.foamTex } });
+    w.grass = makeGrass(w.D, w.interact.uniforms, w.quality ?? 1);
+    onProgress?.(0.9, 'Raising the far mountains');
+    w.far = makeFar();
+    scene.add(w.far.mesh);
+    // the island's waterfalls, their mist, the pool and the streams
+    const foam = w.ocean.foamTex;
+    const H = (x, z) => w.D.h(x, z);
+    w.fallInfo = [];
+    for (const f of w.meta.waterfalls) {
+      const pts = fallPath(f.top, f.bottom[1], f.dir, f.name === 'bay' ? 3.2 : 2.6, H, 1.4);
+      const fm = makeFallMesh(pts, f.width, f.width * 1.7, foam);
+      const end = pts[pts.length - 1];
+      scene.add(fm.mesh, makeMist([end.x, end.y, end.z], f.width * 1.5, 28));
+      w.fallInfo.push({ name: f.name, end, pts });
+    }
+    const meadowEnd = w.fallInfo.find((f) => f.name === 'meadow')?.end;
+    w.fresh = makeFreshWater(w.D, w.meta, { detail: w.ocean.detailTex, foam }, w.interact.uniforms, meadowEnd ? [meadowEnd.x, meadowEnd.z, 16] : [0, 0, 1]);
+    scene.add(w.fresh);
+    // the giant fall off the eastern mesa, 900 m tall, melting into mist before it lands
+    {
+      const FH = (x, z) => w.far.height(x, z);
+      let top = null;
+      for (let x = 9200; x < 12000; x += 20) { const h = FH(x, -650); if (h > 1250) { top = [x - 10, h + 2, -650]; break; } }
+      if (top) {
+        const pts = fallPath(top, FH(top[0] - 300, -650) + 20, [-1, 0.05], 9, FH, 8);
+        const fm = makeFallMesh(pts, 70, 160, foam, true);
+        const end = pts[pts.length - 1];
+        scene.add(fm.mesh, makeMist([end.x, end.y, end.z], 260, 30));
+      }
+    }
     w.sky = makeSky();
-    scene.add(w.sky, w.terrain.group, w.ocean.group);
+    scene.add(w.sky, w.terrain.group, w.ocean.group, w.grass.group);
     w.time = 0;
-    w.waterfalls = w.meta.waterfalls.map((f) => ({ pos: [(f.top[0] + f.bottom[0]) / 2, (f.top[1] + f.bottom[1]) / 2, (f.top[2] + f.bottom[2]) / 2], size: Math.min(2.5, (f.top[1] - f.bottom[1]) / 80) }));
+    w.waterfalls = w.fallInfo.map((f) => ({ pos: [f.end.x, f.end.y + 6, f.end.z], size: f.name === 'bay' ? 2.0 : 1.6 }));
     w.seaLevel = 0;
     return w;
   }
 
-  update(dt, camPos) {
+  update(dt, camPos, camDir, player) {
     this.time += dt;
     const u = atmUniforms();
     u.uTime.value = this.time;
     u.uCamPos.value.copy(camPos);
     this.terrain.update(camPos);
     this.ocean.update(camPos);
+    if (player) this.grass.update(camPos, camDir, player);
   }
 
   groundHeight(x, z) { return this.D.h(x, z); }

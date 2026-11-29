@@ -13,7 +13,7 @@ export class Post {
     this.bright = new THREE.ShaderMaterial({
       uniforms: { uSrc: { value: null }, uTh: { value: 1.2 } }, vertexShader: VS, depthTest: false, depthWrite: false,
       fragmentShader: `uniform sampler2D uSrc; uniform float uTh; varying vec2 vUv;
-        void main(){ vec3 c = texture2D(uSrc, vUv).rgb; float l = max(c.r, max(c.g, c.b));
+        void main(){ vec3 c = texture2D(uSrc, vUv).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0); c = min(c, vec3(200.0)); float l = max(c.r, max(c.g, c.b));
           gl_FragColor = vec4(c * smoothstep(uTh, uTh * 2.5, l) / max(l, 1e-3) * min(l, 12.0), 1.0); }`,
     });
     this.blur = new THREE.ShaderMaterial({
@@ -31,7 +31,7 @@ export class Post {
         uniform sampler2D uSrc, uB1, uB2, uB3; uniform vec2 uRes; uniform float uExposure; uniform float uTime; varying vec2 vUv;
         vec3 aces(vec3 x) { x *= 0.6; return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
         float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-        vec3 fetch(vec2 uv) { return texture2D(uSrc, uv).rgb; }
+        vec3 fetch(vec2 uv) { vec3 c = texture2D(uSrc, uv).rgb; return (any(isnan(c)) || any(isinf(c))) ? vec3(0.2, 0.25, 0.3) : min(c, vec3(200.0)); }
         void main(){
           // FXAA-lite on the HDR image (edge-aware 5-tap)
           vec2 px = 1.0 / uRes;

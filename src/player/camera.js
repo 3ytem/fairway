@@ -46,7 +46,11 @@ export class OrbitCam {
       if (py < g) { d = Math.max(1.2, t - 0.3); break; }
     }
     const pos = this.focus.clone().addScaledVector(dir, d);
-    const floor = Math.max(world.groundHeight(pos.x, pos.z) + 0.35, world.waterSurface(pos.x, pos.z) + 0.4);
+    const wsc = world.waterSurface(pos.x, pos.z);
+    if (!isFinite(wsc)) this.camWater = -Infinity;
+    else if (this.camWater === undefined || !isFinite(this.camWater)) this.camWater = wsc;
+    else this.camWater += (wsc - this.camWater) * (1 - Math.exp(-dt * 2));
+    const floor = Math.max(world.groundHeight(pos.x, pos.z) + 0.35, (isFinite(this.camWater) ? this.camWater : -1e9) + 0.6);
     if (pos.y < floor) pos.y = floor;
     this.cam.position.copy(pos);
     // look slightly above the head so the horizon sits higher in frame

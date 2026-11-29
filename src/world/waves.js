@@ -89,6 +89,29 @@ vec3 swellDisp(vec2 p, float t, float att) {
   }
   return o;
 }
+// swell normal (Gerstner) at p
+vec3 swellNormal(vec2 p, float t, float att) {
+  vec3 n = vec3(0.0, 1.0, 0.0);
+  for (int i = 0; i < NSWELL; i++) {
+    vec4 s = SW_DIR_L[i];
+    float k = 6.2831853 / s.z, w = sqrt(9.81 * k);
+    float ph = k * dot(s.xy, p) - w * t;
+    float A = s.w * att;
+    n.xz -= s.xy * (k * A * cos(ph));
+    n.y -= SW_Q[i] * k * A * sin(ph);
+  }
+  return n;
+}
+// derivative of the shore wave height along increasing sd
+float shoreWaveSlope(vec2 p, float t, float sd, float depth) {
+  float ph = sd / SH_LAMBDA + t / SH_PERIOD + shoreOff(p);
+  float g = fract(ph); if (g > 0.5) g -= 1.0;
+  float w = g < 0.0 ? 0.06 : 0.22;
+  float dprof = -2.0 * g / (w * w) * exp(-pow(g / w, 2.0));
+  float A = SH_AMP * smoothstep(260.0, 110.0, sd) * (1.0 + 0.7 * (1.0 - smoothstep(0.6, 6.0, depth)));
+  A *= 0.35 + 0.65 * smoothstep(0.15, 1.5, depth);
+  return A * dprof / SH_LAMBDA;
+}
 // shore wave height part + breaking amount (y)
 vec2 shoreWave(vec2 p, float t, float sd, float depth) {
   float ph = sd / SH_LAMBDA + t / SH_PERIOD + shoreOff(p);

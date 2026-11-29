@@ -100,7 +100,7 @@ ${TERRAIN_SAMPLE_GLSL}
 uniform vec3 uCamPos; uniform float uTime;
 uniform vec2 uLevelCenter; uniform float uLevelS; uniform float uLevelHalf; uniform float uSkirt;
 ${WAVES_GLSL}
-varying vec3 vW; varying float vBreak; varying float vSwell;
+varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd;
 void main() {
   vec2 wp;
   if (uSkirt > 0.5) { wp = position.xz + uCamPos.xz; }
@@ -122,7 +122,16 @@ void main() {
     y = max(y * smoothstep(-4.0, 25.0, sd), R * (1.0 - smoothstep(10.0, 45.0, sd)) + y * smoothstep(10.0, 45.0, sd));
   }
   vec3 P = vec3(wp.x + disp.x, y, wp.y + disp.z);
-  vW = P; vBreak = sw.y; vSwell = disp.y;
+  vW = P; vBreak = sw.y; vSwell = disp.y; vSd = sd;
+  // normals: swell analytically, shore waves from the slope along the shore distance field
+  vec3 n = swellNormal(wp, uTime, att);
+  float ex = 3.0;
+  vec2 gsd = vec2(shoreSD(wp + vec2(ex, 0.0)) - sd, shoreSD(wp + vec2(0.0, ex)) - sd) / ex;
+  float sl = shoreWaveSlope(wp, uTime, sd, depth);
+  n.xz -= gsd * sl;
+  if (sd < 45.0) n = mix(n, vec3(0.0, 1.0, 0.0), (1.0 - smoothstep(-4.0, 25.0, sd)) * 0.7);
+  vN = n;
+  vFlow = normalize(gsd + 1e-5);
   gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.0);
 }`;
 
@@ -133,22 +142,17 @@ ${WAVES_GLSL}
 uniform sampler2D uDetailA; uniform sampler2D uDetailB; uniform sampler2D uFoam;
 uniform sampler2D uRipple; uniform vec4 uRippleXform;  // origin xz, 1/size, radius
 uniform vec3 uInner;
-varying vec3 vW; varying float vBreak; varying float vSwell;
-float seaAt(vec2 p) { return seaHeight(p, uTime, terrainH(p), shoreSD(p)); }
+varying vec3 vW; varying float vBreak; varying float vSwell; varying vec3 vN; varying vec2 vFlow; varying float vSd;
 void main() {
   vec3 P = vW;
   if (uInner.z > 0.0 && all(lessThan(abs(P.xz - uInner.xy), vec2(uInner.z - 0.02)))) discard;
   float hT = terrainH(P.xz);
   float th = P.y - hT;                 // water thickness above the ground
   if (th < 0.0) discard;
-  float sd = shoreSD(P.xz);
+  float sd = vSd;
   vec3 toCam = uCamPos - P; float dist = length(toCam); vec3 V = toCam / dist;
   // ---- normal: wave field by finite differences + two scrolling detail layers + player ripples
-  float e = clamp(dist * 0.003, 0.15, 4.0);
-  float h0 = P.y;
-  float hx = seaAt(P.xz + vec2(e, 0.0)), hz = seaAt(P.xz + vec2(0.0, e));
-  float hc = seaAt(P.xz);
-  vec3 N = normalize(vec3(hc - hx, e, hc - hz));
+  vec3 N = normalize(vN);
   float dfade = 1.0 - smoothstep(60.0, 900.0, dist);
   vec2 da = texture2D(uDetailA, P.xz / 9.0 + uTime * vec2(0.021, -0.034)).xy * 2.0 - 1.0;
   vec2 db = texture2D(uDetailB, P.xz / 3.1 + uTime * vec2(-0.045, 0.03)).xy * 2.0 - 1.0;
@@ -162,7 +166,7 @@ void main() {
   vec2 rg = vec2(texture2D(uRipple, ruv - tx).r - texture2D(uRipple, ruv + tx).r, texture2D(uRipple, ruv - tx.yx).r - texture2D(uRipple, ruv + tx.yx).r) * 6.0 * rk;
   N = normalize(N + vec3(det.x, 0.0, det.y) * 0.22 + vec3(rg.x, 0.0, rg.y) * 1.6);
   float NdV = max(dot(N, V), 0.0);
-  float F = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
+  float F = 0.02 + 0.98 * pow(clamp(1.0 - NdV, 0.0, 1.0), 5.0);
   vec2 wuv = worldUV(P.xz);
   float shadow = texture2D(uBakeTex, wuv).g;
   // ---- reflection: the sky (same model as the dome), with a horizon lift
@@ -190,8 +194,7 @@ void main() {
   trans *= 1.0 - F;
   // ---- foam
   vec2 flow = vec2(0.0);
-  float ex = 2.0;
-  flow = normalize(vec2(shoreSD(P.xz + vec2(ex, 0.0)) - sd, shoreSD(P.xz + vec2(0.0, ex)) - sd) + 1e-4); // points out to sea
+  flow = vFlow; // points out to sea
   vec3 swv = swash(P.xz, uTime);
   float tau = swv.y;
   float onBeach = 1.0 - smoothstep(4.0, 22.0, sd);
@@ -264,7 +267,7 @@ export function makeOcean(D, uniformsExtra) {
   const skirtU = { uLevelCenter: { value: new THREE.Vector2() }, uLevelS: { value: 1 }, uLevelHalf: { value: 1 }, uSkirt: { value: 1 }, uInner: { value: new THREE.Vector3(0, 0, -1) } };
   mk(skirtGeometry(outer, 80000), skirtU);
   return {
-    group, foamTex: foam,
+    group, foamTex: foam, detailTex: detailA,
     update(cam) {
       levels.forEach(({ s, lu }, L) => {
         lu.uLevelCenter.value.set(Math.round(cam.x / (2 * s)) * 2 * s, Math.round(cam.z / (2 * s)) * 2 * s);

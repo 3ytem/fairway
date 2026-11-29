@@ -63,6 +63,7 @@ float fbm2(vec2 p) { return vnoise(p) * 0.5 + vnoise(p * 2.03 + 7.1) * 0.25 + vn
 // sample a layer with anti-tiling: two scales blended by low-frequency noise
 vec4 samp(sampler2DArray t, vec2 uv, float layer, float m) {
   vec4 a = texture(t, vec3(uv, layer));
+  if (m < 0.02) return a;
   vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * uv * 0.37 + 0.31;
   vec4 b = texture(t, vec3(uv2, layer));
   return mix(a, b, m);
@@ -121,10 +122,8 @@ export async function makeTerrain(D, asset, extraUniforms) {
           if (uInner.z > 0.0 && all(lessThan(abs(vFwWorld.xz - uInner.xy), vec2(uInner.z - 0.02)))) discard;`)
         .replace('#include <map_fragment>', `
           vec3 P = vFwWorld;
-          float eps = 1.2;
-          vec3 Ng = normalize(vec3(terrainH(P.xz - vec2(eps, 0.0)) - terrainH(P.xz + vec2(eps, 0.0)), 2.0 * eps,
-                                   terrainH(P.xz - vec2(0.0, eps)) - terrainH(P.xz + vec2(0.0, eps))));
-          Ng = normalize(mix(Ng, normalize(vTerrN), smoothstep(150.0, 600.0, length(P - uCamPos))));
+          vec3 Ng = normalize(vTerrN);
+          float camD = length(P - uCamPos);
           vec2 wuv = worldUV(P.xz);
           vec4 msk = texture2D(uMaskTex, wuv);
           vec4 bk = texture2D(uBakeTex, wuv);
@@ -132,7 +131,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           float slope = 1.0 - Ng.y;
           float macro = fbm2(P.xz * 0.012);
           float mid = fbm2(P.xz * 0.09);
-          float m1 = smoothstep(0.35, 0.65, fbm2(P.xz * 0.02 + 3.0));
+          float m1 = smoothstep(0.35, 0.65, fbm2(P.xz * 0.02 + 3.0)) * (1.0 - smoothstep(250.0, 400.0, camD));
           // ---- layer weights
           float rockW = smoothstep(0.26, 0.42, slope + (macro - 0.5) * 0.12);
           float cliffW = rockW * smoothstep(12.0, 30.0, P.y);
@@ -181,7 +180,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
             cc = mix(cc, ov, 0.45);
             float band = fbm2(vec2(P.y * 0.07, (P.x + P.z) * 0.002));
             cc *= mix(vec3(0.82, 0.78, 0.74), vec3(1.05, 0.94, 0.82), band);
-            cc = mix(cc, vec3(dot(cc, vec3(0.33))), 0.35);
+            cc = mix(cc, vec3(dot(cc, vec3(0.33))), 0.55) * vec3(1.02, 0.98, 0.92);
             col += cc * cliffW + bc * boulderW + mc * mossW;
             nT += cn * (cliffW + boulderW + mossW);
             rough += 0.86 * (cliffW + boulderW) + 0.8 * mossW;

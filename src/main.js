@@ -6,6 +6,7 @@ import { Character } from './player/character.js';
 import { World } from './world/world.js';
 import { ATM, atmUniforms, makeEnvMap, patchMaterial } from './world/atmosphere.js';
 import { Post } from './render/post.js';
+import { Clouds } from './render/clouds.js';
 import { AudioEngine } from './audio/audio.js';
 import { Ambience } from './audio/ambience.js';
 
@@ -20,7 +21,7 @@ const asset = (p) => `${import.meta.env.BASE_URL}${p}?v=${VER}`;
 const params = new URLSearchParams(location.search);
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.0));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // the post pass does tone mapping + gamma
 renderer.toneMapping = THREE.NoToneMapping;
@@ -41,7 +42,8 @@ const ctl = new Controller();
 const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
-let world, post;
+let world, post, clouds;
+const _camDir = new THREE.Vector3();
 
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
@@ -61,6 +63,8 @@ async function start() {
   scene.environment = makeEnvMap(renderer);
   world = await World.create(renderer, scene, asset, (p, m) => { status.textContent = m + '…'; });
   post = new Post(renderer);
+  if (params.has('scale')) { post.scale = +params.get('scale'); post.resize(innerWidth, innerHeight, renderer.getPixelRatio()); }
+  clouds = new Clouds(renderer, params.has('cloudscale') ? +params.get('cloudscale') : 0.4);
   status.textContent = 'Waking the traveler…';
   hero.onMaterial = (m) => { m.envMapIntensity = 1.0; patchMaterial(m, world.D.textures.bake, world.D.half, { key: 'hero', aoStrength: '0.0' }); };
   await hero.load(asset('models/traveler.glb'));
@@ -80,13 +84,14 @@ async function start() {
   hero.onStroke = () => { audio.swimStroke(); world.interact.splash(ctl.pos.x, ctl.pos.z, 0.8, 0.5); };
   status.textContent = 'Click to begin';
   let last = performance.now(), fpsT = 0, frames = 0, fps = 0;
+  let perfT = 0, perfN = 0, perfSum = 0;
   const wind = new THREE.Vector3(1.4, 0, 0.5);
-  window.__fw = { ctl, cam, world, hero, camera };
+  window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags: { clouds: true } };
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (input.hit('KeyM') && audio.ctx) showToast(audio.toggleMusic() ? 'Music on' : 'Music off', 2);
-    world.update(dt, camera.position);
+    world.update(dt, camera.position, camera.getWorldDirection(_camDir), ctl.pos);
     ctl.update(dt, input, cam, world);
     for (const e of ctl.events) {
       if (e === 'jump') audio.jump();
@@ -108,11 +113,20 @@ async function start() {
     sun.target.position.set(fx, ctl.pos.y, fz);
     sun.position.set(fx + sd.x * 120, ctl.pos.y + sd.y * 120, fz + sd.z * 120);
     input.endFrame();
-    post.render(scene, camera, now / 1000);
+    post.render(scene, camera, now / 1000, (rt) => { if (window.__fw.flags.clouds) clouds.render(rt, camera); });
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) toast.classList.remove('on'); }
     frames++; fpsT += dt;
     if (fpsT > 0.5) { fps = Math.round(frames / fpsT); frames = 0; fpsT = 0; }
-    hud.textContent = `${fps} fps${ctl.swimming ? ' · swimming' : ctl.wadeDepth > 0.2 ? ' · wading' : ''}${audio.ctx ? '' : ' · click for sound'}`;
+    // dynamic resolution: hold ~60 fps by trading render resolution
+    perfSum += dt; perfN++; perfT += dt;
+    if (perfT > 1.5 && !params.has('scale')) {
+      const avg = perfSum / perfN; perfT = perfSum = perfN = 0;
+      let sc = post.scale;
+      if (avg > 1 / 50 && sc > 0.55) sc = Math.max(0.55, sc - 0.1);
+      else if (avg < 1 / 58 && sc < 1) sc = Math.min(1, sc + 0.05);
+      if (sc !== post.scale) { post.scale = sc; post.resize(innerWidth, innerHeight, renderer.getPixelRatio()); }
+    }
+    hud.textContent = `${fps} fps · ${Math.round(post.scale * 100)}%${ctl.swimming ? ' · swimming' : ctl.wadeDepth > 0.2 ? ' · wading' : ''}${audio.ctx ? '' : ' · click for sound'}`;
   });
 }
 start().catch((e) => { console.error(e); status.textContent = 'Failed to load: ' + e.message; });

@@ -68,7 +68,7 @@ export class Character {
     const name = m.name || '';
     const cloth = { M_Coat: 'wool', M_Cape: 'wool', M_Scarf: 'knit', M_Trousers: 'wool', M_Felt: 'felt', M_Canvas: 'canvas', M_Blanket: 'knit' };
     const leather = ['M_Leather', 'M_LeatherDk', 'M_Sole'];
-    const nm = new THREE.MeshStandardMaterial({ name, color: m.color.clone(), roughness: m.roughness ?? 0.8, metalness: m.metalness ?? 0, vertexColors: true });
+    const nm = new THREE.MeshStandardMaterial({ name, color: m.color.clone(), roughness: m.roughness ?? 0.8, metalness: m.metalness ?? 0, vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
     if (cloth[name]) { const t = clothDetail(cloth[name]); nm.normalMap = t.normal; nm.normalScale.set(0.6, 0.6); nm.roughnessMap = t.rough; nm.roughness = 1; }
     if (leather.includes(name)) { const t = clothDetail('leather'); nm.normalMap = t.normal; nm.normalScale.set(0.45, 0.45); nm.roughnessMap = t.rough; nm.roughness = 0.95; }
     if (name === 'M_Skin') nm.roughness = 0.62;
@@ -97,7 +97,7 @@ export class Character {
   playOne(name, k = 1, dur) {
     const a = this.actions[name]; if (!a) return;
     a.reset(); a.play();
-    this.one = { name, t: 0, dur: dur ?? a.getClip().duration, k: Math.min(1, k) };
+    this.one = { name, t: 0, dur: dur ?? a.getClip().duration, k: Math.min(1, k), fin: name === 'run_stop' ? 0.18 : 0.09 };
   }
 
   // ctl: Controller, ctx: { dt, world, camYaw, camPitch, wind }
@@ -142,14 +142,14 @@ export class Character {
       const rk = THREE.MathUtils.smoothstep(sp, 2.3, 4.3);
       T.idle = 1 - wk; T.walk = wk * (1 - rk); T.run = wk * rk;
     }
-    const rate = air ? 12 : ctl.events.includes('land') ? 30 : 7.5;
+    const rate = air ? 11 : 8;
     for (const n of BASE) this.w[n] += (T[n] - this.w[n]) * (1 - Math.exp(-dt * rate));
 
     // one-shot envelope
     let oneW = 0;
     if (this.one) {
       const o = this.one; o.t += dt;
-      const fin = Math.min(1, o.t / 0.06), fout = 1 - THREE.MathUtils.smoothstep(o.t, o.dur * 0.55, o.dur);
+      const fin = THREE.MathUtils.smoothstep(o.t, 0, o.fin), fout = 1 - THREE.MathUtils.smoothstep(o.t, o.dur * 0.5, o.dur);
       oneW = Math.max(0, fin * fout * o.k);
       if (air || ctl.swimming) oneW = 0;
       if (o.t >= o.dur || (air && o.t > 0.1)) this.one = null;
@@ -215,10 +215,10 @@ export class Character {
       const camFwdYaw = ctx.camYaw + Math.PI;  // camera looks opposite its offset direction
       let rel = Math.atan2(Math.sin(camFwdYaw - ctl.yaw), Math.cos(camFwdYaw - ctl.yaw));
       const wLook = ctl.swimming || air ? 0 : THREE.MathUtils.lerp(1, 0.25, Math.min(1, sp / 4));
-      const yawT = Math.abs(rel) > 2.4 ? 0 : THREE.MathUtils.clamp(rel, -1.1, 1.1) * wLook;
+      const yawT = THREE.MathUtils.clamp(rel, -1.0, 1.0) * wLook * (1 - THREE.MathUtils.smoothstep(Math.abs(rel), 1.7, 2.6));
       const pitchLook = THREE.MathUtils.clamp((ctx.camPitch ?? 0) * 0.6 - 0.05, -0.35, 0.4) * wLook;
-      this.look.yaw += (yawT - this.look.yaw) * (1 - Math.exp(-dt * 4));
-      this.look.pitch += (pitchLook - this.look.pitch) * (1 - Math.exp(-dt * 4));
+      this.look.yaw += (yawT - this.look.yaw) * (1 - Math.exp(-dt * 3));
+      this.look.pitch += (pitchLook - this.look.pitch) * (1 - Math.exp(-dt * 3));
       const up = new V3(0, 1, 0);
       this.rotWorld('chest', up, this.look.yaw * 0.2);
       this.rotWorld('neck', up, this.look.yaw * 0.35);
@@ -261,16 +261,19 @@ export class Character {
       const a = new V3(); foot.getWorldPosition(a);
       const lift = a.y - ctl.pos.y;                       // how high the clip holds the ankle
       const g = world.groundHeight(a.x, a.z);
-      res[s] = { a, dy: (g - ctl.pos.y) * k, lift };
+      const plant = 1 - THREE.MathUtils.smoothstep(lift, 0.1, 0.22);
+      res[s] = { a, dy: THREE.MathUtils.clamp(g - ctl.pos.y, -0.35, 0.35) * k * plant, lift };
     }
     // lower the hips so the lower foot can reach; keep the body from floating on slopes
     const hipDrop = THREE.MathUtils.clamp(Math.min(res.L.dy, res.R.dy, 0), -0.4, 0);
     this.ikHip = (this.ikHip ?? 0) + (hipDrop - (this.ikHip ?? 0)) * (1 - Math.exp(-dt * 12));
     if (Math.abs(this.ikHip) > 1e-4) this.moveWorld('hips', new V3(0, this.ikHip, 0));
+    this.ikLeg = this.ikLeg || { L: 0, R: 0 };
     for (const s of ['L', 'R']) {
       const want = res[s].dy - this.ikHip;
-      if (Math.abs(want) < 0.004) continue;
-      this.solveLeg(s, new V3(0, THREE.MathUtils.clamp(want, -0.3, 0.45), 0));
+      this.ikLeg[s] += (want - this.ikLeg[s]) * (1 - Math.exp(-dt * 16));
+      if (Math.abs(this.ikLeg[s]) < 0.006) continue;
+      this.solveLeg(s, new V3(0, THREE.MathUtils.clamp(this.ikLeg[s], -0.25, 0.4), 0));
     }
     // tilt the feet to the ground slope
     const n = world.groundNormal(ctl.pos.x, ctl.pos.z, new V3());
@@ -288,14 +291,15 @@ export class Character {
     th.getWorldPosition(H); sh.getWorldPosition(K); ft.getWorldPosition(A);
     const T = A.clone().add(deltaW);
     const a = H.distanceTo(K), b = K.distanceTo(A);
-    const d = THREE.MathUtils.clamp(H.distanceTo(T), Math.abs(a - b) + 1e-3, a + b - 1e-3);
+    const d = THREE.MathUtils.clamp(H.distanceTo(T), Math.abs(a - b) + 0.02, (a + b) * 0.995);
     // knee: change the interior angle
     const cur = new V3().subVectors(H, K).normalize().angleTo(new V3().subVectors(A, K).normalize());
     const want = Math.acos(THREE.MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
     let axis = new V3().crossVectors(new V3().subVectors(H, K), new V3().subVectors(A, K));
     if (axis.lengthSq() < 1e-8) axis.set(Math.cos(this.root.rotation.y), 0, -Math.sin(this.root.rotation.y));
     axis.normalize();
-    this.rotWorld(`shin.${s}`, axis, want - cur);
+    const dk = THREE.MathUtils.clamp(want - cur, -0.6, 0.6);
+    if (Math.abs(dk) > 1e-3) this.rotWorld(`shin.${s}`, axis, dk);
     // thigh: swing the new ankle onto the target line
     ft.getWorldPosition(A);
     const from = A.clone().sub(H).normalize(), to = T.clone().sub(H).normalize();

@@ -87,20 +87,21 @@ export function generate(seed = 7, onProgress = () => {}) {
     const rc = rockCoast(x);
     if (rc > 0) low += rc * (14 + 9 * B.fbm(x * 0.01, z * 0.01, 3)) * smoothstep(-0.002, 0.018, e);
     // plateau with a sheer cliff wall (gentle ramp in the far west so it can be climbed)
-    const gull = 9 * nC(x * 0.03, z * 0.022);
-    const W = mix(240, 13, smoothstep(-780, -560, x));
+    const gull = 9 * nC(x * 0.03, z * 0.022) + 22 * nA(x * 0.011 + 3.0, z * 0.011) + 7 * nB(x * 0.06, z * 0.05);
+    const W = mix(240, 42, smoothstep(-780, -560, x));
     const f1 = cliffZ(x) - z + gull;
     const P1 = smoothstep(0, W, f1);
     const f2 = (x - headX(z) + gull) * smoothstep(780, 640, z) * smoothstep(190, 300, Math.hypot(x - 1260, z - 860));
-    const P2 = smoothstep(0, 15, f2);
-    let P = Math.max(P1, P2) * smoothstep(-0.004, 0.013, e);
+    const P2 = smoothstep(0, 34, f2);
+    let P = Math.max(P1, P2) * smoothstep(-0.006, 0.03, e);
     let h = low;
     if (P > 0) {
       const hp = plateauH(x, z);
       h = mix(low, Math.max(low, hp), P);
       // strata ledges on the cliff faces
       const cl = 4 * P * (1 - P);
-      h += (Math.round(h / 8.5) * 8.5 - h) * 0.4 * cl;
+      h += (Math.round(h / 7.5) * 7.5 - h) * 0.55 * cl;
+      h += 4.0 * cl * nA(x * 0.05, z * 0.05);
     }
     return { h, e, P };
   }

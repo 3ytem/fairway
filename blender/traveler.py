@@ -58,13 +58,16 @@ mat('M_Leather',   srgb('#6a442a'), 0.62)
 mat('M_LeatherDk', srgb('#3a271a'), 0.55)
 mat('M_Trousers',  srgb('#4b4838'), 0.95)
 mat('M_Felt',      srgb('#6f604c'), 0.95)
-mat('M_Skin',      srgb('#c08d6e'), 0.6)
-mat('M_Eye',       srgb('#20140e'), 0.15)
+mat('M_Skin',      srgb('#b07c5c'), 0.62)
+mat('M_Eye',       srgb('#4a3624'), 0.2)
+mat('M_EyeWhite',  srgb('#d9d0c2'), 0.25)
+mat('M_Pupil',     srgb('#0b0806'), 0.1)
 mat('M_Hair',      srgb('#3b291c'), 0.85)
 mat('M_Canvas',    srgb('#a99a77'), 0.95)
 mat('M_Blanket',   srgb('#8a7458'), 0.97)
 mat('M_Wood',      srgb('#6e4c2f'), 0.7)
 mat('M_Brass',     srgb('#b48c48'), 0.35, 1.0)
+mat('M_Lens',      srgb('#1d2a2c'), 0.05, 0.3)
 mat('M_Glass',     srgb('#f3c983'), 0.1, 0.0, emit=srgb('#ffb45a'))
 mat('M_Sole',      srgb('#241a13'), 0.8)
 
@@ -317,8 +320,14 @@ def build_head():
             # eye sockets
             for s, e in EYE.items():
                 d = (V((p.x, p.y, p.z)) - e).length
-                if d < 0.022 and sa < 0:
-                    p += V((0, 1, 0)) * 0.008 * (1 - d / 0.022) ** 2
+                if d < 0.026 and sa < 0:
+                    p += V((0, 1, 0)) * 0.011 * (1 - d / 0.026) ** 2
+            # brow ridge over the eyes and a little bridge between them
+            if sa < -0.3:
+                p.y -= 0.006 * smooth(1.703, 1.716, z) * smooth(1.735, 1.718, z) * (1 - smooth(0.045, 0.07, abs(p.x)))
+            # cheekbones under the eyes (hidden by the scarf below)
+            if sa < -0.2 and abs(ca) > 0.3:
+                p.x *= 1.0 + 0.04 * smooth(1.67, 1.69, z) * smooth(1.71, 1.69, z)
             pts.append(p)
         rings.append(pts)
     bm = loft(rings, True, False, True)
@@ -328,20 +337,35 @@ def build_head():
     bm = tube(nose, [0.006, 0.008, 0.0105, 0.009], n=8, hint=V((1, 0, 0)), cap1=True, ry_scale=0.9)
     new_obj('Nose', bm, 'M_Skin', ('rigid', 'head'), [('sub', 1)])
     for s, e in EYE.items():
-        new_obj(f'Eye.{S[s]}', sphere(e + V((0, 0.0015, 0)), 0.0108, 10, 7), 'M_Eye', ('rigid', 'head'))
-        brow = [e + V((s * -0.014, -0.005, 0.0155)), e + V((s * 0.0, -0.007, 0.019)), e + V((s * 0.015, -0.002, 0.016))]
-        new_obj(f'Brow.{S[s]}', tube(brow, [0.0025, 0.0035, 0.002], n=6, cap0=True, cap1=True, ry_scale=0.6), 'M_Hair', ('rigid', 'head'))
+        c = e + V((0, 0.0085, 0))
+        new_obj(f'Eye.{S[s]}', sphere(c, 0.0108, 12, 9), 'M_EyeWhite', ('rigid', 'head'))
+        # iris and pupil sit on the front of the eyeball, looking slightly down the road ahead
+        fwd = V((s * -0.12, -1, -0.08)).normalized()
+        iris = c + fwd * 0.0096
+        new_obj(f'Iris.{S[s]}', sphere(iris, 0.0052, 10, 6, (1, 0.35, 1)), 'M_Eye', ('rigid', 'head'))
+        new_obj(f'Pupil.{S[s]}', sphere(iris + fwd * 0.0018, 0.0024, 8, 5, (1, 0.3, 1)), 'M_Pupil', ('rigid', 'head'))
+        # upper eyelid: a skin hood over the top of the eye, a little squint
+        lid = []
+        for k in range(7):
+            u = k / 6
+            ang = math.radians(-70 + 140 * u)
+            lid.append(c + V((math.sin(ang) * 0.0125, -math.cos(ang) * 0.0125 - 0.001, 0.0045 + 0.0035 * math.cos(ang * 0.8))))
+        new_obj(f'Lid.{S[s]}', tube(lid, [0.0026, 0.0034, 0.0038, 0.0038, 0.0038, 0.0034, 0.0026], n=6, hint=V((0, 0, 1)), cap0=True, cap1=True), 'M_Skin', ('rigid', 'head'))
+        lower = [c + V((s * -0.011, -0.006, -0.008)), c + V((0, -0.0095, -0.0105)), c + V((s * 0.011, -0.006, -0.0075))]
+        new_obj(f'LowLid.{S[s]}', tube(lower, [0.0016, 0.0022, 0.0016], n=5, cap0=True, cap1=True), 'M_Skin', ('rigid', 'head'))
+        brow = [e + V((s * -0.016, -0.007, 0.0145)), e + V((s * -0.004, -0.0105, 0.0195)), e + V((s * 0.009, -0.0095, 0.0205)), e + V((s * 0.019, -0.004, 0.0165))]
+        new_obj(f'Brow.{S[s]}', tube(brow, [0.0032, 0.0042, 0.0038, 0.0022], n=6, cap0=True, cap1=True, ry_scale=0.55), 'M_Hair', ('rigid', 'head'))
     for s_ in (1, -1):
         new_obj(f'Ear.{S[s_]}', sphere(V((s_ * 0.071, 0.014, 1.688)), 0.018, 10, 7, (0.4, 0.75, 1.2)), 'M_Skin', ('rigid', 'head'), [('sub', 1)])
     # hair: shaggy band at the back/sides under the hat brim
     rings = []
-    for k, z in enumerate([1.625, 1.655, 1.695, 1.735, 1.768]):
+    for k, z in enumerate([1.6, 1.64, 1.685, 1.73, 1.765]):
         rx, ryf, ryb = head_rf(z)
         pts = []
         for j in range(19):
-            a = math.radians(28 + 124 * j / 18)  # the back of the head only
+            a = math.radians(-22 + 224 * j / 18)  # sides and back, temples left bare
             ca, sa = math.cos(a), math.sin(a)
-            off = 0.008 + 0.004 * noise.noise(V((ca * 4, sa * 4, z * 30)))
+            off = 0.009 + 0.005 * noise.noise(V((ca * 4, sa * 4, z * 30))) + 0.004 * max(0.0, -sa)
             p = V(((rx + off) * ca, (ryb + off) * sa, z))
             if k == 0:  # ragged lower edge
                 p.z += 0.012 * noise.noise(V((j * 0.9, 0, 3)))
@@ -375,6 +399,18 @@ def build_hat():
     rings = [ring_pts(V((0, 0.006, base_z + dz)), V((1, 0, 0)), V((0, 1, 0)), 0.1075 - dz * 0.05, 0.1255 - dz * 0.05, 28) for dz in (0.002, 0.03)]
     bm = loft(rings, True)
     new_obj('HatBand', bm, 'M_Leather', ('rigid', 'head'), [('solid', 0.004, 1)])
+    # brass goggles pushed up onto the hat band, front-left
+    for k, dx in enumerate((-0.036, 0.036)):
+        cx = 0.018 + dx
+        ang = math.atan2(cx, 0.125)
+        cpos = V((math.sin(ang) * 0.111, -math.cos(ang) * 0.121 + 0.006, base_z + 0.05))
+        nrm = V((math.sin(ang), -math.cos(ang), 0.12)).normalized()
+        a1, b1 = perp_frame(nrm, V((0, 0, 1)))
+        rim = [cpos - nrm * 0.004, cpos + nrm * 0.012]
+        new_obj(f'GoggleRim{k}', tube(rim, [0.022, 0.022], n=14, hint=V((0, 0, 1)), cap0=False, cap1=False), 'M_Brass', ('rigid', 'head'), [('solid', 0.003, 1)])
+        new_obj(f'GoggleLens{k}', sphere(cpos + nrm * 0.01, 0.0195, 12, 6, (1, 1, 0.6)), 'M_Lens', ('rigid', 'head'))
+    bridge = [V((-0.0, -0.128, base_z + 0.052)), V((0.018, -0.132, base_z + 0.055)), V((0.036, -0.128, base_z + 0.052))]
+    new_obj('GoggleBridge', tube(bridge, 0.0035, n=6), 'M_Brass', ('rigid', 'head'))
     # brim: droops front and back, slightly rolled up at the sides, with a soft wave
     rings = []
     for i, rr in enumerate([0.0, 0.25, 0.5, 0.75, 1.0]):
@@ -383,8 +419,7 @@ def build_hat():
             a = TAU * j / 40
             ca, sa = math.cos(a), math.sin(a)
             rx = mix(0.103, 0.295, rr); ry = mix(0.121, 0.31, rr)
-            z = base_z + 0.003 - rr ** 1.6 * (0.042 * sa * sa - 0.012 * ca * ca) - 0.006 * rr * math.sin(5 * a + 1.3) * rr
-            if sa < 0: z -= 0.012 * rr ** 2 * (-sa)  # a touch more droop over the eyes
+            z = base_z + 0.006 - rr ** 1.6 * ((0.03 if sa > 0 else 0.016) * sa * sa - 0.014 * ca * ca) - 0.006 * rr * math.sin(5 * a + 1.3) * rr
             pts.append(V((rx * ca, 0.006 + ry * sa, z)))
         rings.append(pts)
     bm = loft(rings, True)
@@ -579,22 +614,23 @@ def build_cape():
     rings = []
     for i in range(rows):
         t = i / (rows - 1)
-        z = mix(1.495, 1.095, t)
+        z = mix(1.50, 1.09, t)
         pts = []
         for j in range(40):
             a = TAU * j / 40
             ca, sa = math.cos(a), math.sin(a)
-            # spreads over the shoulders then falls; wider at the sides
-            rx = mix(0.105, 0.285, smooth(0.0, 0.62, t)) + 0.018 * t
-            ryf = mix(0.098, 0.168, smooth(0.0, 0.45, t)) + 0.02 * t
-            ryb = mix(0.105, 0.18, smooth(0.0, 0.45, t)) + 0.02 * t
+            # follows the shoulder slope from the collar to the shoulder point, then drapes
+            sh = smooth(1.50, 1.395, z)
+            rx = 0.104 + 0.150 * sh + 0.032 * smooth(1.395, 1.09, z)
+            ryf = 0.098 + 0.066 * smooth(1.50, 1.38, z) + 0.022 * smooth(1.38, 1.09, z)
+            ryb = 0.104 + 0.072 * smooth(1.50, 1.38, z) + 0.024 * smooth(1.38, 1.09, z)
             ry = ryf if sa < 0 else ryb
             folds = 1 + (0.03 * math.sin(a * 11 + 1.0) + 0.018 * math.sin(a * 6 + 0.3)) * t ** 1.5
             zz = z
             if i == rows - 1:
                 zz += 0.012 * math.sin(a * 7 + 0.9)
-            # shoulders: lift the cape where it sits on the shoulders
-            zz -= 0.015 * (abs(ca) ** 2) * smooth(0.0, 0.3, t) * (1 - smooth(0.4, 1.0, t))
+            # the sides hang a touch lower over the arms
+            zz -= 0.018 * (abs(ca) ** 2) * smooth(0.25, 1.0, t)
             pts.append(V((rx * ca * folds, 0.006 + ry * sa * folds, zz)))
         rings.append(pts)
     bm = loft(rings, True)
@@ -616,11 +652,11 @@ def arm_path(s, a, b, k):
 
 def build_arms():
     for s, L in S.items():
-        sh = bhead(f'upper_arm.{L}') + V((-s * 0.03, 0, 0.012))
+        sh = bhead(f'upper_arm.{L}') + V((-s * 0.028, 0, -0.012))
         el = bhead(f'forearm.{L}')
         wr = bhead(f'hand.{L}')
         path = [sh, sh.lerp(el, 0.33), sh.lerp(el, 0.66), el, el.lerp(wr, 0.33), el.lerp(wr, 0.66), wr + (wr - el).normalized() * -0.01]
-        radii = [0.072, 0.066, 0.061, 0.057, 0.053, 0.052, 0.056]
+        radii = [0.062, 0.062, 0.059, 0.056, 0.053, 0.052, 0.056]
         def rf(a, t):
             return 1 + 0.025 * math.sin(a * 5 + t * 9) * (1 - abs(t - 0.5) * 2) + 0.01 * noise.noise(V((math.cos(a), math.sin(a), t * 6)))
         bm = tube(path, radii, n=16, hint=V((-s, 0, 0)), rfun=rf)
