@@ -30,6 +30,10 @@ export class UI {
     this.pause.appendChild(card);
     this.render();
     this.whisperEl = document.getElementById('whisper');
+    this.promptEl = document.createElement('div');
+    this.promptEl.style.cssText = 'position:fixed;left:50%;top:62%;transform:translateX(-50%);opacity:0;transition:opacity .5s;pointer-events:none';
+    this.promptEl.innerHTML = '<svg viewBox="0 0 40 40" width="40" height="40" style="stroke:#f3ead6;fill:rgba(20,20,20,0.15);stroke-width:2;filter:drop-shadow(0 1px 5px rgba(0,0,0,.5))"><rect x="5" y="5" width="30" height="30" rx="6"/><path d="M16 27V13h9M16 20h7" fill="none"/></svg>';
+    document.body.appendChild(this.promptEl);
   }
   render() {
     [...this.pause.querySelectorAll('.ctl')].forEach((c, i) => {
@@ -39,6 +43,7 @@ export class UI {
   }
   save() { localStorage.setItem(KEY, JSON.stringify(this.s)); }
   showPause(on) { this.pause.classList.toggle('hidden', !on); }
+  prompt(on) { if (on !== this._pr) { this._pr = on; this.promptEl.style.opacity = on ? '0.8' : '0'; } }
   // whisper: 'move' (WASD keys) or 'look' (mouse)
   whisper(kind) {
     const svg = kind === 'move'

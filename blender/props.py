@@ -82,7 +82,7 @@ def tex_rope(size):
     return col, 0.7 * tw + 0.3 * n, 0.88 + 0.06 * n
 
 TX = {}
-for name, fn, s in [('staves', lambda z: tex_planks(z, '#6a4a2b', '#2a1b10', 16, 3, 1, 0.35), 2.6),
+for name, fn, s in [('staves', lambda z: tex_planks(z, '#6a4a2b', '#2a1b10', 16, 3, 0, 0.35), 2.6),
                     ('boards', lambda z: tex_planks(z, '#7a5a38', '#2d1f12', 5, 7, 0, 0.3), 2.4),
                     ('lid', lambda z: tex_planks(z, '#6e4f30', '#2a1b10', 6, 11, 0, 0.4), 2.4),
                     ('iron', tex_iron, 3.0), ('burlap', tex_burlap, 2.0), ('rope', tex_rope, 2.0)]:
@@ -354,7 +354,7 @@ if 'render' in ARGS:
     cam = bpy.data.objects.new('Cam', bpy.data.cameras.new('Cam')); scene.collection.objects.link(cam); scene.camera = cam
     cam.data.lens = 35
     cx = x / 2
-    cam.location = (cx, -x * 0.62, x * 0.16)
+    cam.location = (cx, -x * 0.95, x * 0.2)
     d = (V((cx, 0, 0.4)) - cam.location).normalized(); cam.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
     scene.render.filepath = os.path.join(PREV, 'props.png'); bpy.ops.render.render(write_still=True)
 print('DONE')

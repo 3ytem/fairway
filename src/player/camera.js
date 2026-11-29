@@ -17,23 +17,24 @@ export class OrbitCam {
     const moved = Math.abs(input.mouseDX) + Math.abs(input.mouseDY) > 0;
     this.yaw -= input.mouseDX * sens;
     this.pitch = THREE.MathUtils.clamp(this.pitch + input.mouseDY * sens, player.swimming ? -0.08 : -0.55, 1.25);
-    if (input.wheel) this.distT = THREE.MathUtils.clamp(this.distT * (1 + input.wheel * 0.12), 2.2, 11);
+    if (input.wheel) this.distT = THREE.MathUtils.clamp(this.distT * (1 + input.wheel * 0.12), this.override ? 18 : 2.2, this.override ? 90 : 11);
     this.dist += (this.distT - this.dist) * (1 - Math.exp(-dt * 8));
     // gentle auto-follow when the player moves and has not touched the mouse for a while
     this.idleT = moved ? 0 : this.idleT + dt;
     const sp = Math.hypot(player.vel.x, player.vel.z);
-    if (this.idleT > 1.6 && sp > 1.0 && !player.swimming) {
+    if (this.idleT > 1.6 && sp > 1.0 && !player.swimming && !this.override) {
       const behind = Math.atan2(-player.vel.x, -player.vel.z);
       let d = behind - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
       this.yaw += d * (1 - Math.exp(-dt * 0.35 * Math.min(1, (this.idleT - 1.6))));
     }
     // focus follows the head with a little lag (vertical lag is stronger to soften jumps)
-    const target = player.pos.clone(); target.y += player.swimming ? 0.55 : 1.45;
+    const target = this.override?.target ? this.override.target.clone() : player.pos.clone();
+    if (!this.override?.target) target.y += player.swimming ? 0.55 : 1.45;
     const k = 1 - Math.exp(-dt * 12), ky = 1 - Math.exp(-dt * 6);
     this.focus.x += (target.x - this.focus.x) * k;
     this.focus.z += (target.z - this.focus.z) * k;
     this.focus.y += (target.y - this.focus.y) * ky;
-    if (this.focus.distanceToSquared(target) > 100) this.focus.copy(target);
+    if (this.focus.distanceToSquared(target) > (this.override ? 900 : 100)) this.focus.copy(target);
 
     const cp = Math.cos(this.pitch), sp2 = Math.sin(this.pitch);
     const dir = new THREE.Vector3(Math.sin(this.yaw) * cp, sp2, Math.cos(this.yaw) * cp);
@@ -52,6 +53,7 @@ export class OrbitCam {
     else this.camWater += (wsc - this.camWater) * (1 - Math.exp(-dt * (wsc > this.camWater ? 14 : 1.5)));
     const floor = Math.max(world.groundHeight(pos.x, pos.z) + 0.35, (isFinite(this.camWater) ? this.camWater : -1e9) + 0.75);
     if (pos.y < floor) pos.y = floor;
+    this.collideHook?.(this.focus, pos);
     this.cam.position.copy(pos);
     // look slightly above the head so the horizon sits higher in frame
     const look = this.focus.clone(); look.y += 0.25 + Math.max(0, -this.pitch) * 0.6;

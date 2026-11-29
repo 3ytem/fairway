@@ -99,6 +99,7 @@ export class AudioEngine {
     else if (surface === 'wetsand') this.shot('step_sand', { vol: 0.65 * w, rate: 0.82, lp: 3500, pan });
     else if (surface === 'grass') this.shot('step_sand', { vol: 0.55 * w, rate: 1.18, lp: 3200, pan });
     else if (surface === 'gravel') this.shot('step_gravel', { vol: 0.7 * w, rate: 1.0, pan });
+    else if (surface === 'wood') this.shot('step_stone', { vol: 0.55 * w, rate: 0.72, lp: 2600, pan });
     else this.shot('step_stone', { vol: 0.65 * w, rate: 1.0, pan });
     if (speed > 3.5 && Math.random() < 0.35) this.shot('gear', { vol: 0.25, pan: -pan });
   }

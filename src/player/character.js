@@ -10,7 +10,7 @@ import { clothDetail } from './clothTextures.js';
 //     head look toward where the player looks, breathing that deepens after running, foot IK on slopes,
 //  4. spring bones: scarf tail, lantern, coat tail.
 const CLIP_SPEED = { walk: 1.5, run: 4.6, wade: 1.15 };
-const BASE = ['idle', 'walk', 'run', 'wade', 'swim', 'swim_idle', 'fall', 'jump', 'jump_run'];
+const BASE = ['idle', 'walk', 'run', 'wade', 'swim', 'swim_idle', 'fall', 'jump', 'jump_run', 'climb'];
 const ONESHOT = ['land', 'land_run', 'run_stop'];
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 const world_y = (ctl, p) => ctl.pos.y; // feet are measured against the root's ground height
@@ -132,7 +132,8 @@ export class Character {
 
     // ---------------------------------------------------------- base layer targets
     const T = Object.fromEntries(BASE.map((n) => [n, 0]));
-    if (ctl.swimming) { const k = THREE.MathUtils.smoothstep(sp, 0.25, 1.0); T.swim = k; T.swim_idle = 1 - k; }
+    if (ctx.force && this.actions[ctx.force]) { T[ctx.force] = 1; this.one = null; }
+    else if (ctl.swimming) { const k = THREE.MathUtils.smoothstep(sp, 0.25, 1.0); T.swim = k; T.swim_idle = 1 - k; }
     else if (air) {
       const held = this.airClip === 'jump_run' ? 0.7 : 0.45;
       if (ctl.vel.y > -2.5 && ctl.airT < held) T[this.airClip] = 1; else T.fall = 1;
@@ -229,11 +230,12 @@ export class Character {
     }
 
     // foot IK: plant feet on slopes and steps
-    if (ctx.world && this.ikEnabled !== false && (ground || ctl.wadeDepth > 0)) this.footIK(ctl, ctx.world, sp, dt);
+    if (this.actions.climb) this.actions.climb.timeScale = ctx.force === 'climb' ? (ctx.climbRate >= 0 ? 1 : -1) : 1;
+    if (!ctx.force && ctx.world && this.ikEnabled !== false && (ground || ctl.wadeDepth > 0)) this.footIK(ctl, ctx.world, sp, dt);
 
     this.updateSprings(dt, ctl, ctx.wind);
     this._world = ctx.world;
-    this.detectFootsteps(ctl);
+    if (!ctx.force) this.detectFootsteps(ctl);
     if (this.lanternMat) { const t = performance.now(); this.lanternMat.emissiveIntensity = 0.55 + 0.08 * Math.sin(t * 0.013) * Math.sin(t * 0.0071); }
   }
 

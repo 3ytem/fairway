@@ -194,6 +194,15 @@ for name, size, fn, strength in [
     ('hull', 1024, tex_hull, 2.6), ('cabin', 1024, tex_cabin, 2.6),
     ('cargo', 512, tex_cargo, 2.6)]:
     TX[name] = bake_texture(name, size, fn, strength)
+WOOD = os.path.join(ROOT, 'blender', 'tex_wood')
+def load_set(pid):
+    imgs = []
+    for suf, srgb in (('Diffuse', True), ('nor_gl', False), ('Rough', False)):
+        im = bpy.data.images.load(os.path.join(WOOD, f'{pid}_{suf}.jpg')); im.colorspace_settings.name = 'sRGB' if srgb else 'Non-Color'; im.pack(); imgs.append(im)
+    return tuple(imgs)
+TX['hull'] = load_set('weathered_brown_planks')
+TX['deck'] = load_set('planks_brown_10')
+TX['cabin'] = load_set('wood_planks_dirt')
 print('TEXTURES DONE')
 
 # ---------------------------------------------------------------- materials
@@ -963,7 +972,7 @@ door_parts.append(box('Door_Window', (CX1 + 0.08, DOOR_Y0 + 0.46, CZ0 + 1.58), (
 door = join(door_parts, 'Cabin_Door')
 door.data.transform(Matrix.Translation((-CX1 - 0.05, -(DOOR_Y0 + 0.46), -(CZ0 + 1.0))))
 door.location = (CX1 + 0.05, DOOR_Y0, CZ0 + 1.0)
-door.rotation_euler = (0, 0, math.radians(-152))
+door.rotation_euler = (0, 0, 0)
 cyl('Door_Handle', (0, 0.36, 0.02), 0.035, 0.09, M['brass'], 'X', 8, coll('Cabin'), parent=door)
 
 # roof, ceiling, beams
@@ -980,23 +989,10 @@ for sy in (-1, 1):
     add_tube(f'Roof_Rail_{sy}', [V((-6.3, sy * (CY + 0.08), CZ1 + 0.92)), V((-1.35, sy * (CY + 0.08), CZ1 + 0.92))], 0.04, M['hull'], coll('Cabin'), sides=6)
 add_tube('Roof_Rail_Aft', [V((-6.3, -(CY + 0.08), CZ1 + 0.92)), V((-6.3, CY + 0.08, CZ1 + 0.92))], 0.04, M['hull'], coll('Cabin'), sides=6)
 
-# glazed cupola
-CUP_X, CUP_Y = -4.05, 0.0
-for dx in (-0.55, 0.55):
-    for dy in (-0.48, 0.48):
-        box(f'Cupola_Post_{dx}_{dy}', (CUP_X + dx, CUP_Y + dy, CZ1 + 0.42), (0.08, 0.08, 0.55), M['cabin'], 0.008, coll('Cabin'))
-for dy in (-0.48, 0.48):
-    box(f'Cupola_Glass_{dy}', (CUP_X, CUP_Y + dy, CZ1 + 0.42), (1.02, 0.02, 0.46), M['window'], 0, coll('Cabin'))
-for dx in (-0.55, 0.55):
-    box(f'Cupola_GlassX_{dx}', (CUP_X + dx, CUP_Y, CZ1 + 0.42), (0.02, 0.88, 0.46), M['window'], 0, coll('Cabin'))
-cup_pts = [V((CUP_X - 0.68, -0.60, CZ1 + 0.69)), V((CUP_X + 0.68, -0.60, CZ1 + 0.69)),
-           V((CUP_X + 0.68, 0.60, CZ1 + 0.69)), V((CUP_X - 0.68, 0.60, CZ1 + 0.69))]
-apex = V((CUP_X, 0, CZ1 + 1.02))
-cv = cup_pts + [apex]
-cf = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]
-cuv = [[(0, 0), (1, 0), (0.5, 1)] for _ in cf]
-cup = new_obj('Cupola_Roof', cv, cf, M['iron_dark'], False, cuv, coll('Cabin'))
-box_uv(cup, 1.0)
+# a plain roof hatch (the glazed skylight was removed)
+box('Roof_Hatch', (-4.05, 0, CZ1 + 0.22), (1.1, 0.95, 0.14), M['cabin'], 0.02, coll('Cabin'))
+box('Roof_Hatch_Lid', (-4.05, 0, CZ1 + 0.31), (1.0, 0.85, 0.05), M['hull'], 0.01, coll('Cabin'))
+cyl('Roof_Hatch_Ring', (-4.05, -0.3, CZ1 + 0.35), 0.06, 0.03, M['iron_dark'], 'Z', 10, coll('Cabin'))
 
 # ---------------------------------------------------------------- interior
 print('BUILDING INTERIOR')
@@ -1058,7 +1054,7 @@ box('Int_Books_Stack', (-2.15, 0.95, 9.42), (0.34, 0.26, 0.14), M['cloth'], 0.01
 
 # interior lights (for the Blender render)
 for nm, loc, power, col in [('Cabin_Light', (-3.60, 0.15, 10.60), 18, (1.0, 0.62, 0.32)),
-                            ('Cupola_Light', (-4.05, 0.0, 11.55), 8, (1.0, 0.68, 0.38))]:
+                            ]:
     ld = bpy.data.lights.new(nm, 'POINT'); ld.energy = power; ld.color = col; ld.shadow_soft_size = 0.35
     lo = bpy.data.objects.new(nm, ld); lo.location = loc; coll('Lighting').objects.link(lo)
 
@@ -1132,17 +1128,7 @@ def bucket(name, loc, rot=0.0):
     ob.location = loc; ob.rotation_euler = (0, 0, rot)
     PROPS.append(ob); return ob
 
-barrel('Barrel_01', (2.30, -1.28, DECK_Z), 1.22, 0.3)
-barrel('Barrel_02', (3.55, -1.30, DECK_Z), 1.12, 1.1)
-barrel('Barrel_03', (4.65, 1.24, DECK_Z), 1.18, 2.0)
-crate('Crate_01', (1.35, 1.24, DECK_Z), 0.86, 0.15)
-crate('Crate_02', (5.95, -1.18, DECK_Z), 0.78, -0.25)
-crate('Crate_03', (5.60, 1.22, DECK_Z), 0.68, 0.55)
-crate('Crate_04', (0.55, -1.32, DECK_Z), 0.64, -0.4)
-sack('Sack_01', (6.60, 0.62, DECK_Z), 0.95, 0.7)
-sack('Sack_02', (6.15, -0.30, DECK_Z), 0.80, 1.9)
-rope_coil('Rope_Coil', (1.35, -1.15, DECK_Z), 0.4)
-bucket('Bucket', (6.95, -1.05, DECK_Z), 0.2)
+# deck cargo now comes from the shared props library (blender/props.py), placed by the game
 
 # ---------------------------------------------------------------- lanterns
 print('BUILDING LANTERNS')
@@ -1198,7 +1184,7 @@ for ti, t in enumerate((0.17, 0.28, 0.39, 0.50, 0.61, 0.72, 0.83)):
         bot = V((x, sy * wy, DECK_Z + 0.10))
         rope_specs.append((top, bot, 0.10))
 for (top, bot, sag) in rope_specs:
-    add_tube('Rig_Main', [top, bot], 0.045, M['rope'], RIG, sides=6, sag=sag)
+    add_tube('Rig_Main', [top, bot], 0.055, M['rope'], RIG, sides=7, sag=sag * 1.6)
 # nose and stern stays
 for sy in (-1, 1):
     add_tube('Rig_Nose', [V((15.6, sy * 0.25, Z_ENV - 0.2)), V((7.55, sy * 0.55, DECK_Z + 0.35))],
@@ -1214,10 +1200,6 @@ def rope_at(t, sy, f):
     top = env_p(t, a) + env_n(t, a) * 0.02
     bot = V((x, sy * wy, DECK_Z + 0.10))
     return top.lerp(bot, f)
-for t0, t1 in ((0.20, 0.32), (0.32, 0.44), (0.44, 0.56), (0.56, 0.68), (0.68, 0.80)):
-    for sy in (-1, 1):
-        add_tube('Rig_Cross', [rope_at(t0, sy, 0.42), rope_at(t1, -sy, 0.58)],
-                 0.024, M['rope'], RIG, sides=5, sag=0.03)
 # eye plates at the gunwale where the ropes land
 for (top, bot, sag) in rope_specs:
     box('Rig_Eye', (bot.x, bot.y, bot.z - 0.02), (0.16, 0.10, 0.10), M['iron_dark'], 0.012, coll('Gondola'))
@@ -1269,6 +1251,22 @@ for o in list(bpy.data.objects):
 set_parent(bpy.data.objects['Propeller'], root)
 
 # tidy: nothing outside the Airship hierarchy should be exported
+
+# ---------------------------------------------------------------- merge static meshes
+def merge_static(parent, name):
+    keep = {'Propeller', 'Cabin_Door'}
+    group = [c for c in parent.children if c.type == 'MESH' and not c.children and c.name not in keep
+             and not c.name.startswith('Lantern_') and not c.name.startswith('Prop_')]
+    if len(group) < 2: return
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in group: o.select_set(True)
+    bpy.context.view_layer.objects.active = group[0]
+    bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active; ob.name = name
+    print('MERGED', name, len(group), 'parts')
+if 'nomerge' not in ARGS:
+    merge_static(root, 'Ship_Static')
+    merge_static(pivot, 'Gondola_Static')
 
 # ---------------------------------------------------------------- export
 def export_glb():

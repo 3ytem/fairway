@@ -1145,6 +1145,25 @@ def pose_swim_idle(t, T):
     out['_loc'] = V((0, 0.0, 0.0))
     return out
 
+def pose_climb(t, T):
+    """Climbing a rope ladder: hands reach alternately overhead, the opposite knee lifts to the next rung."""
+    p = t / T
+    out = {'hips': (4, 0, 0), 'spine': (6, 0, 0), 'chest': (4, 0, 0), 'neck': (-14, 0, 0), 'head': (-18, 0, 0), 'skirt_B': (0, 0, 0)}
+    for s, L in S.items():
+        ph = p + (0.0 if s == 1 else 0.5)
+        reach = 0.5 + 0.5 * math.cos(TAU * ph)          # 1 = this hand is high
+        lift = 0.5 + 0.5 * math.cos(TAU * (ph + 0.5))   # opposite knee high
+        out[f'shoulder.{L}'] = (6 * reach, 0, s * 4 * reach)
+        out[f'upper_arm.{L}'] = (60 + 95 * reach, 0, s * -6)
+        out[f'forearm.{L}'] = (70 - 45 * reach, 0, 0)
+        out[f'hand.{L}'] = (10, 0, 0)
+        out[f'thigh.{L}'] = (25 + 55 * lift, 0, s * 4)
+        out[f'shin.{L}'] = (-30 - 70 * lift, 0, 0)
+        out[f'foot.{L}'] = (10 + 15 * lift, 0, 0)
+        out[f'toe.{L}'] = (0, 0, 0)
+    out['_loc'] = V((0, 0.04 * math.sin(TAU * p * 2), 0.0))
+    return out
+
 def pose_wade(t, T):
     o = pose_walk(t, T)
     for s, L in S.items():  # lift the knees more, arms held out for balance
@@ -1212,6 +1231,7 @@ CLIPS = [  # name, duration (s), pose fn, loop
     ('land', 0.5, pose_land, False),
     ('swim', 1.7, pose_swim, True),
     ('swim_idle', 2.2, pose_swim_idle, True),
+    ('climb', 1.1, pose_climb, True),
     ('jump_run', 0.4, pose_jump_run, False),
     ('land_run', 0.55, pose_land_run, False),
     ('run_stop', 0.7, pose_run_stop, False),

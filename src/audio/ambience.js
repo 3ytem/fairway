@@ -54,6 +54,12 @@ export class Ambience {
       if (n + f > wf_near + wf_far) wfPan = Math.sin(Math.atan2(dx, dz) - camLook) * -0.7;
       wf_near = Math.max(wf_near, n); wf_far = Math.max(wf_far, f);
     }
+    let engine = 0, engPan = 0;
+    if (world.airship) {
+      const c = world.airship.centerWorld(); const dx = c.x - p.x, dz = c.z - p.z, d = Math.hypot(dx, dz, (c.y - p.y) * 0.7);
+      engine = (0.35 + 0.65 * Math.abs(world.airship.S.throttle)) * (1 - smooth(10, 380, d));
+      engPan = Math.sin(Math.atan2(dx, dz) - camLook) * -0.6 * smooth(8, 30, d);
+    }
     // near the falls the sea fades so the roar reads
     const duck = 1 - 0.5 * wf_near;
     this.mix = {
@@ -67,6 +73,7 @@ export class Ambience {
       wind_strong: { v: wind_strong },
       waterfall_near: { v: wf_near * 1.1, pan: wfPan },
       waterfall_far: { v: wf_far * (1 - wf_near * 0.4), pan: wfPan * 0.6, lp: 600 + 4000 * wf_far },
+      airship_engine: { v: engine * 0.9, pan: engPan, lp: 900 + 9000 * engine },
     };
     audio.setMix(this.mix, dt);
   }

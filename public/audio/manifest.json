@@ -9,7 +9,8 @@
   "wind_soft": "sfx/wind_soft.m4a",
   "wind_strong": "sfx/wind_strong.m4a",
   "waterfall_far": "sfx/waterfall_far.m4a",
-  "waterfall_near": "sfx/waterfall_near.m4a"
+  "waterfall_near": "sfx/waterfall_near.m4a",
+  "airship_engine": "sfx/airship_engine.m4a"
  },
  "shots": {
   "step_sand": [

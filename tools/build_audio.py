@@ -120,6 +120,7 @@ beds = [
     ('wind_strong', F('sonniss', 'part1', '*Extreme Winds*', 'WINDDsgn_EXT*'), 40, 'loud', -20),
     ('waterfall_far', F('commons', 'waterfall_far.flac'), 60, 'steady', -20),
     ('waterfall_near', F('commons', 'waterfall_birds.wav'), 34, 'steady', -18),
+    ('airship_engine', F('sonniss', 'part5', '*Ship Repair*', 'MACHInd_Crane*'), 30, 'steady', -20),
 ]
 for name, src, L, mode, db in beds:
     a = decode(src, 2)
