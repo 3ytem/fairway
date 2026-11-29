@@ -54,7 +54,19 @@ export class Character {
     this.footState = { L: false, R: false };
     this.onFoot = null; this.onStroke = null;
     this.springs = this.makeSprings();
-    this.handIK = { L: null, R: null };   // {p: world target, w: 0..1, pole: world point the elbow aims at}
+    this.handIK = { L: null, R: null };   // {p: world target, w: 0..1, pole: world point the elbow aims at, q: world hand rotation}
+    this.drive = null;                    // an outside driver (the ladder): {hips, rot, feet: {L: {p, w, q}}, ...}, applied after the clips
+    // rest orientations (the root is still at the origin, unrotated): lets drivers ask for "the foot flat and
+    // pointing forward" or "the palm facing that way, fingers this way" in world terms
+    this.model.updateMatrixWorld(true);
+    this.restQ = {}; this.handAxes = {};
+    for (const n of ['foot.L', 'foot.R', 'hand.L', 'hand.R']) this.restQ[n] = this.bone(n).getWorldQuaternion(new Q());
+    for (const [s, sx] of [['L', 1], ['R', -1]]) {
+      // the glove: fingers run along the bone's +Y; the palm faces the leg (-x for the left hand)
+      const D = new V3(0, 1, 0);
+      const N = new V3(-sx, 0, 0).applyQuaternion(this.restQ[`hand.${s}`].clone().invert()); N.addScaledVector(D, -N.dot(D)).normalize();
+      this.handAxes[s] = { D, N };
+    }
     this.legLen = {};
     for (const s of ['L', 'R']) {
       const t = this.bone(`thigh.${s}`), sh = this.bone(`shin.${s}`);
@@ -232,8 +244,9 @@ export class Character {
       this.rotWorld('head', side, this.look.pitch * 0.6);
     }
 
+    if (this.drive) this.applyDrive(this.drive);
+
     // foot IK: plant feet on slopes and steps
-    if (this.actions.climb) this.actions.climb.timeScale = ctx.force === 'climb' ? (ctx.climbRate >= 0 ? 1 : -1) : 1;
     if (!ctx.force && ctx.world && this.ikEnabled !== false && (ground || ctl.wadeDepth > 0)) this.footIK(ctl, ctx.world, sp, dt);
 
     // hands onto things (the wheel, the rail posts, the map) with arm IK
@@ -242,12 +255,52 @@ export class Character {
       const h = this.handIK[s]; if (!h || !(h.w > 0.001)) continue;
       const p = h.local ? this.local(...h.local) : h.p, pole = h.poleLocal ? this.local(...h.poleLocal) : h.pole;
       this.solveArm(s, p, pole, h.w);
+      if (h.q) this.setWorldQuat(`hand.${s}`, h.q, h.qw ?? h.w);
     }
 
     this.updateSprings(dt, ctl, ctx.wind);
     this._world = ctx.world;
     if (!ctx.force) this.detectFootsteps(ctl);
     if (this.lanternMat) { const t = performance.now(); this.lanternMat.emissiveIntensity = (0.55 + 0.08 * Math.sin(t * 0.013) * Math.sin(t * 0.0071)) * (this.lampK ?? 1); }
+  }
+
+  // driver layer: move the hips, turn bones, then put the feet where the driver wants them (ankle target +
+  // world foot rotation), all blended by weight
+  applyDrive(d) {
+    if (d.hips) this.moveWorld('hips', d.hips);
+    if (d.rot) for (const [n, ax, a] of d.rot) this.rotWorld(n, ax, a);
+    if (d.feet) for (const s of ['L', 'R']) {
+      const f = d.feet[s]; if (!f || !(f.w > 0.001)) continue;
+      const a = new V3(); this.bone(`foot.${s}`).getWorldPosition(a);
+      this.solveLeg(s, f.p.clone().sub(a).multiplyScalar(f.w), 3);
+      const q = f.q || (f.pitch !== undefined ? this.footFlatQ(s, f.pitch) : null);
+      if (q) this.setWorldQuat(`foot.${s}`, q, f.w);
+    }
+  }
+  // the world rotation of a foot standing flat, pointing the way the body faces, pitched toe-down by `pitch`
+  footFlatQ(s, pitch = 0) {
+    const q = this.root.getWorldQuaternion(new Q()).multiply(this.restQ[`foot.${s}`]);
+    if (pitch) { const left = new V3(1, 0, 0).applyQuaternion(this.root.getWorldQuaternion(new Q())); q.premultiply(new Q().setFromAxisAngle(left, pitch)); }
+    return q;
+  }
+  // the world rotation that points hand s's fingers along D and turns its palm toward N (world unit vectors)
+  handQ(s, D, N) {
+    const A = this.handAxes[s];
+    const m0 = new THREE.Matrix4().makeBasis(A.D, A.N, new V3().crossVectors(A.D, A.N));
+    const n = N.clone().addScaledVector(D, -N.dot(D)).normalize();
+    const m1 = new THREE.Matrix4().makeBasis(D, n, new V3().crossVectors(D, n));
+    return new Q().setFromRotationMatrix(m1.multiply(m0.transpose()));
+  }
+  // where the wrist goes so that a hand with fingers D and palm N closes round point g
+  wristFor(g, D, N) { return g.clone().addScaledVector(D, -0.088).addScaledVector(N, -0.032); }
+  setWorldQuat(name, q, w = 1) {
+    const b = this.bone(name); if (!b || !(w > 0.001)) return;
+    b.updateMatrixWorld(true);
+    const cur = b.getWorldQuaternion(new Q()), pq = b.parent.getWorldQuaternion(new Q());
+    if (cur.dot(q) < 0) cur.set(-cur.x, -cur.y, -cur.z, -cur.w);
+    cur.slerp(q, Math.min(1, w));
+    b.quaternion.copy(pq.invert().multiply(cur));
+    b.updateMatrixWorld(true);
   }
 
   rotWorld(name, axisW, angle) {
@@ -298,7 +351,7 @@ export class Character {
   }
 
   // move the ankle of leg s by deltaW (world) with an analytic two-bone solve
-  solveLeg(s, deltaW) {
+  solveLeg(s, deltaW, maxBend = 0.5) {
     const th = this.bone(`thigh.${s}`), sh = this.bone(`shin.${s}`), ft = this.bone(`foot.${s}`);
     const H = new V3(), K = new V3(), A = new V3();
     th.getWorldPosition(H); sh.getWorldPosition(K); ft.getWorldPosition(A);
@@ -309,7 +362,7 @@ export class Character {
     const angleAt = () => { sh.getWorldPosition(K); ft.getWorldPosition(A); return new V3().subVectors(H, K).normalize().angleTo(new V3().subVectors(A, K).normalize()); };
     const cur = angleAt();
     const want = Math.acos(THREE.MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
-    const dk = THREE.MathUtils.clamp(want - cur, -0.5, 0.5);
+    const dk = THREE.MathUtils.clamp(want - cur, -maxBend, maxBend);
     if (Math.abs(dk) > 0.002) {
       const hinge = new V3(1, 0, 0).applyQuaternion(sh.getWorldQuaternion(new Q())).normalize();
       this.rotWorld(`shin.${s}`, hinge, dk);

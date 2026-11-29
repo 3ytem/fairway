@@ -17,8 +17,19 @@ const HELM = new THREE.Vector3(-1.12, DECK_Y, 0);
 const LADDER_TOP = new THREE.Vector3(3.0, DECK_Y, -1.25);       // where you stand on deck after climbing over
 const LADDER_X = 3.0, LADDER_Z = -2.02;                        // rope plane of the ladder, outside the port gunwale
 const LADDER_Y0 = DECK_Y - 4.25, LADDER_Y1 = DECK_Y - 0.9;     // the climber's feet: bottom rung .. top of the climb
-const CLIMBER_Z = LADDER_Z - 0.30;
+const CLIMBER_Z = LADDER_Z - 0.27;
 const LADDER_POSTS = [3.45, 2.53];                             // rail posts with grab irons (left hand, right hand)
+// the rope ladder as built by blender/airship.py: 17 turned rungs from just under the gunwale down past the keel
+const RUNG_TOP = DECK_Y + 0.02 - 0.28, RUNG_BOT = DECK_Y - 5.15 + 0.12, RUNGS = 17;
+const LADDER = {
+  x: LADDER_X, z: LADDER_Z, halfW: 0.25, n: RUNGS, r: 0.025, standZ: CLIMBER_Z, deckY: DECK_Y,
+  sp: (RUNG_TOP - RUNG_BOT) / (RUNGS - 1),
+  rungY: (i) => RUNG_BOT + i * ((RUNG_TOP - RUNG_BOT) / (RUNGS - 1)),   // i = 0 is the bottom rung
+  hookY: DECK_Y + 0.03,                                                // top of the side ropes, where the iron hooks go over
+  // grab irons: vertical bars on the rail posts either side (left hand, right hand)
+  irons: { L: { x: LADDER_POSTS[0], y0: DECK_Y + 0.33, y1: DECK_Y + 0.82 }, R: { x: LADDER_POSTS[1], y0: DECK_Y + 0.33, y1: DECK_Y + 0.82 } },
+  top: LADDER_TOP,
+};
 const GATE = { x0: 0.0, x1: 1.4 };                             // opening in the port rail for the gangplank
 const DOCK_AT = new THREE.Vector3(0.7, DECK_Y, -1.92);         // the landing stage's ship-side edge, ship-local, at the berth
 const STACKS = [new THREE.Vector3(-14.35, 17.4 + 2.97, -1.18), new THREE.Vector3(-14.35, 17.4 + 2.97, 1.18)];
@@ -38,6 +49,7 @@ export function hullHalfWidth(x) {
   }
   return 0;
 }
+for (const s of ['L', 'R']) LADDER.irons[s].z = -(hullHalfWidth(LADDER.irons[s].x) - 0.06);
 const smooth = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 // push point (x, z) out of segment a-b by radius r; returns the corrected [x, z] or null
 function pushSeg(x, z, ax, az, bx, bz, r) {
@@ -211,7 +223,7 @@ export async function makeAirship(asset, scene, world, audio) {
   };
 
   const api = {
-    ship, S, DECK_Y, dock, lanterns,
+    ship, S, DECK_Y, dock, lanterns, ladder: LADDER,
     get matrix() { return ship.matrixWorld; },
     get berthed() { return berthed; },
     toLocal(p, out = new THREE.Vector3()) { return out.copy(p).applyMatrix4(invMatrix); },
@@ -285,17 +297,6 @@ export async function makeAirship(asset, scene, world, audio) {
     // interaction points (world positions)
     ladderBottom() { return this.toWorld(new THREE.Vector3(LADDER_X, LADDER_Y0 + 0.2, LADDER_Z)); },
     ladderTopDeck() { return this.toWorld(LADDER_TOP.clone()); },
-    ladderAt(s) { return this.toWorld(new THREE.Vector3(LADDER_X, THREE.MathUtils.lerp(LADDER_Y0, LADDER_Y1, s), CLIMBER_Z)); },
-    // climbing over the rail at the top: up first, then in over the gunwale (f 0..1)
-    climbOverAt(f) {
-      const up = smooth(0.0, 0.62, f), inn = smooth(0.22, 0.92, f);
-      return this.toWorld(new THREE.Vector3(LADDER_X, THREE.MathUtils.lerp(LADDER_Y1, DECK_Y, up), THREE.MathUtils.lerp(CLIMBER_Z, LADDER_TOP.z, inn)));
-    },
-    // the grab irons either side of the ladder (left hand, right hand), sliding down the posts as you rise
-    ladderGrips(f) {
-      const hw = hullHalfWidth(3.0) - 0.06, y = DECK_Y + THREE.MathUtils.lerp(0.85, 0.55, f);
-      return LADDER_POSTS.map((x) => this.toWorld(new THREE.Vector3(x, y, -hw)));
-    },
     // the wheel: where each hand holds it. Hands keep their grip as it turns and change grips hand over hand
     helmGrips(dt) {
       wheel.updateMatrixWorld(true);
