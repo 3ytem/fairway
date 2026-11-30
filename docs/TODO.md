@@ -2,6 +2,16 @@
 
 Rule from the user: stay on the environment + character until they say it's good. Check work with screenshots.
 
+## Latest requests (2026-11-30)
+- [x] Map: smoother motion; over-the-shoulder medium shot (see him holding it + the land); chart unfurls large on screen; richer art
+- [x] Scorpion: creepier, bigger, twitchy, the sting connects (IK lunge)
+- [x] Hold: walkable along both sides; no ladder from below; nothing pokes through the hull
+- [x] Wheel moved forward (not cramped); walk-to + eased camera instead of snapping into interactions
+- [x] Cloaks: spring physics, grand hooded wrap-around cloak, dyes, rounder shoulders
+- [x] Prow: stem scroll, gilded figurehead, bow eyes, anchor, pennant
+- [x] Crouch (C / Ctrl); grass thins gradually to 110 m with more volume; stylized sand
+- [ ] Ask the user for their map's format and build the importer
+
 ## Latest requests (2026-11-29, evening)
 Art direction: stylized (Journey references + a painterly moody-blue reference with tall grass and light shafts).
 The user liked the stylized airship; only the cabin was bad (now reworked).
