@@ -31,8 +31,8 @@ float radiusAt(float s) {
   float u = s / ${BODY_L.toFixed(1)};
   float r = ${BODY_R.toFixed(2)} * (1.0 - 0.78 * smoothstep(0.45, 1.0, u)) * (1.0 + 0.02 * sin(s * 0.11));
   float seg = 0.5 + 0.5 * cos(6.2831853 * s / 9.0);          // great segments
-  float rib = 0.5 + 0.5 * cos(6.2831853 * s / 1.5);           // fine ribs on each
-  return r * (1.0 + 0.045 * pow(seg, 0.35) + 0.012 * rib);
+  float rib = pow(0.5 + 0.5 * cos(6.2831853 * s / 1.6), 3.0);  // deep concentric ridges, sharp crests
+  return r * (1.0 + 0.05 * pow(seg, 0.35) + 0.035 * rib);
 }
 void main() {
   float s = aS + ${HEAD_BACK.toFixed(2)};
@@ -111,7 +111,7 @@ export async function makeWorms(asset, scene, world, audio) {
     const m = c.material;
     if (m.isMeshStandardMaterial && !m.userData.fw) {
       m.userData.fw = true; m.side = THREE.DoubleSide;
-      if (/throat/i.test(m.name)) { m.roughness = 0.3; }
+      if (/throat|flesh|gum/i.test(m.name)) { m.roughness = 0.85; m.envMapIntensity = 0.15; }
       patchMaterial(m, world.D.textures.bake, world.D.half, { key: 'worm', aoStrength: '0.0', noBake: true });
     }
   });
@@ -161,6 +161,22 @@ export async function makeWorms(asset, scene, world, audio) {
     W.trailIdx = 0; trailTex.needsUpdate = true;
   };
   resetAt(grounds[0][0], grounds[0][1]);
+  // a breach: rise out of the sand a little way off, rear up and loom over the traveler with the jaws thrown
+  // open, then arc over and dive - past them, or (direct) down onto them
+  const planBreach = (px, pz, direct) => {
+    const from = Math.atan2(W.pos.z - pz, W.pos.x - px);
+    const dist = direct ? 34 : 46, side = direct ? 0 : (Math.random() < 0.5 ? -1 : 1) * 26;
+    const E = new THREE.Vector3(px + Math.cos(from) * dist + Math.cos(from + Math.PI / 2) * side, 0, pz + Math.sin(from) * dist + Math.sin(from + Math.PI / 2) * side);
+    E.y = G(E.x, E.z);
+    const toP = new THREE.Vector3(px - E.x, 0, pz - E.z).normalize();
+    const L = E.clone().addScaledVector(toP, 12); L.y = E.y + 52 + Math.random() * 10;
+    const target = direct ? new THREE.Vector3(px, G(px, pz), pz) : new THREE.Vector3(px, G(px, pz), pz).addScaledVector(new THREE.Vector3(-toP.z, 0, toP.x), side * 0.8);
+    const D = target.clone().addScaledVector(toP, 70); D.y = G(D.x, D.z) - 45;
+    W.pos.set(E.x - toP.x * 18, E.y - 28, E.z - toP.z * 18);
+    W.breach = { t: 0, E, L, D, target, toP, direct, rise: 2.4, loom: 2.0, dive: 2.8 };
+    W.mode = 'breach'; W.roared = false; W.burst = false; W.heading = Math.atan2(toP.z, toP.x);
+  };
+  const bez = (a, b, c, t) => a.clone().multiplyScalar((1 - t) * (1 - t)).addScaledVector(b, 2 * t * (1 - t)).addScaledVector(c, t * t);
   const store = (p) => { W.trailIdx = (W.trailIdx + 1) % TRAIL_N; trailData.set([p.x, p.y, p.z, 1], W.trailIdx * 4); };
 
   const api = {
@@ -169,14 +185,7 @@ export async function makeWorms(asset, scene, world, audio) {
     paused: false,
     // debug: bring the worm to the ground near (x, z), or make it breach past / straight at the traveler now
     summon(x, z) { resetAt(x + 90, z); W.mode = 'cruise'; W.cool = 0; },
-    breachAt(px, pz, direct = false) {
-      const toP = Math.random() * Math.PI * 2, miss = direct ? 0 : 35;
-      W.pos.set(px - Math.cos(toP) * 110, G(px, pz) - 16, pz - Math.sin(toP) * 110);
-      const ax = px + Math.cos(toP + Math.PI / 2) * miss, az = pz + Math.sin(toP + Math.PI / 2) * miss;
-      const dir = Math.atan2(az - W.pos.z, ax - W.pos.x);
-      W.breach = { x0: W.pos.x, z0: W.pos.z, y0: W.pos.y, dir, len: 2 * Math.hypot(ax - W.pos.x, az - W.pos.z) + 90, u: 0, peak: 120 };
-      W.mode = 'breach'; W.roared = false; W.burst = false; W.heading = dir;
-    },
+    breachAt(px, pz, direct = false) { const a = Math.random() * Math.PI * 2; W.pos.set(px + Math.cos(a) * 120, G(px, pz) - 30, pz + Math.sin(a) * 120); planBreach(px, pz, direct); },
     update(dt, player, playerOnFoot) {
       if (this.paused) return;
       W.t += dt; W.cool -= dt;
@@ -200,28 +209,35 @@ export async function makeWorms(asset, scene, world, audio) {
         W.pos.y += (G(W.pos.x, W.pos.z) - W.depth - W.pos.y) * Math.min(1, dt * 1.5);
         // close enough: breach, passing by the traveler (or straight through them if they stand still in its path)
         if (W.hunting && W.cool <= 0 && dP < 170) {
-          const toP = Math.atan2(pz - W.pos.z, px - W.pos.x);
-          const miss = (Math.random() < 0.75 ? 1 : 0) * (Math.random() < 0.5 ? -1 : 1) * (30 + Math.random() * 30);
-          const ax = px + Math.cos(toP + Math.PI / 2) * miss, az = pz + Math.sin(toP + Math.PI / 2) * miss;
-          const dir = Math.atan2(az - W.pos.z, ax - W.pos.x);
-          W.breach = { x0: W.pos.x, z0: W.pos.z, y0: W.pos.y, dir, len: 2 * Math.hypot(ax - W.pos.x, az - W.pos.z) + 90, u: 0, peak: 105 + Math.random() * 50 };
-          W.mode = 'breach'; W.roared = false; W.burst = false; W.heading = dir;
+          planBreach(px, pz, Math.random() < 0.25);
         }
       } else if (W.mode === 'breach') {
-        const B = W.breach;
-        B.u += (38 / B.len) * dt;
-        const u = Math.min(B.u, 1);
-        const x = B.x0 + Math.cos(B.dir) * B.len * u, z = B.z0 + Math.sin(B.dir) * B.len * u;
-        const lift = Math.pow(Math.sin(Math.PI * u), 0.75);
-        const y = THREE.MathUtils.lerp(B.y0, G(x, z) - 30, u) * (1 - lift) + (G(x, z) + B.peak) * lift;
-        W.pos.set(x, y, z);
-        if (!W.burst && W.pos.y > G(x, z) - 4) { W.burst = true; audio?.shot('sand_burst', { vol: Math.max(0.15, 1 - dP / 900), pan: 0 }); }
-        if (!W.roared && u > 0.22) { W.roared = true; audio?.shot('worm_roar', { vol: Math.max(0.25, 1.2 - dP / 1200), rate: 0.95 + Math.random() * 0.1 }); }
-        if (B.u >= 1) { W.mode = 'cruise'; W.cool = 22 + Math.random() * 25; W.depth = 40; }
+        const B = W.breach; B.t += dt;
+        const r1 = B.rise, r2 = r1 + B.loom, r3 = r2 + B.dive;
+        if (B.t < r1) {
+          // up out of the sand, steeply, leaning toward the traveler
+          const k = THREE.MathUtils.smootherstep(B.t / r1, 0, 1);
+          const start = B.E.clone().addScaledVector(B.toP, -18); start.y = B.E.y - 28;
+          W.pos.copy(bez(start, B.E.clone().add(new THREE.Vector3(0, 30, 0)), B.L, k));
+        } else if (B.t < r2) {
+          // looming: it hangs over them, swaying, drifting a little closer
+          const k = (B.t - r1) / B.loom, sw = Math.sin(B.t * 1.7);
+          W.pos.copy(B.L).addScaledVector(B.toP, 5 * k).add(new THREE.Vector3(-B.toP.z * sw * 2.5, Math.sin(B.t * 2.3) * 1.2 - 3 * k, B.toP.x * sw * 2.5));
+        } else {
+          // the strike: over and down, through where they stand (or beside them), on into the sand
+          const k = THREE.MathUtils.smoothstep((B.t - r2) / B.dive, 0, 1);
+          const L2 = B.L.clone().addScaledVector(B.toP, 5); L2.y -= 3;
+          const mid = B.target.clone().add(new THREE.Vector3(0, 26, 0));
+          W.pos.copy(k < 0.55 ? bez(L2, L2.clone().addScaledVector(B.toP, 12).add(new THREE.Vector3(0, 6, 0)), mid, k / 0.55) : bez(mid, B.target.clone().addScaledVector(B.toP, 8), B.D, (k - 0.55) / 0.45));
+        }
+        B.u = Math.min(1, B.t / r3);
+        if (!W.burst && W.pos.y > G(W.pos.x, W.pos.z) - 4) { W.burst = true; audio?.shot('sand_burst', { vol: Math.max(0.15, 1 - dP / 900), pan: 0 }); }
+        if (!W.roared && B.t > r1 - 0.3) { W.roared = true; audio?.shot('worm_roar', { vol: Math.max(0.4, 1.3 - dP / 1200), rate: 0.9 + Math.random() * 0.1 }); }
+        if (B.t >= r3) { W.mode = 'cruise'; W.cool = 22 + Math.random() * 25; W.depth = 40; }
       }
       // jaws open wide as it rears, snap shut as it turns over
-      const jt = W.mode === 'breach' ? (W.breach.u > 0.12 && W.breach.u < 0.58 ? 1 : 0) : 0;
-      W.jaw += (jt - W.jaw) * Math.min(1, dt * (jt ? 1.6 : 3.5));
+      const Bq = W.breach, jt = W.mode === 'breach' && Bq.t !== undefined ? (Bq.t > Bq.rise * 0.55 && Bq.t < Bq.rise + Bq.loom + Bq.dive * 0.45 ? 1 : 0) : 0;
+      W.jaw += (jt - W.jaw) * Math.min(1, dt * (jt ? 1.4 : 4.0));
       // ---- trail: store a point every metre travelled
       let dd = W.pos.distanceTo(W.lastStored);
       while (dd >= 1) {
@@ -232,6 +248,11 @@ export async function makeWorms(asset, scene, world, audio) {
       bu.uHeadIdx.value = W.trailIdx; bu.uHeadFrac.value = dd; bu.uHead.value.copy(W.pos);
       // ---- head: at the front of the trail, facing along it
       const back = trailAt(6), fwd = W.pos.clone().sub(back).normalize();
+      if (W.mode === 'breach' && W.breach.t !== undefined) {
+        const B = W.breach, look = new THREE.Vector3(player.x, G(player.x, player.z) + 1.5, player.z).sub(W.pos).normalize();
+        const w = THREE.MathUtils.smoothstep(B.t, B.rise * 0.6, B.rise) * (1 - THREE.MathUtils.smoothstep(B.t, B.rise + B.loom, B.rise + B.loom + 0.6)) * 0.75;
+        fwd.lerp(look, w).normalize();
+      }
       headRoot.position.copy(W.pos);
       const upv = Math.abs(fwd.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
       const zx = new THREE.Vector3().crossVectors(fwd, upv).normalize(), yx = new THREE.Vector3().crossVectors(zx, fwd);
@@ -268,7 +289,7 @@ export async function makeWorms(asset, scene, world, audio) {
       const headD = W.pos.distanceTo(player);
       W.rumble = (W.mode === 'breach' ? 1 : W.hunting ? 0.7 : 0.25) * (1 - THREE.MathUtils.smoothstep(dP, 60, 1100));
       W.shake = W.mode === 'breach' ? (1 - THREE.MathUtils.smoothstep(headD, 30, 500)) * 1.2 : W.rumble * 0.25 * (1 - THREE.MathUtils.smoothstep(dP, 30, 300));
-      if (W.mode === 'breach' && headD < 20 && W.breach.u < 0.5) W.swallowed = true;
+      if (W.mode === 'breach' && W.breach.direct && W.breach.t > W.breach.rise + W.breach.loom && headD < 14) W.swallowed = true;
       const vis = dP < 3800;
       body.visible = vis; headRoot.visible = vis;
     },

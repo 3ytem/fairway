@@ -31,13 +31,14 @@ Controls: click to begin · WASD move · mouse look · Shift run · Space jump �
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/traveler.py -- export render poses
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/airship.py -- export render   # -> public/models/airship/ (separate parts)
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/dock.py -- export render      # landing stage (run after airship.py)
-/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/sandworm.py -- export render  # sandworm head
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/sandworm2.py -- export render # sandworm head (sandworm.py is the old lamprey head)
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/scorpion.py -- export render  # giant scorpion
 python3 tools/build_creatures.py   # creature sounds
 ```
 
 ## Changelog
 
+- 2026-11-30 (later) — **Sandworm rebuilt** after the reference (`blender/sandworm2.py`): a hulking ringed skull with deep concentric ridges, a vast maw of an upper and a lower jaw each with a thick lip and two rows of great curved fangs, ribbed flesh inside, and a dark ribbed throat lined with rings of teeth; the body has deeper ridges. **Breach reworked**: it bursts out close by, rears up and *looms* over you with its jaws thrown open, swaying and tilted down at you, roars, then arcs over and strikes past you (or, sometimes, straight down onto you) and dives. Test: `node tools/worm2.mjs`.
 - 2026-11-30 (later) — **Airship flight**: she keeps her way and height when you leave the wheel and walk the deck (she only noses into her berth if you leave her near it with the way off). Lift is no longer by thought: the envelope has heat; the **burner lever** (to port, left hand; E burns, Q opens the vent) heats it or lets it out, and she rises or sinks with that heat and her own inertia, settling back toward a hover. A **throttle lever** to starboard (right hand; W/S). The helmsman's hand leaves the wheel to work each lever. Test: `node tools/fly2.mjs`.
 - 2026-11-30 (later) — Map: back to reading the chart in his hands from his own eyes, but held further out with a wider view, so his arms and hands holding it and the land around stay in sight (only his head is hidden while you read). The wheel zooms smoothly toward wherever the mouse points; drag pans; click pins. More natural motion: he twists and looks back over his shoulder to reach the case, then looks down at the chart.
 - 2026-11-30 — **Sand**: the sand material has its own stylized look on the test grounds (toggle in the debug panel → Materials): warm gold drifting between tones, soft wind ripples that flatten inside prints, a broad sheen on the sunward slopes and dense glitter crowding toward the sun's reflection.
