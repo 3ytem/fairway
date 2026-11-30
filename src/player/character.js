@@ -548,6 +548,9 @@ export class Character {
     }
     s.vel.multiplyScalar(0.98);
   }
+  // after a teleport (through a door): the spring tips start again from the pose, rather than flying after it
+  resetSprings() { for (const s of this.springs) { s.tip = null; s.vel.set(0, 0, 0); } }
+
   updateSprings(dt, ctl, wind) {
     this._frame = (this._frame || 0) + 1;
     const tmpH = new V3(), tmpT = new V3(), q = new Q(), pq = new Q();

@@ -135,3 +135,23 @@ def tiles(size, base, seed, rows=10):
     col *= (0.75 + 0.35 * np.sin(xs * np.pi) ** 0.6)[..., None]          # each tile's round
     col *= (1 - 0.35 * smoothstep(p, 0.75, 1.0))[..., None]               # shade under the next row
     return col
+
+def cobbles(size, base, gap, seed, n=9):
+    """round cobbles in a dark joint"""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:size, 0:size] / size
+    gx, gy = x * n, y * n
+    ix, iy = np.floor(gx).astype(int), np.floor(gy).astype(int)
+    jx = rng.uniform(0.3, 0.7, (n + 1, n + 1)); jy = rng.uniform(0.3, 0.7, (n + 1, n + 1))
+    best = np.full(x.shape, 9.0); second = np.full(x.shape, 9.0); tone = np.zeros(x.shape)
+    tones = rng.uniform(-1, 1, (n + 2, n + 2))
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            cx = np.clip(ix + dx, 0, n); cy = np.clip(iy + dy, 0, n)
+            px = cx + jx[cy, cx]; py = cy + jy[cy, cx]
+            dd = np.hypot(gx - px, gy - py)
+            m = dd < best
+            second = np.where(m, best, np.minimum(second, dd)); tone = np.where(m, tones[cy, cx], tone); best = np.where(m, dd, best)
+    edge = smoothstep(second - best, 0.0, 0.12)
+    col = rgb(base)[None, None, :] * (1 + 0.12 * tone[..., None]) * (0.85 + 0.15 * (1 - best))[..., None]
+    return col * edge[..., None] + rgb(gap)[None, None, :] * (1 - edge[..., None])

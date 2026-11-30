@@ -21,7 +21,7 @@ import { Ladder } from './player/ladder.js';
 import { SandKick } from './world/sandkick.js';
 import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
-import { makeVillages } from './world/village.js';
+import { makeTown } from './world/town.js';
 import { makeCloakStands } from './world/cloakstands.js';
 import { DYES } from './player/character.js';
 
@@ -62,7 +62,14 @@ const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
 let world, post, clouds, reflection, airship;
-let walkTo = null, walkT = 0;
+let walkTo = null, walkT = 0, doorT = null;
+// inside a room the outside world is not drawn at all (the room is closed, and far away from it)
+const hiddenOut = [];
+function setWorldHidden(on) {
+  if (on) {
+    for (const o of scene.children) if (o.visible && !o.isLight && o !== hero.root && o !== world.town?.inner && !o.isCamera) { hiddenOut.push(o); o.visible = false; }
+  } else { for (const o of hiddenOut) o.visible = true; hiddenOut.length = 0; }
+}
 let mode = 'walk', ladder = null, helmW = 0, swallow = null, mapScroll = null;
 // an input that presses nothing (the traveler is busy with the map)
 const stillInput = { down: () => false, hit: () => false, axis: () => ({ x: 0, y: 0 }), mouseDX: 0, mouseDY: 0, wheel: 0 };
@@ -78,13 +85,13 @@ const env = {
   groundHeight(x, z) {
     let g = world.groundHeight(x, z);
     if (airship) { const d = airship.deckHeightAt(x, z, ctl.pos.y), k = airship.dockHeightAt(x, z, ctl.pos.y); if (d !== null) g = Math.max(g, d); if (k !== null) g = Math.max(g, k); }
-    const hf = world.villages?.floorAt(x, z, ctl.pos.y); if (hf != null) g = Math.max(g, hf);
+    const hf = world.town?.floorAt(x, z, ctl.pos.y); if (hf != null) g = world.town.inside ? hf : Math.max(g, hf);
     return g;
   },
-  waterSurface(x, z) { return world.waterSurface(x, z); },
-  groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); if (world.villages?.floorAt(x, z, ctl.pos.y) != null) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
-  collide(pos, r) { airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.villages?.collide(pos, r); },
-  surfaceAt(x, z) { if (onTimber()) return 'wood'; return world.surfaceAt(x, z); },
+  waterSurface(x, z) { return world.town?.inside ? -1e9 : world.waterSurface(x, z); },
+  groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); if (world.town?.floorAt(x, z, ctl.pos.y) != null) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
+  collide(pos, r) { airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); },
+  surfaceAt(x, z) { if (onTimber() || world.town?.inside) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
 };
 // standing on the ship's deck or its landing stage (wooden footsteps, no prints in the sand)
@@ -143,8 +150,8 @@ async function start() {
   world.scorpions = await makeScorpions(asset, scene, world, audio).catch((e) => { console.warn('scorpions', e); return null; });
   world.props = await makeProps(asset, scene, world).catch((e) => { console.warn('props', e); return null; });
   world.cloakStands = makeCloakStands(scene, world, hero.cloaks, DYES);
-  world.villages = await makeVillages(asset, scene, world).catch((e) => { console.warn('villages', e); return null; });
-  cam.collideHook = (f, p) => { airship?.cameraClip(f, p); world.villages?.cameraClip(f, p); };
+  world.town = await makeTown(asset, scene, world).catch((e) => { console.warn('town', e); return null; });
+  cam.collideHook = (f, p) => { airship?.cameraClip(f, p); world.town?.cameraClip(f, p); };
   scene.add(hero.root);
   mapScroll = new MapScroll(hero, world, camera, canvas);
   mapScroll.prewarm();
@@ -185,7 +192,7 @@ async function start() {
   const wind = new THREE.Vector3(1.4, 0, 0.5);
   const flags = { clouds: true, reflections: true };
   renderer.info.autoReset = false;
-  window.__fw = { ctl, cam, world, hero, camera, post, clouds, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
+  window.__fw = { ctl, cam, world, hero, get doorT() { return doorT; }, camera, post, clouds, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
   editor = new TerrainEditor({ world, camera, scene, cam, canvas });
   const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms(), dayNight, editor });
   dbgRef = dbg; window.__fw.editor = editor; window.__fw.dbg = dbg;
@@ -246,6 +253,25 @@ async function start() {
       }
       if (swallow.t > 4.6) { swallow = null; fadeEl.style.opacity = '0'; }
     }
+    if (doorT) {
+      // through a door: dark in 0.45 s, cross over in the dark, light again over 0.6 s
+      doorT.t += dt;
+      const T0 = 0.45, T1 = 0.75;
+      fadeEl.style.opacity = String(doorT.t < T0 ? doorT.t / T0 : doorT.t < T1 ? 1 : Math.max(0, 1 - (doorT.t - T1) / 0.6));
+      if (doorT.t >= T0 && !doorT.moved) {
+        doorT.moved = true;
+        const to = doorT.kind === 'enter' ? world.town.enter(doorT.house) : world.town.leave();
+        ctl.pos.set(to.x, to.y, to.z); ctl.vel.set(0, 0, 0); ctl.speed = 0; ctl.yaw = to.yaw; ctl.grounded = true; ctl.wsSmooth = undefined;
+        // in the room: from behind, looking in; back on the street: from the side, along the housefronts
+        cam.yaw = to.yaw + Math.PI + (doorT.kind === 'enter' ? 0 : 1.25); cam.pitch = doorT.kind === 'enter' ? 0.3 : 0.15; cam.focus.copy(ctl.pos); cam.ease = null;
+        hero.resetSprings?.();
+        setWorldHidden(doorT.kind === 'enter');
+        // indoors the camera comes in close; it goes back out on the street
+        if (doorT.kind === 'enter') { cam.townDist = cam.distT; cam.distT = Math.min(cam.distT, 2.6); cam.dist = cam.distT; }
+        else if (cam.townDist) { cam.distT = cam.townDist; cam.dist = Math.min(cam.townDist, 3); cam.townDist = 0; }
+      }
+      if (doorT.t > T1 + 0.6) { doorT = null; fadeEl.style.opacity = '0'; }
+    }
     // ---- the airship moves first; whoever stands on it is carried along
     if (airship) {
       airship.walker = ctl.pos;
@@ -266,11 +292,19 @@ async function start() {
     const stand = !canDo && mode === 'walk' && ctl.grounded ? world.cloakStands?.near(ctl.pos) : null;
     if (stand && !stand.dye && stand.name !== hero.cloak) canDo = 'cloak';
     if (stand?.dye && hero.cloak !== 'none' && hero.dyes[hero.cloak] !== stand.name) canDo = 'dye';
-    if (walkTo) canDo = null;
+    // a door in the town: F goes in (or, inside, back out)
+    const door = !canDo && mode === 'walk' && ctl.grounded && !doorT ? world.town?.near(ctl.pos) : null;
+    if (door) canDo = door.kind;
+    if (walkTo || doorT) canDo = null;
     ui.prompt(canDo && mode !== 'climb');
     // trying on a cloak: a dip as it comes off the stand and goes round the shoulders, swapped at the bottom of it
     if (input.hit('KeyF') && canDo === 'dye') { hero.playOne('land', 0.5, 0.7); audio.shot('splash', { vol: 0.25, rate: 1.4 }); const dn = stand.name; setTimeout(() => hero.setDye(dn), 300); }
     else if (input.hit('KeyF') && canDo === 'cloak') { hero.playOne('land', 0.7, 0.9); audio.shot('cloth', { vol: 0.7 }); const nm = stand.name; setTimeout(() => hero.setCloak(nm), 260); }
+    else if (input.hit('KeyF') && (canDo === 'enter' || canDo === 'exit')) {
+      const go = () => { doorT = { t: 0, kind: canDo === 'enter' ? 'enter' : 'exit', house: door.house }; audio.shot('gear', { vol: 0.35, rate: 0.6 }); };
+      if (canDo === 'enter') { const s = door.spot; walkTo = { at: () => s, yaw: () => s.yaw, done: go }; }
+      else go();
+    }
     else if (input.hit('KeyF') && canDo) {
       if (canDo === 'climbUp') { mode = 'climb'; ladder.begin(1, ctl); audio.shot('gear', { vol: 0.4 }); }
       // the ladder top and the helm: walk to the spot and turn first, then begin (no snapping)
@@ -360,7 +394,7 @@ async function start() {
     cam.update(dt, mapScroll?.busy ? stillInput : input, ctl, env);
     world.interact.update(dt, ctl.pos);
     sandKick.update(dt, (x, z) => world.groundHeight(x, z));
-    world.villages?.update(dt, ctl.pos);
+    world.town?.update(dt, ctl.pos, THREE.MathUtils.smoothstep(-dayNight.elev, -0.02, 0.09));
     amb.update(dt, ctl, cam, world, audio);
     // the shadow map follows the traveler, snapped to texels to avoid shimmer
     const sd = ATM.sunDir, c = sun.shadow.camera;
@@ -369,9 +403,10 @@ async function start() {
     sun.target.position.set(fx, ctl.pos.y, fz);
     sun.position.set(fx + sd.x * 120, ctl.pos.y + sd.y * 120, fz + sd.z * 120);
     world.syncCamera(camera);
-    if (flags.reflections) reflection.render(scene, camera, post.W, post.H, world.noReflect); else reflection.uniforms.uReflOn.value = 0;
+    if (flags.reflections && !world.town?.inside) reflection.render(scene, camera, post.W, post.H, world.noReflect); else reflection.uniforms.uReflOn.value = 0;
     input.endFrame();
-    post.render(scene, camera, now / 1000, (rt) => { if (window.__fw.flags.clouds) clouds.render(rt, camera); });
+    post.waterScene = world.town?.inside ? null : world.waterScene;
+    post.render(scene, camera, now / 1000, (rt) => { if (window.__fw.flags.clouds && !world.town?.inside) clouds.render(rt, camera); });
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) toast.classList.remove('on'); }
     frames++; fpsT += rawDt;
     dbg.update(rawDt, fps);
