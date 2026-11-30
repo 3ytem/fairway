@@ -32,6 +32,7 @@ uniform float uMatBlend;        // how wide the noisy blend between materials is
 uniform float uMatGrid;         // placeholder grid lines on (1) / off (0)
 uniform float uSnowLine;        // snow settles above this height
 uniform float uRockSlope;       // rock shows on slopes steeper than this (1 - normal.y)
+uniform float uSandLook;        // 1: stylized sand (warm, rippled, glittering), 0: the placeholder grid
 uniform sampler2D uFoam;
 uniform sampler2D uPrints;      // footprints / trampling (world-locked, wrapping)
 uniform vec4 uPrintsXform;      // xz origin, 1/size, fade radius
@@ -74,7 +75,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
   const u = atmUniforms();
   const shared = {
     ...D.uniforms, uMound: { value: new THREE.Vector4(0, 0, 0, 1) },
-    uMatBlend: { value: 0.22 }, uMatGrid: { value: 1 }, uSnowLine: { value: 55 }, uRockSlope: { value: 0.32 },
+    uMatBlend: { value: 0.22 }, uMatGrid: { value: 1 }, uSnowLine: { value: 55 }, uRockSlope: { value: 0.32 }, uSandLook: { value: 1 },
     ...extraUniforms,
   };
   const group = new THREE.Group();
@@ -169,13 +170,17 @@ export async function makeTerrain(D, asset, extraUniforms) {
           // ---- placeholder colours (rock uses a vertical grid on steep faces)
           vec2 gp = mix(P.xz, vec2(P.x + P.z, P.y), smoothstep(0.35, 0.6, slope));
           // (linear albedo: sand, grass, dirt, forest floor, rock, snow)
-          vec3 col = placeholder(vec3(0.56, 0.40, 0.20), gp, camD) * sandW
+          // stylized sand: warm gold drifting between paler and deeper tones, soft wind ripples (below)
+          float sDrift = smoothstep(0.25, 0.8, macro * 0.65 + mid * 0.35);
+          vec3 sandLook = mix(vec3(0.68, 0.32, 0.11), vec3(0.88, 0.55, 0.23), sDrift) * mix(1.0, 0.86, smoothstep(0.1, 0.4, slope));
+          vec3 sandC = mix(placeholder(vec3(0.56, 0.40, 0.20), gp, camD), sandLook, uSandLook);
+          vec3 col = sandC * sandW
                    + placeholder(vec3(0.10, 0.22, 0.05), gp, camD) * grassW
                    + placeholder(vec3(0.22, 0.13, 0.06), gp, camD) * dirtW
                    + placeholder(vec3(0.06, 0.10, 0.035), gp, camD) * forestW
                    + placeholder(vec3(0.17, 0.17, 0.19), gp, camD) * rockW
                    + placeholder(vec3(0.78, 0.82, 0.88), gp, camD) * snowW;
-          float rough = 0.92 - snowW * 0.3;
+          float rough = 0.92 - snowW * 0.3 - sandW * 0.38 * uSandLook;   // sand: a broad sheen on the sunward slopes
           col *= mix(1.0, 0.62, fwWet * (1.0 - snowW));
           // under water: caustics dancing on the bed
           float uw = smoothstep(0.1, -0.6, P.y) * (1.0 - smoothstep(0.1, 0.6, fwRk));
@@ -212,13 +217,18 @@ export async function makeTerrain(D, asset, extraUniforms) {
           float e2 = 1.5 / 2048.0;
           float pdx = texture2D(uPrints, puv + vec2(e2, 0.0)).r - texture2D(uPrints, puv - vec2(e2, 0.0)).r;
           float pdz = texture2D(uPrints, puv + vec2(0.0, e2)).r - texture2D(uPrints, puv - vec2(0.0, e2)).r;
-          vec3 nW = normalize(Ng + Tt * nT.x * 0.9 + Bt * -nT.y * 0.9 + vec3(pdx, 0.0, pdz) * 0.9 * pfade * soft);
+          vec2 rip = (sandRipple(P.xz, 0.45, 0.6, 1.3) * 0.05 * (1.0 - smoothstep(25.0, 60.0, camD)) + sandRipple(P.xz * 0.8 + 11.0, 3.0, 1.0, 4.1) * 0.035 * (1.0 - smoothstep(90.0, 260.0, camD)))
+                     * sandW * uSandLook * (1.0 - smoothstep(0.3, 0.55, slope)) * (1.0 - printK);
+          vec3 nW = normalize(Ng + Tt * nT.x * 0.9 + Bt * -nT.y * 0.9 - vec3(rip.x, 0.0, rip.y) + vec3(pdx, 0.0, pdz) * 0.9 * pfade * soft);
           fwNrm = nW;
           // sun glints on dry sand grains, twinkling as the view moves
           vec3 Vg = normalize(uCamPos - P);
           float gh = fract(sin(dot(floor(P.xz * 70.0) + floor(Vg.xz * 6.0) * 17.0, vec2(12.9898, 78.233))) * 43758.5453);
           float spec = pow(max(dot(reflect(-Vg, nW), uSunDir), 0.0), 24.0);
-          fwGlint = step(0.9955, gh) * spec * (sandW + snowW) * smoothstep(1.5, 4.0, camD) * (1.0 - smoothstep(20.0, 60.0, camD));
+          // glitter: grains catching the sun, crowding toward the sun's reflection, twinkling as you move
+          float sunward = pow(max(dot(reflect(-Vg, Ng), uSunDir), 0.0), 6.0);
+          float dens = mix(0.9965, 0.982, sunward * sandW * uSandLook);
+          fwGlint = step(dens, gh) * max(spec, sunward * 0.6) * (sandW * (1.0 + uSandLook) + snowW) * smoothstep(1.5, 4.0, camD) * (1.0 - smoothstep(30.0, 90.0, camD));
           // Journey-like sheen: dune edges seen against the light catch a soft warm rim
           fwRim = pow(1.0 - max(dot(nW, Vg), 0.0), 4.0) * sandW * 0.5;
         `)

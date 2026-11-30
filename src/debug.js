@@ -84,6 +84,7 @@ export function createDebug(ctx) {
   const sMat = section('Materials (placeholder look)');
   const tu = world.terrain.uniforms;
   check(sMat, 'Grid lines', () => tu.uMatGrid.value > 0.5, (v) => (tu.uMatGrid.value = v ? 1 : 0));
+  check(sMat, 'Stylized sand (off: placeholder grid)', () => tu.uSandLook.value > 0.5, (v) => (tu.uSandLook.value = v ? 1 : 0));
   slider(sMat, 'Blend width', 0.02, 0.8, 0.01, () => tu.uMatBlend.value, (v) => (tu.uMatBlend.value = v));
   slider(sMat, 'Snow line (m)', 0, 120, 1, () => tu.uSnowLine.value, (v) => (tu.uSnowLine.value = v));
   slider(sMat, 'Rock from slope', 0.05, 0.9, 0.01, () => tu.uRockSlope.value, (v) => (tu.uRockSlope.value = v));
