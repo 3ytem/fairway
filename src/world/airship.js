@@ -61,10 +61,10 @@ function pushSeg(x, z, ax, az, bx, bz, r) {
 export async function makeAirship(asset, scene, world, audio) {
   const loader = new GLTFLoader();
   const M = (n) => asset(`models/airship/${n}`);
-  const [body, doorG, wheelG, propG, lanternG, props, dockG, parts] = await Promise.all([
+  const [body, doorG, wheelG, propG, lanternG, props, dockG, parts, levTG, levLG] = await Promise.all([
     loader.loadAsync(M('body.glb')), loader.loadAsync(M('door.glb')), loader.loadAsync(M('wheel.glb')), loader.loadAsync(M('propeller.glb')),
     loader.loadAsync(M('lantern.glb')), loader.loadAsync(asset('models/props.glb')), loader.loadAsync(asset('models/dock.glb')),
-    fetch(M('parts.json')).then((r) => r.json()),
+    fetch(M('parts.json')).then((r) => r.json()), loader.loadAsync(M('lever_throttle.glb')), loader.loadAsync(M('lever_lift.glb')),
   ]);
   const bake = world.D.textures.bake, half = world.D.half;
   // the small parts ship without textures; they share the body's materials (matched by name)
@@ -92,6 +92,9 @@ export async function makeAirship(asset, scene, world, audio) {
   const door = place(doorG, v3(parts.door));
   const wheel = place(wheelG, v3(parts.wheel));
   const prop = place(propG, v3(parts.propeller));
+  // the helm's levers: throttle (starboard, right hand) and the burner / vent (port, left hand)
+  const levT = place(levTG, v3(parts.leverThrottle)), levL = place(levLG, v3(parts.leverLift));
+  const KNOB = new THREE.Vector3(0, 0.46, 0);
   // lanterns: a pivot at the chain's eye, the chain scaled to length, the lamp hung at its end
   const lanternSrc = lanternG.scene; fix(lanternSrc, 'airship', true);
   const chainSrc = lanternSrc.getObjectByName('Lantern_Chain'), lampSrc = lanternSrc.getObjectByName('Lantern_Body');
@@ -163,6 +166,7 @@ export async function makeAirship(asset, scene, world, audio) {
   const S = {
     pos: new THREE.Vector3(), yaw: 0, vel: new THREE.Vector3(), yawRate: 0, vy: 0,
     throttle: 0, roll: 0, pitch: 0, piloted: false, t: 0,
+    heat: 0.5, liftLever: 0, handT: 0, handL: 0,   // envelope heat (0.5 = hovers), the burner lever (-1 vent .. 1 burn), hands on the levers
   };
   const prevMatrix = new THREE.Matrix4(), invMatrix = new THREE.Matrix4(), prevVel = new THREE.Vector3(), accW = new THREE.Vector3();
   const groundUnder = (x, z, yaw) => {
@@ -284,7 +288,7 @@ export async function makeAirship(asset, scene, world, audio) {
         for (const [ax, az, bx, bz] of segs) { const q = pushSeg(l.x, l.z, ax, az, bx, bz, r + 0.06); if (q) [l.x, l.z] = q; }
         // the hatch: rails down both sides and across the fore end; the aft end is the way down
         if (dy > -0.3) for (const [ax, az, bx, bz] of [[HX0, -HY - 0.05, HX1, -HY - 0.05], [HX0, HY + 0.05, HX1, HY + 0.05], [HX1, -HY - 0.05, HX1, HY + 0.05]]) { const q = pushSeg(l.x, l.z, ax, az, bx, bz, r + 0.04); if (q) [l.x, l.z] = q; }
-        for (const c of [{ x: WHEEL.x, z: WHEEL.z, r: 0.3 }]) {
+        for (const c of [{ x: WHEEL.x, z: WHEEL.z, r: 0.3 }, { x: parts.leverThrottle[0], z: parts.leverThrottle[2], r: 0.1 }, { x: parts.leverLift[0], z: parts.leverLift[2], r: 0.1 }]) {
           const dx = l.x - c.x, dz = l.z - c.z, d = Math.hypot(dx, dz), m = c.r + r;
           if (d < m && d > 1e-5) { l.x = c.x + dx / d * m; l.z = c.z + dz / d * m; }
         }
@@ -361,6 +365,10 @@ export async function makeAirship(asset, scene, world, audio) {
         }
         out[s] = p;
       }
+      // a hand leaves the wheel for its lever while that lever is worked
+      levT.updateMatrixWorld(true); levL.updateMatrixWorld(true);
+      out.R = out.R.clone().lerp(levT.localToWorld(KNOB.clone()), smooth(0, 1, S.handT));
+      out.L = out.L.clone().lerp(levL.localToWorld(KNOB.clone()), smooth(0, 1, S.handL));
       return out;
     },
     // lantern glass glow (0 by day, 1 at night)
@@ -389,7 +397,10 @@ export async function makeAirship(asset, scene, world, audio) {
       // ---- coming home: let go of the wheel near the landing stage and the ship eases into its berth
       const toB = berth.pos.clone().sub(S.pos), dB = Math.hypot(toB.x, toB.z);
       let yawErr = berth.yaw - S.yaw; yawErr = Math.atan2(Math.sin(yawErr), Math.cos(yawErr));
-      const homing = !S.piloted && dB < 70 && Math.abs(toB.y) < 60;
+      // she only noses into her berth if you leave her near it with the way off her (slow, throttle back)
+      if (S.piloted) S.homeOk = false;
+      if (!S.piloted && dB < 70 && Math.hypot(S.vel.x, S.vel.z) < 2.5 && Math.abs(S.throttle) < 0.25) S.homeOk = true;
+      const homing = !S.piloted && S.homeOk && dB < 70 && Math.abs(toB.y) < 60;
       if (S.piloted) berthed = false;
       if (homing) {
         const want = toB.clone().multiplyScalar(0.35); if (want.length() > 4) want.setLength(4);
@@ -401,12 +412,17 @@ export async function makeAirship(asset, scene, world, audio) {
         if (berthed) { S.pos.copy(berth.pos); S.yaw = berth.yaw; S.vel.set(0, 0, 0); S.vy = 0; S.yawRate = 0; }
       } else {
         // ---- controls (only while someone holds the wheel)
+        let useT = false;
         if (S.piloted && input) {
           if (input.down('KeyW')) S.throttle = Math.min(1, S.throttle + dt * 0.45);
           if (input.down('KeyS')) S.throttle = Math.max(-0.35, S.throttle - dt * 0.45);
+          useT = input.down('KeyW') || input.down('KeyS');
           steer = (input.down('KeyA') ? 1 : 0) - (input.down('KeyD') ? 1 : 0);
-          climb = (input.down('KeyE') ? 1 : 0) - (input.down('KeyQ') ? 1 : 0);   // more hot air / vent it
-        } else S.throttle *= Math.exp(-dt * 0.25);     // nobody at the wheel: the engine idles down
+          climb = (input.down('KeyE') ? 1 : 0) - (input.down('KeyQ') ? 1 : 0);   // burner lever forward / back
+        }
+        // nobody at the wheel: she keeps her way (the throttle stays where it was set) and her height
+        S.handT += ((useT ? 1 : 0) - S.handT) * Math.min(1, dt * (useT ? 7 : 3));
+        S.handL += ((climb ? 1 : 0) - S.handL) * Math.min(1, dt * (climb ? 7 : 3));
         // nobody may fly off while the gangplank is still out
         if (plankK > 0.05) { S.throttle = 0; climb = 0; steer = 0; }
         const speed = S.vel.dot(fwd);
@@ -419,8 +435,17 @@ export async function makeAirship(asset, scene, world, audio) {
         // turning: heavy, needs a little way on to bite
         const yawTarget = steer * 0.24 * (0.35 + 0.65 * Math.min(1, Math.abs(speed) / 6));
         S.yawRate += (yawTarget - S.yawRate) * Math.min(1, dt * 0.9);
-        S.vy += ((climb * 4.0) - S.vy) * Math.min(1, dt * 0.7);
       }
+      // lift: the burner heats the envelope, the vent lets the heat out; she rises or sinks with that heat and
+      // her own inertia, and with the burner idle the heat slowly settles back toward a hover
+      S.liftLever += ((homing ? 0 : climb) - S.liftLever) * Math.min(1, dt * 5);
+      S.heat += (0.11 * Math.max(S.liftLever, 0) - 0.16 * Math.max(-S.liftLever, 0)) * dt;
+      S.heat += (0.5 - S.heat) * Math.min(1, dt * (homing ? 0.6 : 0.025));
+      S.heat = THREE.MathUtils.clamp(S.heat, 0.08, 0.92);
+      if (!homing) S.vy += ((S.heat - 0.5) * 6.5 - S.vy * 0.45) * dt;
+      // the levers follow
+      levT.rotation.z = -0.6 * S.throttle;
+      levL.rotation.z = -0.5 * S.liftLever;
       if (!berthed) {
         S.yaw += S.yawRate * dt;
         S.pos.addScaledVector(S.vel, dt);

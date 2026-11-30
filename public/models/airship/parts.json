@@ -14,6 +14,16 @@
   17.4,
   -0.0
  ],
+ "leverThrottle": [
+  -0.47,
+  9.71,
+  0.46
+ ],
+ "leverLift": [
+  -0.47,
+  9.71,
+  -0.46
+ ],
  "lanterns": [
   {
    "name": "Lantern_Bow",

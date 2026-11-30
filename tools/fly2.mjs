@@ -1,0 +1,23 @@
+// take the helm, throttle up and burn, let go and walk the deck: does she keep going? node tools/fly2.mjs
+import puppeteer from 'puppeteer-core';
+const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal'] });
+const p = await b.newPage(); await p.setViewport({ width: 900, height: 600 });
+const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+await p.goto('http://localhost:5173/?scale=1&hour=11', { waitUntil: 'load' });
+await p.waitForFunction(() => document.getElementById('status')?.textContent.includes('Click'), { timeout: 180000 });
+await p.evaluate(() => { document.getElementById('overlay').classList.add('hidden'); const f = window.__fw, a = f.world.airship; const q = a.helmWorld(); f.ctl.pos.copy(q); f.ctl.vel.set(0, 0, 0); f.ctl.grounded = true; f.cam.focus.copy(q); });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const st = (l) => p.evaluate((l) => { const f = window.__fw, S = f.world.airship.S, fw = Math.hypot(S.vel.x, S.vel.z); return `${l}: mode ${f.mode()} speed ${fw.toFixed(1)} vy ${S.vy.toFixed(2)} heat ${S.heat.toFixed(2)} throttle ${S.throttle.toFixed(2)} y ${S.pos.y.toFixed(1)}`; }, l);
+await wait(800); await p.keyboard.press('KeyF'); await wait(2500); console.log(await st('at helm'));
+await p.keyboard.down('KeyW'); await wait(1200);
+await p.evaluate(() => { const f = window.__fw, a = f.world.airship, V = f.camera.position.constructor; f.dbg.holdCam = true; const foc = a.toWorld(new V(-0.5, a.DECK_Y + 1.2, 0)); f.cam.override = { dist: 2.4, height: 0, target: foc }; f.cam.distT = f.cam.dist = 2.4; f.cam.pitch = 0.3; f.cam.yaw = a.S.yaw + 2.4; f.cam.focus.copy(foc); });
+await wait(300); await p.screenshot({ path: 'tools/out/fly2_0.png' }); await wait(800); await p.keyboard.up('KeyW');
+await p.keyboard.down('KeyE'); await wait(600); await p.evaluate(() => { const f = window.__fw, a = f.world.airship, V = f.camera.position.constructor; const foc = a.toWorld(new V(-0.5, a.DECK_Y + 1.2, 0)); f.cam.override.target = foc; f.cam.focus.copy(foc); f.cam.yaw = a.S.yaw + 0.7; }); await wait(300); await p.screenshot({ path: 'tools/out/fly2_1.png' }); await wait(1500); await p.keyboard.up('KeyE');
+console.log(await st('after W and E'));
+await p.evaluate(() => { window.__fw.dbg.holdCam = false; });
+await wait(3000); console.log(await st('3 s later'));
+await p.keyboard.press('KeyF'); await wait(500); console.log(await st('left the helm'));
+await p.keyboard.down('KeyW'); await wait(2500); await p.keyboard.up('KeyW');
+console.log(await st('walked the deck 2.5 s'));
+console.log(errs.join('\n') || 'no errors');
+await b.close();

@@ -972,6 +972,29 @@ wparts.append(cyl('Wheel_Hub_Cap', WHEEL_C + V((-0.075, 0, 0)), 0.05, 0.03, M['b
 wheel = join(wparts, 'Ship_Wheel')
 wheel.data.transform(Matrix.Translation(-WHEEL_C)); wheel.location = WHEEL_C
 
+# the helm's controls, either side of the helmsman: to starboard the engine's throttle lever on a brass
+# quadrant, to port the burner lever (forward: burn, heating the envelope; back: open the vent)
+HELM_X = -0.52
+def control_lever(name, y, knob_mat, label_mat):
+    base = V((HELM_X + 0.05, y, DECK_Z))
+    box(f'{name}_Post', base + V((0, 0, 0.42)), (0.12, 0.12, 0.84), M['timber'], 0.015, coll('Gondola'))
+    box(f'{name}_Foot', base + V((0, 0, 0.04)), (0.26, 0.26, 0.08), M['timber'], 0.015, coll('Gondola'))
+    # the quadrant: a brass arc with notches the lever rides along
+    arc = [base + V((0.24 * math.sin(a), 0, 0.86 + 0.24 * math.cos(a) * 0.35)) for a in [k / 12 * 1.6 - 0.8 for k in range(13)]]
+    add_tube(f'{name}_Quadrant', arc, 0.018, M['brass'], coll('Gondola'), sides=6)
+    for k in range(5): sphere(f'{name}_Notch_{k}', arc[1 + k * 2 + (k > 2)] + V((0, 0, 0.012)), 0.014, M['iron_dark'], coll('Gondola'), segs=6, rings=4)
+    box(f'{name}_Plate', base + V((0, 0, 0.86)), (0.08, 0.1, 0.05), label_mat, 0.008, coll('Gondola'))
+    # the moving lever: origin on its pivot at the top of the post
+    pv = base + V((0, 0, 0.86))
+    parts_ = [add_tube(f'{name}_Rod', [pv, pv + V((0, 0, 0.42))], 0.016, M['iron'], coll('Gondola'), sides=8),
+              sphere(f'{name}_Knob', pv + V((0, 0, 0.46)), 0.042, knob_mat, coll('Gondola'), segs=12, rings=8),
+              cyl(f'{name}_Boss', pv, 0.04, 0.1, M['brass'], 'Y', 10, coll('Gondola'))]
+    lv = join(parts_, name)
+    lv.data.transform(Matrix.Translation(-pv)); lv.location = pv
+    return lv
+control_lever('Lever_Throttle', -0.46, M['brass'], M['iron_dark'])
+control_lever('Lever_Lift', 0.46, M['trim'], M['brass'])
+
 # iron straps around the hull, gunwale to keel
 for u in (0.10, 0.27, 0.45, 0.63, 0.80, 0.92):
     for sy in (-1, 1):
@@ -1487,7 +1510,7 @@ for xr in (2.53, 3.45):
 print('SEPARATING MODELS')
 OUT_DIR = os.path.join(ROOT, 'public', 'models', 'airship')
 os.makedirs(OUT_DIR, exist_ok=True)
-MOVING = ['Cabin_Door', 'Ship_Wheel', 'Propeller']
+MOVING = ['Cabin_Door', 'Ship_Wheel', 'Propeller', 'Lever_Throttle', 'Lever_Lift']
 LANTERN_NAMES = {n for n, _, _ in LANTERNS}
 def to3(v): return [round(v.x, 4), round(v.z, 4), round(-v.y, 4)]
 
@@ -1518,7 +1541,7 @@ def export_all():
     for n in MOVING:
         o = bpy.data.objects[n]; loc = o.location.copy(); o.location = (0, 0, 0)
         bpy.context.view_layer.update()
-        export([o], os.path.join(OUT_DIR, {'Cabin_Door': 'door', 'Ship_Wheel': 'wheel', 'Propeller': 'propeller'}[n] + '.glb'), images=False)
+        export([o], os.path.join(OUT_DIR, {'Cabin_Door': 'door', 'Ship_Wheel': 'wheel', 'Propeller': 'propeller', 'Lever_Throttle': 'lever_throttle', 'Lever_Lift': 'lever_lift'}[n] + '.glb'), images=False)
         o.location = loc
     # one canonical lantern
     lc = add_tube('Lantern_Chain', [(0, 0, 0), (0, 0, -1.0)], 0.014, M['iron'], COLL, sides=5)
@@ -1542,6 +1565,7 @@ def export_all():
     export([ob], os.path.join(OUT_DIR, 'body.glb'), images=True)
     parts = {
         'door': to3(pivots['Cabin_Door']), 'wheel': to3(pivots['Ship_Wheel']), 'propeller': to3(pivots['Propeller']),
+        'leverThrottle': to3(pivots['Lever_Throttle']), 'leverLift': to3(pivots['Lever_Lift']),
         'lanterns': [{'name': n, 'eye': to3(e), 'chain': round(c, 3)} for n, e, c in LANTERNS],
         # the hold, in the three.js frame (x bow, y up, z starboard = -blender y)
         'hold': {'floorY': round(LOW_Z, 3), 'x0': HOLD_X0, 'x1': HOLD_X1,
