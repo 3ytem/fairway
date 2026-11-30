@@ -155,6 +155,10 @@ async function start() {
   scene.add(hero.root);
   mapScroll = new MapScroll(hero, world, camera, canvas);
   mapScroll.prewarm();
+  mapScroll.onSound = (k) => {
+    if (k === 'draw' || k === 'stow') { audio.shot('gear', { vol: 0.3, rate: 1.3 }); audio.shot('cloth', { vol: 0.35, rate: 0.8, delay: 0.05 }); }
+    else audio.shot('cloth', { vol: 0.5, rate: k === 'open' ? 1.6 : 1.9 });     // the paper
+  };
   // reading the map frees the mouse; putting it away (M or Escape, a key press) takes it back
   mapScroll.onOpen = () => document.exitPointerLock?.();
   addEventListener('keydown', (e) => { if ((e.code === 'KeyM' || e.code === 'Escape') && mapScroll.open) { mapScroll.close(); input.lock(); } });

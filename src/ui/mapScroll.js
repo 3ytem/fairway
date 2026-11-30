@@ -9,7 +9,7 @@ import { paintMap, composeMap, clampView, uvToMap, mapToWorld, toMap, MAP_W, MAP
 // right-click a pin to pull it out. M, Escape or walking off puts it away (back into the case).
 // Positions are in the traveler's own frame: +x left, +y up, +z forward (character.local()).
 // overlapping stages: reach, draw out of the case, swing round, the left hand comes in, open, raise; the view follows
-const T_REACH = 0.55, T_DRAW = 1.25, T_FRONT = 1.85, T_GRIP = 2.05, T_OPEN = 2.75, T_READ = 3.2;
+const T_REACH = 0.55, T_DRAW = 1.25, T_FRONT = 1.85, T_GRIP = 2.05, T_OPEN = 2.75, T_READ = 3.3;
 const SHEET_W = 0.8, SHEET_H = 0.45, ROD = 0.52, ROLL_R = 0.026;
 const PINS_KEY = 'fairway.pins.v1';
 const HEAD_MATS = ['M_Felt', 'M_Lens', 'M_Hair', 'M_Skin', 'M_Scarf', 'M_Eye', 'M_EyeWhite', 'M_Pupil', 'M_Brass', 'M_Cape'];
@@ -46,6 +46,7 @@ export class MapScroll {
     const p = sg.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, 0.018 * Math.sin((-x / SHEET_W) * Math.PI) + 0.006 * Math.cos((y / SHEET_H) * Math.PI)); }
     sg.computeVertexNormals();
+    this.sheetBase = Float32Array.from(p.array);
     this.sheetMat = new THREE.MeshStandardMaterial({ map: this.tex, roughness: 0.92, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: this.tex, emissiveIntensity: 0.04 });
     this.sheet = new THREE.Mesh(sg, this.sheetMat);
     this.sheet.rotation.y = Math.PI;          // the drawn side faces the traveler; +x of the sheet runs to their left
@@ -121,7 +122,13 @@ export class MapScroll {
 
   update(dt, input, cam) {
     if (this.dir === 0 && this.t <= 0) { this.group.visible = false; return false; }
-    this.t = THREE.MathUtils.clamp(this.t + dt * this.dir * (this.dir < 0 ? 1.4 : 1), 0, T_READ);
+    const t0 = this.t;
+    this.t = THREE.MathUtils.clamp(this.t + dt * this.dir * (this.dir < 0 ? 1.5 : 1), 0, T_READ);
+    // sounds on the way: the case's leather as it is drawn and stowed, the paper as it opens and rolls up
+    const cross = (x) => (t0 < x && this.t >= x) || (t0 > x && this.t <= x);
+    if (cross(T_REACH)) this.onSound?.(this.dir > 0 ? 'draw' : 'stow');
+    if (cross(T_GRIP + 0.1)) this.onSound?.(this.dir > 0 ? 'open' : 'roll');
+    this.age = this.open ? (this.age || 0) + dt : 0;
     if (this.t >= T_READ && this.dir > 0) { this.dir = 0; this.open = true; this.onOpen?.(); }
     if (this.t <= 0 && this.dir < 0) {
       this.dir = 0; this.open = false; this.hero.handIK.L = this.hero.handIK.R = null; this.group.visible = false; cam.manual = null; this.hero.model.visible = true; for (const m of HEAD_MATS) this.hero.fadeMaterial(m, 1); this.hero.drive = null; this.hero.lookEnabled = true; this.domCanvas.style.cursor = ''; return false;
@@ -142,7 +149,8 @@ export class MapScroll {
     // ---- where the roll is (its middle) and how it is turned, through the motion
     const open = sm(T_GRIP, T_OPEN, t), raise = sm(T_OPEN - 0.2, T_READ - 0.2, t);
     const tilt = 0.32 * raise;                                // the sheet leans back to face the eyes
-    const readC = new V3(0, THREE.MathUtils.lerp(1.24, 1.47, raise), THREE.MathUtils.lerp(0.36, 0.5, raise));   // held up before the eyes
+    const now = performance.now() * 0.001;
+    const readC = new V3(0.004 * Math.sin(now * 0.9) * raise, THREE.MathUtils.lerp(1.24, 1.44, raise) + 0.005 * Math.sin(now * 1.55) * raise, THREE.MathUtils.lerp(0.36, 0.47, raise));   // held up before the eyes, rising and falling with his breath
     let rollC, rollUp;                                        // middle of the roll, and its axis (local)
     const pullOut = sm(T_REACH - 0.1, T_DRAW - 0.05, t);      // 0: inside the case, 1: drawn right out
     const inCase = cTop.clone().addScaledVector(axis, -SHEET_H / 2 - 0.02);
@@ -177,10 +185,26 @@ export class MapScroll {
     this.sheet.visible = open > 0.01;
     this.sheet.scale.set(Math.max(0.001, open), 1, 1);
     this.tex.repeat.set(Math.max(0.001, open), 1); this.tex.offset.set(0, 0);   // the part off the roll so far
+    {
+      // the paper: slack and bellied while it comes off the roll, pulled taut at the end of the opening with a
+      // ripple that dies away, then just a breath of wind across it while it is read
+      const slack = 0.06 * Math.sin(Math.PI * Math.min(1, open)) * (1 - raise * 0.6);
+      const since = t - T_OPEN + 0.25, ripple = since > 0 && this.dir >= 0 ? 0.016 * Math.exp(-since * 5) * Math.sin(since * 26) : 0;
+      const ag = this.age || 0, wind = 0.0035 * raise;
+      const pa = this.sheet.geometry.attributes.position, B = this.sheetBase;
+      for (let i = 0; i < pa.count; i++) {
+        const x = B[i * 3], y = B[i * 3 + 1], u = -x / SHEET_W, v = y / SHEET_H + 0.5, belly = Math.sin(Math.PI * u);
+        pa.setZ(i, B[i * 3 + 2] + belly * (slack * (0.7 + 0.3 * (1 - v)) + ripple * Math.sin(Math.PI * 2 * u + 0.6))
+          + belly * wind * (Math.sin(u * 7 - now * 3.1 + v * 2) + 0.6 * Math.sin(u * 13 + now * 4.7)) * (0.5 + (1 - v)));
+      }
+      pa.needsUpdate = true;
+      if (this.sheet.visible) this.sheet.geometry.computeVertexNormals();
+    }
 
     // ---- hands: the right takes the roll out of the case and holds it; the left takes the edge stick
     this.group.updateMatrixWorld(true);
-    const rodRW = new V3(0, -0.04, 0).applyMatrix4(this.rodR.matrixWorld), rodLW = new V3(0, -0.04, 0).applyMatrix4(this.rodL.matrixWorld);
+    const gy = THREE.MathUtils.lerp(-0.04, -0.13, raise);
+    const rodRW = new V3(0, gy, 0).applyMatrix4(this.rodR.matrixWorld), rodLW = new V3(0, gy, 0).applyMatrix4(this.rodL.matrixWorld);
     const upW = Wd(rollUp.x, rollUp.y, rollUp.z);
     let R, wR, qR = null, L = null, wL = 0, qL = null;
     if (t < T_REACH) {
@@ -217,16 +241,29 @@ export class MapScroll {
       ['chest', leftW, 0.06 * lookDown + sway],
     ] };
     H.lookEnabled = false;
-    // ---- the view: just behind and above his head, the chart in his hands below it, his arms and the land
-    // around still in sight (not all the way in); his hat fades off as the camera comes over it
-    const read = sm(T_FRONT - 0.3, T_READ, t);
-    const eye = W(0, 1.64, 0.06), look = W(readC.x, readC.y - 0.01, readC.z);   // his own eyes, the chart held out before them
-    cam.manual = { pos: eye, look, k: read, fov: 68, ctrl: W(-0.35, 2.6, -0.9) };
+    // ---- the view, on one continuous path: from wherever the camera was it swings in behind his right shoulder
+    // and up, close, to watch him reach back and draw the chart out of the case; follows it over the shoulder as it
+    // comes round to the front; then sinks over his hat and in behind his eyes as he opens it, and the chart fills
+    // the view with his hands at its edges. Putting it away runs the same path back out.
+    const P = [[-1.2, 2.0, -1.45], [-0.95, 1.98, -1.0], [-0.55, 1.92, -0.5], [-0.16, 1.8, -0.14], [0, 1.69, -0.03]];
+    const Lk = [[-0.1, 1.42, -0.15], [-0.12, 1.45, -0.05], [-0.08, 1.3, 0.3], [0, 1.36, 0.42], [readC.x, readC.y - 0.015, readC.z]];
+    const TK = [0.35, 1.1, 1.8, 2.6, T_READ];
+    let u = 0;
+    if (t >= TK[TK.length - 1]) u = TK.length - 1;
+    else if (t > TK[0]) for (let i = 0; i < TK.length - 1; i++) if (t < TK[i + 1]) { u = i + (t - TK[i]) / (TK[i + 1] - TK[i]); break; }
+    const cr = (K) => {      // Catmull-Rom through the keys
+      const i = Math.min(K.length - 2, Math.floor(u)), f = u - i;
+      const p0 = K[Math.max(0, i - 1)], p1 = K[i], p2 = K[i + 1], p3 = K[Math.min(K.length - 1, i + 2)];
+      const f2 = f * f, f3 = f2 * f;
+      return [0, 1, 2].map((j) => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * f + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * f2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * f3));
+    };
+    const cp = cr(P), cl = cr(Lk);
+    cam.manual = { pos: W(cp[0], cp[1], cp[2]), look: W(cl[0], cl[1], cl[2]), k: THREE.MathUtils.clamp(t / 0.75, 0, 1), fov: THREE.MathUtils.lerp(52, 62, sm(2.2, T_READ, t)) };
     this.sheetMat.emissiveIntensity = 0.18 + 0.12 * (this.world.dayNight?.night ?? 0);
     H.model.visible = true;
     // the camera ends inside his head: the head (hat, hair, face, scarf, goggles) goes, his arms and hands stay
-    const headOff = cam.cam.position.distanceTo(W(0, 1.65, 0)) < 0.5 && read > 0.4;
-    for (const m of HEAD_MATS) H.fadeMaterial(m, headOff ? 0 : 1);
+    const hd = cam.cam.position.distanceTo(W(0, 1.62, 0)), headA = THREE.MathUtils.clamp((hd - 0.3) / 0.25, 0, 1);
+    for (const m of HEAD_MATS) H.fadeMaterial(m, headA);
     return true;
   }
 }
