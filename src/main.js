@@ -22,6 +22,7 @@ import { SandKick } from './world/sandkick.js';
 import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
 import { makeCloakStands } from './world/cloakstands.js';
+import { DYES } from './player/character.js';
 
 const canvas = document.getElementById('game');
 const overlay = document.getElementById('overlay');
@@ -140,7 +141,7 @@ async function start() {
   world.worms = await makeWorms(asset, scene, world, audio).catch((e) => { console.warn('worms', e); return null; });
   world.scorpions = await makeScorpions(asset, scene, world, audio).catch((e) => { console.warn('scorpions', e); return null; });
   world.props = await makeProps(asset, scene, world).catch((e) => { console.warn('props', e); return null; });
-  world.cloakStands = makeCloakStands(scene, world, hero.cloaks);
+  world.cloakStands = makeCloakStands(scene, world, hero.cloaks, DYES);
   if (airship) cam.collideHook = (f, p) => airship.cameraClip(f, p);
   scene.add(hero.root);
   mapScroll = new MapScroll(hero, world, camera, canvas);
@@ -261,11 +262,13 @@ async function start() {
     } else if (mode === 'pilot') canDo = 'leaveHelm';
     // a cloak stand within reach: F wears that cloak
     const stand = !canDo && mode === 'walk' && ctl.grounded ? world.cloakStands?.near(ctl.pos) : null;
-    if (stand && stand.name !== hero.cloak) canDo = 'cloak';
+    if (stand && !stand.dye && stand.name !== hero.cloak) canDo = 'cloak';
+    if (stand?.dye && hero.cloak !== 'none' && hero.dyes[hero.cloak] !== stand.name) canDo = 'dye';
     if (walkTo) canDo = null;
     ui.prompt(canDo && mode !== 'climb');
     // trying on a cloak: a dip as it comes off the stand and goes round the shoulders, swapped at the bottom of it
-    if (input.hit('KeyF') && canDo === 'cloak') { hero.playOne('land', 0.7, 0.9); audio.shot('cloth', { vol: 0.7 }); const nm = stand.name; setTimeout(() => hero.setCloak(nm), 260); }
+    if (input.hit('KeyF') && canDo === 'dye') { hero.playOne('land', 0.5, 0.7); audio.shot('splash', { vol: 0.25, rate: 1.4 }); const dn = stand.name; setTimeout(() => hero.setDye(dn), 300); }
+    else if (input.hit('KeyF') && canDo === 'cloak') { hero.playOne('land', 0.7, 0.9); audio.shot('cloth', { vol: 0.7 }); const nm = stand.name; setTimeout(() => hero.setCloak(nm), 260); }
     else if (input.hit('KeyF') && canDo) {
       if (canDo === 'climbUp') { mode = 'climb'; ladder.begin(1, ctl); audio.shot('gear', { vol: 0.4 }); }
       // the ladder top and the helm: walk to the spot and turn first, then begin (no snapping)

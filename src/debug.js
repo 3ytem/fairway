@@ -115,7 +115,10 @@ export function createDebug(ctx) {
   check(sCh, 'Foot IK', () => hero.ikEnabled !== false, (v) => (hero.ikEnabled = v));
   check(sCh, 'Head look', () => hero.lookEnabled !== false, (v) => (hero.lookEnabled = v));
   check(sCh, 'Fly mode (no physics; Space up, C down)', () => state.fly, (v) => (state.fly = v));
-  if (hero.cloaks?.length) { mk('div', 'opacity:.6', sCh, 'Cloak'); radio(sCh, hero.cloaks, () => hero.cloak, (v) => hero.setCloak(v)); }
+  if (hero.cloaks?.length) {
+    mk('div', 'opacity:.6', sCh, 'Cloak'); radio(sCh, hero.cloaks, () => hero.cloak, (v) => hero.setCloak(v));
+    mk('div', 'opacity:.6', sCh, 'Dye (the cloak you wear)'); radio(sCh, ['undyed', 'crimson', 'ember', 'ochre', 'forest', 'teal', 'indigo', 'plum', 'ash', 'midnight', 'snow'], () => hero.dyes?.[hero.cloak] || 'undyed', (v) => hero.setDye(v));
+  }
   const rC = row(sCh);
   btn('Jump test (run + leap)', () => { ctl.vel.set(Math.sin(ctl.yaw) * 5, 6.6, Math.cos(ctl.yaw) * 5); ctl.grounded = false; ctl.events.push('jump'); }, rC);
   btn('Drop from 6 m', () => { ctl.pos.y += 6; ctl.grounded = false; ctl.vel.y = 0; }, rC);

@@ -73,6 +73,7 @@ mat('M_Sole',      srgb('#241a13'), 0.8)
 mat('M_CloakRed',  srgb('#8a2a1e'), 0.95)   # the long traveller's cloak
 mat('M_CloakOchre', srgb('#b78a42'), 0.95)  # the mantle
 mat('M_CloakBand', srgb('#d6a446'), 0.6)    # woven band along a hem
+mat('M_CloakGrand', srgb('#e9e2d6'), 0.95)  # the grand cloak: pale undyed wool (the game dyes it)
 
 # ---------------------------------------------------------------- skeleton (rest pose)
 S = {+1: 'L', -1: 'R'}
@@ -99,6 +100,11 @@ bone('skirt_B', (0, 0.13, 0.98), (0, 0.205, 0.48), 'hips')
 # keeps them out of whatever is in front (a ladder, a wall) instead of dragging the cloth through it
 for s_, L_ in ((1, 'L'), (-1, 'R')):
     bone(f'skirt_F.{L_}', (s_ * 0.085, -0.10, 0.98), (s_ * 0.11, -0.17, 0.48), 'hips')
+# cloak physics: a chain down the back below the pack, and a panel at each side (springs in the game)
+bone('cloak_1', (0, 0.19, 0.98), (0, 0.21, 0.70), 'hips')
+bone('cloak_2', (0, 0.21, 0.70), (0, 0.23, 0.42), 'cloak_1')
+for s_, L_ in ((1, 'L'), (-1, 'R')):
+    bone(f'cloak_S.{L_}', (s_ * 0.24, 0.03, 1.0), (s_ * 0.30, 0.05, 0.45), 'hips')
 bone('pack', (0, 0.27, 1.12), (0, 0.27, 1.42), 'chest')
 bone('lantern', (0.232, 0.265, 1.335), (0.232, 0.265, 1.215), 'pack')
 # scarf tail chain: from the back of the neck, over the pack top, down behind it
@@ -654,22 +660,28 @@ def build_cape():
 CAPE = build_cape()
 
 # ---------------------------------------------------------------- cloak variants (the game swaps them; the capelet is the default)
-def build_back_cloak(name, z_hem, mat, band_mat, flare=1.0):
-    """A cloak that covers the shoulders and hangs down the back behind the arms (so they never pass through it),
-    between the body and the pack, flaring toward the hem; a woven band along the hem."""
-    rows, cols = 16, 36
+def build_cloak(name, z_hem, mat, band_mat, flare=1.0, wrap=False, hood=False):
+    """A cloak from the collar down to z_hem. wrap=False: it covers the shoulders and hangs down the back behind
+    the arms (between the body and the pack); wrap=True: it goes all the way round, open only in a slit at the
+    front, its sides riding on the arms. Rounded shoulders (an ease-out curve from the collar, no corner).
+    Spring bones swing the back (cloak_1, cloak_2) and the sides (cloak_S.L/R); a woven band runs along the hem."""
+    rows, cols = 18, 48
     grid = []
     for i in range(rows + 1):
         t = i / rows
-        z = mix(1.50, z_hem, t)
-        cover = math.radians(mix(165, 82, smooth(1.47, 1.28, z)) + 12 * smooth(1.0, z_hem, z) * flare)   # half-angle about the back
-        sh = smooth(1.50, 1.395, z)
+        z = mix(1.52, z_hem, t)
+        if wrap: cover = math.radians(mix(168, 160, smooth(1.4, z_hem, z)) - 8 * smooth(1.0, z_hem, z))
+        else: cover = math.radians(mix(165, 84, smooth(1.47, 1.28, z)) + 12 * smooth(1.0, z_hem, z) * flare)
+        u = clamp((1.52 - z) / 0.17); sh = 1 - (1 - u) ** 2.2          # rounded shoulder: ease-out from the collar
         if z > 1.30:
-            rx = 0.105 + 0.155 * sh + 0.03 * smooth(1.395, 1.30, z); ryb = 0.11 + 0.075 * smooth(1.50, 1.38, z); ryf = 0.10 + 0.07 * smooth(1.50, 1.38, z)
+            rx = 0.11 + 0.165 * sh; ryb = 0.11 + 0.08 * sh; ryf = 0.10 + 0.07 * sh
         else:
             w, df, db = coat_dims(max(z, HEM))
             k = smooth(1.30, z_hem, z)
-            rx = mix(0.27, 0.30 + 0.06 * flare, k); ryb = mix(0.17, 0.19 + 0.06 * flare, k) if z < 0.95 else max(db + 0.045, 0.165); ryf = 0.12
+            rx = mix(0.275, (0.32 if wrap else 0.30) + 0.06 * flare, k)
+            if wrap: rx = max(rx, 0.345 + 0.03 * smooth(1.2, 0.9, z))   # room for the hands hanging at the sides
+            ryb = mix(0.17, 0.19 + 0.06 * flare, k) if z < 0.95 else max(db + 0.045, 0.165)
+            ryf = mix(0.17, 0.22 + 0.04 * flare, k) if wrap else 0.12
         row = []
         for j in range(cols + 1):
             a = math.pi / 2 + mix(-cover, cover, j / cols)
@@ -681,7 +693,7 @@ def build_back_cloak(name, z_hem, mat, band_mat, flare=1.0):
         grid.append(row)
     def mesh(r0, r1, off=0.0):
         bm = bmesh.new()
-        vs = [[bm.verts.new(p + V((p.x, p.y - 0.006, 0)).normalized() * off * (1 if p.length > 0 else 0)) for p in row] for row in grid[r0:r1 + 1]]
+        vs = [[bm.verts.new(p + V((p.x, p.y - 0.006, 0)).normalized() * off) for p in row] for row in grid[r0:r1 + 1]]
         for i in range(len(vs) - 1):
             for j in range(cols):
                 bm.faces.new((vs[i][j], vs[i][j + 1], vs[i + 1][j + 1], vs[i + 1][j]))
@@ -690,24 +702,39 @@ def build_back_cloak(name, z_hem, mat, band_mat, flare=1.0):
         if sc < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
         return bm
     def rule(p):
-        t = smooth(1.32, z_hem, p.z)
         side = 'L' if p.x > 0 else 'R'
-        top = 1 - t
-        sidek = smooth(0.12, 0.26, abs(p.x)) * smooth(1.42, 1.2, p.z) * 0.5 * top
+        top = 1 - smooth(1.36, 1.05, p.z)
+        sidek = smooth(0.12, 0.27, abs(p.x)) * smooth(1.46, 1.25, p.z) * 0.5 * top
         back = smooth(0.0, 0.12, p.y)
-        wb = 0.65 * t ** 1.2 * back
-        wthigh = 0.18 * t * smooth(0.08, 0.25, abs(p.x))
+        front = smooth(0.0, -0.1, p.y)
+        lat = smooth(0.14, 0.27, abs(p.x)) * (1 - back) * (1 - front * 0.7)
+        # the back: down the spring chain below the pack
+        wc1 = back * smooth(1.02, 0.78, p.z) * (1 - smooth(0.74, 0.52, p.z)) * 0.85
+        wc2 = back * smooth(0.74, 0.46, p.z) * 0.9
+        # the sides swing on their own; on a wrapping cloak they also ride on the arms higher up
+        ws = lat * smooth(1.05, 0.55, p.z) * 0.8
+        warm = (lat * smooth(1.42, 1.3, p.z) * (1 - smooth(0.95, 0.8, p.z)) * 0.55) if wrap else 0.0
+        # the front of a wrapping cloak: over the knees, like the coat skirt
+        wf = (front * smooth(1.0, 0.55, p.z) * 0.8) if wrap else 0.0
         wch = top ** 1.5 * (1 - sidek)
-        wh = max(0.0, 1 - wch - sidek - wb - wthigh)
-        return [('chest', wch), (f'upper_arm.{side}', sidek * 0.8), (f'shoulder.{side}', sidek * 0.2), ('hips', wh), ('skirt_B', wb), (f'thigh.{side}', wthigh)]
-    a = new_obj(name, mesh(0, rows), mat, ('func', rule), [('sub', 1), ('solid', 0.012, 1)])
-    b = new_obj(name + '_Band', mesh(rows - 2, rows, 0.004), band_mat, ('func', rule), [('sub', 1), ('solid', 0.006, 1)])
-    return [a.name, b.name]
+        wh = max(0.0, 1 - wch - sidek - wc1 - wc2 - ws - warm - wf)
+        return [('chest', wch), (f'upper_arm.{side}', sidek * 0.8 + warm), (f'shoulder.{side}', sidek * 0.2), ('hips', wh),
+                ('cloak_1', wc1), ('cloak_2', wc2), (f'cloak_S.{side}', ws), (f'skirt_F.{side}', wf)]
+    names = [new_obj(name, mesh(0, rows), mat, ('func', rule), [('sub', 1), ('solid', 0.012, 1)]).name,
+             new_obj(name + '_Band', mesh(rows - 2, rows, 0.004), band_mat, ('func', rule), [('sub', 1), ('solid', 0.006, 1)]).name]
+    if hood:
+        # the hood, down: a soft roll behind the neck falling to a point between the shoulder blades
+        path = [V((0.13 * math.cos(a), 0.02 + 0.17 * math.sin(a), 1.47 + 0.03 * math.sin(a))) for a in [0.05 + (math.pi - 0.1) * k / 11 for k in range(12)]]
+        names.append(new_obj(name + '_HoodRoll', tube(path, [0.035, 0.05, 0.062, 0.07, 0.074, 0.076, 0.076, 0.074, 0.07, 0.062, 0.05, 0.035], n=12), mat, ('rigid', 'chest'), [('sub', 1)]).name)
+        tail = [V((0, 0.19, 1.47)), V((0, 0.205, 1.40)), V((0, 0.21, 1.33)), V((0, 0.205, 1.27))]
+        names.append(new_obj(name + '_HoodPoint', tube(tail, [0.075, 0.06, 0.035, 0.008], n=12, cap1=True, ry_scale=0.45, hint=V((1, 0, 0))), mat, ('rigid', 'chest'), [('sub', 1)]).name)
+    return names
 
 CLOAKS = {
     'capelet': ['Cape', 'Collar'],
-    'cloak': build_back_cloak('Cloak_Long', 0.40, 'M_CloakRed', 'M_CloakBand', 1.0) + ['Collar'],
-    'mantle': build_back_cloak('Cloak_Mantle', 0.96, 'M_CloakOchre', 'M_LeatherDk', 0.4) + ['Collar'],
+    'cloak': build_cloak('Cloak_Long', 0.40, 'M_CloakRed', 'M_CloakBand', 1.0) + ['Collar'],
+    'mantle': build_cloak('Cloak_Mantle', 0.96, 'M_CloakOchre', 'M_LeatherDk', 0.4) + ['Collar'],
+    'grand': build_cloak('Cloak_Grand', 0.34, 'M_CloakGrand', 'M_CloakBand', 1.2, wrap=True, hood=True) + ['Collar'],
 }
 
 # ---------------------------------------------------------------- sleeves, gloves

@@ -14,6 +14,7 @@ console.log(cloaks);
 // the stands
 await p.evaluate(() => { const f = window.__fw, z = f.world.meta.zones.cloaks; f.ctl.spawn(z[0], z[1] + 6, f.world, Math.PI); f.cam.yaw = 0; f.cam.pitch = 0.15; f.cam.distT = f.cam.dist = 5; f.cam.focus.copy(f.ctl.pos); });
 await wait(1500); await p.screenshot({ path: `tools/out/cloak_${tag}_${n++}.png` });
+await p.evaluate(() => window.__fw.hero.setDye('indigo', 'grand'));
 for (const c of cloaks) {
   for (const [yo, run] of [[0.3, false], [1.6, true]]) {
     await p.evaluate(([c, yo]) => { const f = window.__fw; f.hero.setCloak(c); f.ctl.spawn(20, 30, f.world, 0); f.cam.yaw = Math.PI + yo; f.cam.pitch = 0.1; f.cam.distT = f.cam.dist = 3.2; f.cam.focus.copy(f.ctl.pos); }, [c, yo]);

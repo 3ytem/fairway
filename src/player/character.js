@@ -13,6 +13,9 @@ const CLIP_SPEED = { walk: 1.5, run: 4.6, wade: 1.15 };
 const BASE = ['idle', 'walk', 'run', 'wade', 'swim', 'swim_idle', 'fall', 'jump', 'jump_run', 'climb', 'climb_top'];
 const ONESHOT = ['land', 'land_run', 'run_stop'];
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
+// cloak dyes (sRGB) and which material each cloak's cloth uses
+export const DYES = { undyed: null, crimson: '#8a2a1e', ember: '#b5552a', ochre: '#b78a42', forest: '#2f5a34', teal: '#2c5f63', indigo: '#2e3a6e', plum: '#5a2e4f', ash: '#6b6a66', midnight: '#1d2230', snow: '#e6e1d6' };
+const CLOAK_MAT = { capelet: 'M_Cape', cloak: 'M_CloakRed', mantle: 'M_CloakOchre', grand: 'M_CloakGrand' };
 const world_y = (ctl, p) => ctl.pos.y; // feet are measured against the root's ground height
 const _q = new Q(), _q2 = new Q(), _v = new V3(), _v2 = new V3(), _v3 = new V3();
 
@@ -58,9 +61,11 @@ export class Character {
     this.drive = null;                    // an outside driver (the ladder): {hips, rot, feet: {L: {p, w, q}}, ...}, applied after the clips
     // cloaks: separate skinned meshes on the same skeleton (blender/traveler.py CLOAKS); one is worn at a time
     this.cloakMeshes = {};
-    for (const k of ['capelet', 'cloak', 'mantle']) { const o = this.model.getObjectByName(`Cloak_${k}`); if (o) this.cloakMeshes[k] = o; }
+    for (const k of ['capelet', 'cloak', 'mantle', 'grand']) { const o = this.model.getObjectByName(`Cloak_${k}`); if (o) this.cloakMeshes[k] = o; }
     this.cloaks = [...Object.keys(this.cloakMeshes), 'none'];
+    this.dyes = JSON.parse(localStorage.getItem('fairway.dyes') || '{}');
     this.setCloak(localStorage.getItem('fairway.cloak') || 'capelet');
+    for (const k of Object.keys(this.cloakMeshes)) if (this.dyes[k]) this.setDye(this.dyes[k], k);
     // the coat skirt's front panels: rest direction in the hips' frame, length
     this.skirtF = {};
     for (const s of ['L', 'R']) {
@@ -92,10 +97,21 @@ export class Character {
   bone(n) { return this.bones[n.replace(/\./g, '')]; }
   // fade a material (the hat, when the camera looks past it); 1 = solid
   fadeMaterial(name, a) {
-    const m = this.matsByName?.[name]; if (!m) return;
-    const t = a < 0.99;
-    if (m.transparent !== t) { m.transparent = t; m.depthWrite = !t; m.needsUpdate = true; }
-    m.opacity = a;
+    for (const m of this.matsByName?.[name] || []) {
+      const t = a < 0.99;
+      if (m.transparent !== t) { m.transparent = t; m.depthWrite = !t; m.needsUpdate = true; }
+      m.opacity = a;
+    }
+  }
+  // dye a cloak (the worn one by default); 'undyed' brings its own colour back
+  setDye(dye, cloak = this.cloak) {
+    const mat = CLOAK_MAT[cloak]; if (!mat) return;
+    for (const m of this.matsByName?.[mat] || []) {
+      m.userData.orig ||= m.color.clone();
+      if (dye === 'undyed' || !DYES[dye]) m.color.copy(m.userData.orig);
+      else m.color.setStyle(DYES[dye]);
+    }
+    this.dyes[cloak] = dye; localStorage.setItem('fairway.dyes', JSON.stringify(this.dyes));
   }
   setCloak(name) {
     if (!this.cloaks.includes(name)) name = this.cloaks[0];
@@ -152,7 +168,7 @@ export class Character {
     if (name === 'M_Glass') { nm.emissive = new THREE.Color(1.0, 0.62, 0.28); nm.emissiveIntensity = 0.6; nm.roughness = 0.1; this.lanternMat = nm; }
     if (name === 'M_Eye') nm.roughness = 0.12;
     this.onMaterial?.(nm);
-    (this.matsByName ||= {})[name] = nm;
+    ((this.matsByName ||= {})[name] ||= []).push(nm);
     return nm;
   }
 
@@ -168,6 +184,11 @@ export class Character {
     add('scarf_4', 12, 2.6, 0.2, { behindPack: true });
     add('lantern', 22, 2.2, 0.12, {});
     add('skirt_B', 70, 9, 0.5, { limit: 0.55 });
+    // the cloak: a chain down the back and a panel at each side, kept out of the legs and the body
+    add('cloak_1', 42, 6, 0.28, { collide: true, back: true, limit: 0.9 });
+    add('cloak_2', 24, 3.6, 0.28, { collide: true, back: true, limit: 1.0 });
+    add('cloak_S.L', 34, 4.5, 0.55, { collide: true, limit: 0.8 });
+    add('cloak_S.R', 34, 4.5, 0.55, { collide: true, limit: 0.8 });
     return s;
   }
 
@@ -503,7 +524,32 @@ export class Character {
   // a point in the character's own frame (x left, y up, z forward) -> world
   local(x, y, z) { return new V3(x, y, z).applyMatrix4(this.root.matrixWorld); }
 
+  // keep a cloak bone's tip (and its middle) out of the legs (thigh and shin capsules), behind the body (for the
+  // back chain), and in front of any obstacle plane (the ladder)
+  cloakCollide(s, head) {
+    if (!this._legCaps || this._capsFrame !== this._frame) {
+      this._capsFrame = this._frame; this._legCaps = [];
+      for (const L of ['L', 'R']) {
+        const h = this.bone(`thigh.${L}`).getWorldPosition(new V3()), k = this.bone(`shin.${L}`).getWorldPosition(new V3()), a = this.bone(`foot.${L}`).getWorldPosition(new V3());
+        this._legCaps.push([h, k, 0.12], [k, a, 0.1]);
+      }
+      this._hipsP = this.bone('hips').getWorldPosition(new V3());
+      this._fwd = new V3(0, 0, 1).applyQuaternion(this.root.getWorldQuaternion(new Q()));
+    }
+    for (let it = 0; it < 2; it++) {
+      for (const [a, b, r] of this._legCaps) {
+        const ab = b.clone().sub(a), t = THREE.MathUtils.clamp(s.tip.clone().sub(a).dot(ab) / Math.max(ab.lengthSq(), 1e-6), 0, 1);
+        const c = a.clone().addScaledVector(ab, t), d = s.tip.clone().sub(c), dl = d.length();
+        if (dl < r) s.tip.copy(c).addScaledVector(dl > 1e-5 ? d.divideScalar(dl) : this._fwd.clone().negate(), r);
+      }
+      if (s.back) { const f = s.tip.clone().sub(this._hipsP).dot(this._fwd) + 0.12; if (f > 0) s.tip.addScaledVector(this._fwd, -f); }
+      for (const P of this.skirtPlanes) { const d = s.tip.clone().sub(P.p).dot(P.n) - 0.03; if (d < 0) s.tip.addScaledVector(P.n, -d); }
+      s.tip.sub(head).setLength(s.len).add(head);
+    }
+    s.vel.multiplyScalar(0.98);
+  }
   updateSprings(dt, ctl, wind) {
+    this._frame = (this._frame || 0) + 1;
     const tmpH = new V3(), tmpT = new V3(), q = new Q(), pq = new Q();
     const inv = new THREE.Matrix4().copy(this.root.matrixWorld).invert();
     const sdt = Math.min(dt, 1 / 30);
@@ -520,6 +566,7 @@ export class Character {
       s.vel.multiplyScalar(Math.exp(-s.damp * sdt));
       s.tip.addScaledVector(s.vel, sdt);
       tmpT.copy(s.tip).sub(tmpH).setLength(s.len); s.tip.copy(tmpH).add(tmpT);
+      if (s.collide) this.cloakCollide(s, tmpH);
       if (s.behindPack) {
         const local = s.tip.clone().applyMatrix4(inv);
         if (local.y < 1.56 && local.z > -0.47) { local.z = -0.47; s.tip.copy(local.applyMatrix4(this.root.matrixWorld)); }
