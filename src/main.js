@@ -223,12 +223,23 @@ async function start() {
       lampLight.intensity = 3.2 * glow * (mapScroll?.open ? 0.3 : 1);
     }
     world.update(dt, camera.position, camera.getWorldDirection(_camDir), ctl.pos, camera);
+    world.D.tickDeform?.(dt);      // craters and trenches the worms dig reach the GPU, and slowly fill in
     // ---- the sandworm
     if (world.worms) {
       const W = world.worms.W;
       world.worms.update(dt, ctl.pos, mode === 'walk' && ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z) < 6);
       world.terrain.uniforms.uMound.value.copy(world.worms.mound);
       cam.quake = W.shake;
+      // the sand gives way nearby: the view is drawn round to it; as it rears up, up to its head (each once; the
+      // mouse takes the view back at once)
+      if (W.mode === 'breach' && mode === 'walk' && !mapScroll?.busy) {
+        const B = W.breach, st = B.t > B.rise * 0.4 ? 2 : B.t > -1.6 ? 1 : 0;
+        if (st > (B.looked || 0)) {
+          B.looked = st;
+          const P = st === 1 ? B.E : B.L, dx = P.x - ctl.pos.x, dz = P.z - ctl.pos.z;
+          if (Math.hypot(dx, dz) < 260) { cam.ease = { yaw: Math.atan2(-dx, -dz), pitch: st === 1 ? 0.1 : -0.3, rate: st === 1 ? 1.6 : 1.1 }; cam.distT = Math.max(cam.distT, 8.5); cam.distRate = 1.5; }
+        }
+      }
       if (W.swallowed && !swallow) {
         // taken: the world goes dark, and the traveler wakes on the shore at the edge of the wastes
         swallow = { t: 0 };

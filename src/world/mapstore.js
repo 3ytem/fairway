@@ -25,7 +25,8 @@ export async function clearSavedMap() {
   const d = await db();
   await new Promise((res) => { const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).delete(KEY); t.oncomplete = res; });
 }
-export function packMap({ meta, H, mask, mask2 }) {
+export function packMap({ meta, H, mask, mask2, scar }) {
+  if (scar) { const h = new Float32Array(H.length); for (let k = 0; k < H.length; k++) h[k] = H[k] - scar[k]; H = h; }   // without the worms' scars
   const js = new TextEncoder().encode(JSON.stringify(meta));
   const pad = (4 - ((8 + js.length) % 4)) % 4;
   const out = new Uint8Array(8 + js.length + pad + H.byteLength + mask.byteLength + mask2.byteLength);

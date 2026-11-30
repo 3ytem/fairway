@@ -49,7 +49,46 @@ export function buildWorldData(map) {
     if (what.height) { bakeMap(meta, H, bake); shoreField(meta, H, shore); textures.height.needsUpdate = true; textures.bake.needsUpdate = true; textures.shore.needsUpdate = true; }
     if (what.mask) { textures.mask.needsUpdate = true; textures.mask2.needsUpdate = true; }
   };
-  D.map = map;
+  // live deformation (the sandworms dig craters and trenches): changes go into H and are remembered in
+  // D.scar, so the editor saves the map without them and they slowly fill back in with blown sand
+  const scar = new Float32Array(N * N);
+  let dirty = null, scarBox = null, flushT = 0, healT = 0;
+  const grow = (b, i0, j0, i1, j1) => (b ? [Math.min(b[0], i0), Math.min(b[1], j0), Math.max(b[2], i1), Math.max(b[3], j1)] : [i0, j0, i1, j1]);
+  // add f(d) metres of height at distance d (m) from (x, z), out to R
+  D.dig = (x, z, R, f, floor = 1.4) => {     // (never dug below floor: the sea would come in)
+    const half = D.half, cell = D.cell;
+    const i0 = Math.max(0, Math.floor((x - D.cx - R + half) / cell)), i1 = Math.min(N - 1, Math.ceil((x - D.cx + R + half) / cell));
+    const j0 = Math.max(0, Math.floor((z - D.cz - R + half) / cell)), j1 = Math.min(N - 1, Math.ceil((z - D.cz + R + half) / cell));
+    if (i0 > i1 || j0 > j1) return;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const d = Math.hypot(-half + i * cell + D.cx - x, -half + j * cell + D.cz - z); if (d > R) continue;
+      let v = f(d); if (v === 0) continue;
+      const k = j * N + i; if (v < 0) v = Math.min(0, Math.max(v, floor - H[k]));
+      H[k] += v; scar[k] += v;
+    }
+    dirty = grow(dirty, i0, j0, i1, j1); scarBox = grow(scarBox, i0, j0, i1, j1);
+  };
+  D.scar = scar;
+  // send the changes to the GPU (a few times a second at most) and let the scars heal, very slowly
+  D.tickDeform = (dt) => {
+    flushT -= dt; healT += dt;
+    if (healT > 3 && scarBox) {
+      healT = 0;
+      const [i0, j0, i1, j1] = scarBox; let any = false;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const k = j * N + i, v = scar[k]; if (v === 0) continue;
+        const e = Math.abs(v) < 0.02 ? v : v * 0.006; H[k] -= e; scar[k] -= e; any = true;
+      }
+      if (any) dirty = grow(dirty, i0, j0, i1, j1); else scarBox = null;
+    }
+    if (dirty && flushT <= 0) {
+      flushT = 0.12;
+      const R = 7, [i0, j0, i1, j1] = dirty;
+      bakeMap(meta, H, bake, [Math.max(0, i0 - R), Math.max(0, j0 - R), Math.min(N - 1, i1 + R), Math.min(N - 1, j1 + R)]);
+      textures.height.needsUpdate = true; textures.bake.needsUpdate = true; dirty = null;
+    }
+  };
+  D.map = map; map.scar = scar;
   return D;
 }
 

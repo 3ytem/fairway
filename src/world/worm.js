@@ -10,8 +10,8 @@ import { TERRAIN_SAMPLE_GLSL } from './waves.js';
 //
 // The head is a Blender model (blender/sandworm.py); the body is a ringed tube drawn on the GPU along the
 // path the head has travelled (a 1 m-spaced trail in a data texture).
-const SCALE = 1.3;                                   // the head model is built for an 11 m body
-const BODY_L = 430, BODY_R = 11 * SCALE, TRAIL_N = 1024, HEAD_BACK = 12 * SCALE;   // body starts 12 m behind the jaw hinge
+const SCALE = 2.3;                                   // the head model is built for an 11 m body: this one is 25 m thick
+const BODY_L = 560, BODY_R = 11 * SCALE, TRAIL_N = 1024, HEAD_BACK = 12 * SCALE;   // body starts 12 m behind the jaw hinge
 const RINGS = BODY_L, SIDES = 44;
 
 const BODY_VS = /* glsl */ `
@@ -79,23 +79,39 @@ void main() {
 }`;
 
 // sand thrown up by the worm: big soft billboards that rise, spread and settle
+// a negative size marks a clump (a lump of wet sand thrown out: small, dense, it does not spread)
 const SAND_VS = /* glsl */ `
 attribute vec4 iP; attribute vec4 iV;   // pos, age 0..1 | vel, size
-varying vec2 vUv; varying float vA; varying vec3 vW;
+varying vec2 vUv; varying float vA; varying vec3 vW; varying float vClump; varying float vSeed; varying float vAge;
 void main() {
-  float age = iP.w; float size = iV.w * (0.5 + age * 1.6);
+  float age = iP.w; vClump = iV.w < 0.0 ? 1.0 : 0.0;
+  float size = abs(iV.w) * (vClump > 0.5 ? 1.0 : 0.5 + age * 1.6);
+  vSeed = fract(float(gl_InstanceID) * 0.6180339);
+  float rot = vSeed * 6.2831853 + age * (vSeed - 0.5) * 2.0;
+  vec2 q = mat2(cos(rot), sin(rot), -sin(rot), cos(rot)) * position.xy;
   vec3 r = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), u = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-  vec3 p = iP.xyz + (r * position.x + u * position.y) * size;
-  vUv = position.xy; vA = age < 0.0 ? 0.0 : (1.0 - age) * smoothstep(0.0, 0.06, age); vW = p;
+  vec3 p = iP.xyz + (r * q.x + u * q.y) * size;
+  vUv = position.xy; vAge = age; vA = age < 0.0 ? 0.0 : (1.0 - age) * smoothstep(0.0, 0.05, age); vW = p;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 const SAND_FS = /* glsl */ `
 ${ATM_GLSL}
-varying vec2 vUv; varying float vA; varying vec3 vW;
+varying vec2 vUv; varying float vA; varying vec3 vW; varying float vClump; varying float vSeed; varying float vAge;
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
 void main() {
-  float d = length(vUv);
-  float a = (1.0 - smoothstep(0.15, 1.0, d)) * vA * 0.55; if (a < 0.004) discard;
-  vec3 c = vec3(0.72, 0.52, 0.32) * (uSunColor * 0.28 + skyColor(vec3(0.0, 1.0, 0.0)) * 0.75);
+  vec2 uv = vUv;
+  // billowing: the edge of each puff is torn by noise that churns as it ages
+  float n = vn(uv * 2.3 + vSeed * 17.0 + vAge * 0.8) * 0.6 + vn(uv * 5.1 - vSeed * 9.0 - vAge * 1.3) * 0.4;
+  float d = length(uv) + (n - 0.5) * (vClump > 0.5 ? 0.25 : 0.7);
+  float a = vClump > 0.5 ? (1.0 - smoothstep(0.55, 0.75, d)) * vA * 0.95 : (1.0 - smoothstep(0.1, 1.0, d)) * vA * 0.6;
+  if (a < 0.004) discard;
+  // lit from above, shadowed beneath; clumps darker and damp
+  float lit = clamp(0.55 + 0.45 * uv.y + (n - 0.5) * 0.5, 0.0, 1.0);
+  vec3 sand = mix(vec3(0.58, 0.40, 0.24), vec3(0.80, 0.61, 0.40), lit);
+  if (vClump > 0.5) sand = mix(vec3(0.33, 0.22, 0.13), vec3(0.55, 0.39, 0.24), lit);
+  vec3 c = sand * (uSunColor * (0.18 + 0.22 * lit) + skyColor(vec3(0.0, 1.0, 0.0)) * 0.7);
   gl_FragColor = vec4(applyAtmos(c, vW) * a, a);
 }`;
 
@@ -133,7 +149,7 @@ export async function makeWorms(asset, scene, world, audio) {
   body.frustumCulled = false; scene.add(body);
 
   // ---- sand
-  const SN = 1400;
+  const SN = 4200;
   const sg = new THREE.InstancedBufferGeometry(); const quad = new THREE.PlaneGeometry(2, 2);
   sg.index = quad.index; sg.setAttribute('position', quad.getAttribute('position'));
   const sP = new Float32Array(SN * 4), sV = new Float32Array(SN * 4);
@@ -144,38 +160,62 @@ export async function makeWorms(asset, scene, world, audio) {
   const sand = new THREE.Mesh(sg, new THREE.ShaderMaterial({ uniforms: atmUniforms(), vertexShader: SAND_VS, fragmentShader: SAND_FS, transparent: true, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
   sand.frustumCulled = false; sand.renderOrder = 28; scene.add(sand);
-  let sI = 0; const sLife = new Float32Array(SN);
-  const emit = (x, y, z, vx, vy, vz, size, life) => { const i = sI; sI = (sI + 1) % SN; sP.set([x, y, z, 0], i * 4); sV.set([vx, vy, vz, size], i * 4); sLife[i] = life; };
+  let sI = 0; const sLife = new Float32Array(SN), sGrav = new Float32Array(SN), sDrag = new Float32Array(SN);
+  // g: how much gravity pulls it (dust 0.1, a spray 0.5, clumps and pouring sand 1), drag: how fast the air slows it
+  const emit = (x, y, z, vx, vy, vz, size, life, g = 0.6, drag = 0.6) => { const i = sI; sI = (sI + 1) % SN; sP.set([x, y, z, 0], i * 4); sV.set([vx, vy, vz, size], i * 4); sLife[i] = life; sGrav[i] = g; sDrag[i] = drag; };
 
+  // an eruption of sand at (x, y, z): a wall of dust rolling out along the ground, a column thrown up after the
+  // body, sprays, and clumps that arc out and burst where they land
+  const blast = (x, y, z, s, dir) => {
+    for (let q = 0; q < 260 * s; q++) {
+      const an = Math.random() * 6.283, sp = (16 + Math.random() * 34) * s, rr = BODY_R * (0.8 + Math.random() * 0.5);
+      emit(x + Math.cos(an) * rr, y + 1 + Math.random() * 4, z + Math.sin(an) * rr, Math.cos(an) * sp, 1 + Math.random() * 7, Math.sin(an) * sp, (9 + Math.random() * 14) * s, 6 + Math.random() * 4, 0.04, 0.55);
+    }
+    for (let q = 0; q < 220 * s; q++) {
+      const an = Math.random() * 6.283, rr = BODY_R * Math.random() * 1.1, up = (30 + Math.random() * 55) * s, out = 3 + Math.random() * 12;
+      emit(x + Math.cos(an) * rr, y + 2, z + Math.sin(an) * rr, Math.cos(an) * out + dir.x * 6, up, Math.sin(an) * out + dir.z * 6, (6 + Math.random() * 12) * s, 4 + Math.random() * 4, 0.45, 0.35);
+    }
+    for (let q = 0; q < 160 * s; q++) {
+      const an = Math.random() * 6.283, rr = BODY_R * (0.5 + Math.random() * 0.7), up = 18 + Math.random() * 40, out = 8 + Math.random() * 26;
+      emit(x + Math.cos(an) * rr, y + 2, z + Math.sin(an) * rr, Math.cos(an) * out, up, Math.sin(an) * out, -(0.7 + Math.random() * 1.6), 4 + Math.random() * 2, 1.0, 0.05);
+    }
+  };
   // ---- state
   const G = (x, z) => world.groundHeight(x, z);
   const W = {
     home: grounds[0], pos: new THREE.Vector3(), dir: new THREE.Vector3(1, 0, 0), speed: 16,
-    mode: 'cruise', depth: 34, breach: null, cool: 12, t: 0, jaw: 0, roared: false,
+    mode: 'cruise', depth: 60, breach: null, cool: 12, t: 0, jaw: 0, roared: false,
     trailIdx: 0, lastStored: new THREE.Vector3(), heading: Math.random() * 6.28, mound: new THREE.Vector4(0, 0, 0, 1),
     shake: 0, rumble: 0, swallowed: false, hunting: false, near: 9999,
   };
   const resetAt = (x, z) => {
-    W.pos.set(x, G(x, z) - 40, z); W.lastStored.copy(W.pos);
-    for (let k = 0; k < TRAIL_N; k++) { trailData.set([x - k * W.dir.x, W.pos.y - 5, z - k * W.dir.z, 1], k * 4); }
+    W.pos.set(x, G(x, z) - 70, z); W.lastStored.copy(W.pos);
+    for (let k = 0; k < TRAIL_N; k++) { trailData.set([x - k * W.dir.x, W.pos.y - 10, z - k * W.dir.z, 1], k * 4); }
     W.trailIdx = 0; trailTex.needsUpdate = true;
   };
   resetAt(grounds[0][0], grounds[0][1]);
-  // a breach: rise out of the sand a little way off, rear up and loom over the traveler with the jaws thrown
-  // open, then arc over and dive - past them, or (direct) down onto them
+  // a breach. First the sand gives way: a funnel opens in the dunes and pours in on itself, the ground
+  // trembling. Then the head bursts up out of it in an explosion of sand, rears a hundred metres over the
+  // traveler with its jaws thrown open, hangs there swaying, and arcs over and dives - past them, or
+  // (direct) down onto them - leaving a crater where it came out and another where it went back in.
+  const PRE = 1.9;
   const planBreach = (px, pz, direct) => {
     const from = Math.atan2(W.pos.z - pz, W.pos.x - px);
-    const dist = direct ? 34 : 46, side = direct ? 0 : (Math.random() < 0.5 ? -1 : 1) * 26;
+    const dist = direct ? 62 : 82, side = direct ? 0 : (Math.random() < 0.5 ? -1 : 1) * 44;
     const E = new THREE.Vector3(px + Math.cos(from) * dist + Math.cos(from + Math.PI / 2) * side, 0, pz + Math.sin(from) * dist + Math.sin(from + Math.PI / 2) * side);
     E.y = G(E.x, E.z);
     const toP = new THREE.Vector3(px - E.x, 0, pz - E.z).normalize();
-    const L = E.clone().addScaledVector(toP, 12); L.y = E.y + 52 + Math.random() * 10;
+    const L = E.clone().addScaledVector(toP, 22); L.y = E.y + 100 + Math.random() * 22;
     const target = direct ? new THREE.Vector3(px, G(px, pz), pz) : new THREE.Vector3(px, G(px, pz), pz).addScaledVector(new THREE.Vector3(-toP.z, 0, toP.x), side * 0.8);
-    const D = target.clone().addScaledVector(toP, 70); D.y = G(D.x, D.z) - 45;
-    W.pos.set(E.x - toP.x * 18, E.y - 28, E.z - toP.z * 18);
-    W.breach = { t: 0, E, L, D, target, toP, direct, rise: 2.4, loom: 2.0, dive: 2.8 };
+    const D = target.clone().addScaledVector(toP, 120); D.y = G(D.x, D.z) - 85;
+    W.pos.set(E.x - toP.x * 34, E.y - 60, E.z - toP.z * 34);
+    W.breach = { t: -PRE, E, L, D, target, toP, direct, rise: 3.2, loom: 2.7, dive: 3.6, dug: 0, dug2: 0, dive2: null };
     W.mode = 'breach'; W.roared = false; W.burst = false; W.heading = Math.atan2(toP.z, toP.x);
   };
+  // a crater's profile (metres of height to add at distance d), centre depth h, radius R, a rim of sand thrown up round it
+  const crater = (R, h, rim) => (d) => { const q = d / R; return (q < 1 ? -h * (1 - q * q) * (1 - q * q) : 0) + rim * Math.exp(-(((q - 1.12) / 0.28) ** 2)); };
+  const dig = (x, z, R, f, k) => { if (k > 1e-4) world.D.dig?.(x, z, R * 1.9, (d) => f(d) * k); };
+  let trenchLast = null;
   const bez = (a, b, c, t) => a.clone().multiplyScalar((1 - t) * (1 - t)).addScaledVector(b, 2 * t * (1 - t)).addScaledVector(c, t * t);
   const store = (p) => { W.trailIdx = (W.trailIdx + 1) % TRAIL_N; trailData.set([p.x, p.y, p.z, 1], W.trailIdx * 4); };
 
@@ -185,7 +225,7 @@ export async function makeWorms(asset, scene, world, audio) {
     paused: false,
     // debug: bring the worm to the ground near (x, z), or make it breach past / straight at the traveler now
     summon(x, z) { resetAt(x + 90, z); W.mode = 'cruise'; W.cool = 0; },
-    breachAt(px, pz, direct = false) { const a = Math.random() * Math.PI * 2; W.pos.set(px + Math.cos(a) * 120, G(px, pz) - 30, pz + Math.sin(a) * 120); planBreach(px, pz, direct); },
+    breachAt(px, pz, direct = false) { const a = Math.random() * Math.PI * 2; W.pos.set(px + Math.cos(a) * 160, G(px, pz) - 60, pz + Math.sin(a) * 160); planBreach(px, pz, direct); },
     update(dt, player, playerOnFoot) {
       if (this.paused) return;
       W.t += dt; W.cool -= dt;
@@ -204,39 +244,68 @@ export async function makeWorms(asset, scene, world, audio) {
         else { const hx = W.home[0] - W.pos.x, hz = W.home[1] - W.pos.z; want = Math.hypot(hx, hz) > 700 ? Math.atan2(hz, hx) : W.heading + Math.sin(W.t * 0.07) * 1.2; }
         let d = want - W.heading; d = Math.atan2(Math.sin(d), Math.cos(d)); W.heading += THREE.MathUtils.clamp(d, -0.35 * dt, 0.35 * dt);
         W.speed += ((W.hunting ? 24 : 14) - W.speed) * Math.min(1, dt * 0.5);
-        W.depth += ((W.hunting ? 16 : 38) - W.depth) * Math.min(1, dt * 0.3);
+        W.depth += ((W.hunting ? 31 : 60) - W.depth) * Math.min(1, dt * 0.3);
         W.pos.x += Math.cos(W.heading) * W.speed * dt; W.pos.z += Math.sin(W.heading) * W.speed * dt;
         W.pos.y += (G(W.pos.x, W.pos.z) - W.depth - W.pos.y) * Math.min(1, dt * 1.5);
         // close enough: breach, passing by the traveler (or straight through them if they stand still in its path)
-        if (W.hunting && W.cool <= 0 && dP < 170) {
+        if (W.hunting && W.cool <= 0 && dP < 260) {
           planBreach(px, pz, Math.random() < 0.25);
         }
       } else if (W.mode === 'breach') {
         const B = W.breach; B.t += dt;
         const r1 = B.rise, r2 = r1 + B.loom, r3 = r2 + B.dive;
-        if (B.t < r1) {
+        const start = B.E.clone().addScaledVector(B.toP, -34); start.y = B.E.y - 60;
+        if (B.t < 0) {
+          // the sand gives way: a funnel sinks into the dunes, sand sliding down its sides into the middle
+          const k = THREE.MathUtils.smoothstep(B.t, -PRE, 0);
+          const want = 0.45 * k; dig(B.E.x, B.E.z, BODY_R * 1.6, crater(BODY_R * 1.6, 14, 0), want - B.dug); B.dug = want;
+          W.pos.copy(start);
+          for (let q = 0; q < 5; q++) {
+            const an = Math.random() * 6.283, rr = BODY_R * (0.9 + Math.random() * 0.9), x = B.E.x + Math.cos(an) * rr, z = B.E.z + Math.sin(an) * rr;
+            emit(x, G(x, z) + 0.5, z, -Math.cos(an) * (4 + 6 * k), -1, -Math.sin(an) * (4 + 6 * k), 3 + Math.random() * 4, 1.6, 0.3, 0.4);
+          }
+          if (Math.random() < 0.3 * k) emit(B.E.x + (Math.random() - 0.5) * 10, B.E.y + 1, B.E.z + (Math.random() - 0.5) * 10, 0, 3 + 6 * k, 0, 8 + Math.random() * 6, 3, 0.05, 0.6);
+        } else if (B.t < r1) {
           // up out of the sand, steeply, leaning toward the traveler
           const k = THREE.MathUtils.smootherstep(B.t / r1, 0, 1);
-          const start = B.E.clone().addScaledVector(B.toP, -18); start.y = B.E.y - 28;
-          W.pos.copy(bez(start, B.E.clone().add(new THREE.Vector3(0, 30, 0)), B.L, k));
+          W.pos.copy(bez(start, B.E.clone().add(new THREE.Vector3(0, 55, 0)), B.L, k));
+          // the funnel blown open into a crater with a rim of thrown sand
+          const want = 0.45 + 0.55 * THREE.MathUtils.smoothstep(B.t, 0, 1.2);
+          dig(B.E.x, B.E.z, BODY_R * 1.6, crater(BODY_R * 1.6, 14, 0), want - B.dug); B.dug = want;
+          const wr = THREE.MathUtils.smoothstep(B.t, 0, 1.0); dig(B.E.x, B.E.z, BODY_R * 1.6, crater(BODY_R * 1.6, 0, 5.5), wr - B.dug2); B.dug2 = wr;
         } else if (B.t < r2) {
           // looming: it hangs over them, swaying, drifting a little closer
-          const k = (B.t - r1) / B.loom, sw = Math.sin(B.t * 1.7);
-          W.pos.copy(B.L).addScaledVector(B.toP, 5 * k).add(new THREE.Vector3(-B.toP.z * sw * 2.5, Math.sin(B.t * 2.3) * 1.2 - 3 * k, B.toP.x * sw * 2.5));
+          const k = (B.t - r1) / B.loom, sw = Math.sin(B.t * 1.4);
+          W.pos.copy(B.L).addScaledVector(B.toP, 8 * k).add(new THREE.Vector3(-B.toP.z * sw * 4, Math.sin(B.t * 1.9) * 2 - 5 * k, B.toP.x * sw * 4));
         } else {
           // the strike: over and down, through where they stand (or beside them), on into the sand
           const k = THREE.MathUtils.smoothstep((B.t - r2) / B.dive, 0, 1);
-          const L2 = B.L.clone().addScaledVector(B.toP, 5); L2.y -= 3;
-          const mid = B.target.clone().add(new THREE.Vector3(0, 26, 0));
-          W.pos.copy(k < 0.55 ? bez(L2, L2.clone().addScaledVector(B.toP, 12).add(new THREE.Vector3(0, 6, 0)), mid, k / 0.55) : bez(mid, B.target.clone().addScaledVector(B.toP, 8), B.D, (k - 0.55) / 0.45));
+          const L2 = B.L.clone().addScaledVector(B.toP, 8); L2.y -= 5;
+          const mid = B.target.clone().add(new THREE.Vector3(0, 46, 0));
+          W.pos.copy(k < 0.55 ? bez(L2, L2.clone().addScaledVector(B.toP, 20).add(new THREE.Vector3(0, 10, 0)), mid, k / 0.55) : bez(mid, B.target.clone().addScaledVector(B.toP, 14), B.D, (k - 0.55) / 0.45));
+          // where the head goes back into the ground: an impact, a second crater
+          if (!B.dive2 && k > 0.5 && W.pos.y < G(W.pos.x, W.pos.z) + 2) {
+            B.dive2 = { x: W.pos.x, z: W.pos.z, t: 0, d: 0 };
+            blast(W.pos.x, G(W.pos.x, W.pos.z), W.pos.z, 0.75, B.toP);
+            audio?.shot('sand_burst', { vol: Math.max(0.2, 1.1 - dP / 900), rate: 0.8 });
+          }
         }
-        B.u = Math.min(1, B.t / r3);
-        if (!W.burst && W.pos.y > G(W.pos.x, W.pos.z) - 4) { W.burst = true; audio?.shot('sand_burst', { vol: Math.max(0.15, 1 - dP / 900), pan: 0 }); }
-        if (!W.roared && B.t > r1 - 0.3) { W.roared = true; audio?.shot('worm_roar', { vol: Math.max(0.4, 1.3 - dP / 1200), rate: 0.9 + Math.random() * 0.1 }); }
-        if (B.t >= r3) { W.mode = 'cruise'; W.cool = 22 + Math.random() * 25; W.depth = 40; }
+        if (B.dive2) { const C = B.dive2; C.t += dt; const want = THREE.MathUtils.smoothstep(C.t, 0, 1.6); dig(C.x, C.z, BODY_R * 1.4, crater(BODY_R * 1.4, 11, 4), want - C.d); C.d = want; }
+        B.u = Math.min(1, Math.max(0, B.t) / r3);
+        if (!W.burst && B.t > 0 && W.pos.y > G(W.pos.x, W.pos.z) - 6) {
+          W.burst = true; audio?.shot('sand_burst', { vol: Math.max(0.25, 1.2 - dP / 900), pan: 0, rate: 0.85 });
+          blast(B.E.x, B.E.y, B.E.z, 1, B.toP);
+        }
+        if (!W.roared && B.t > r1 - 0.4) { W.roared = true; audio?.shot('worm_roar', { vol: Math.max(0.5, 1.4 - dP / 1200), rate: 0.78 + Math.random() * 0.08 }); }
+        // sand pours from its jaws while it hangs there
+        if (B.t > r1 * 0.7 && B.t < r2 + 0.5) for (let q = 0; q < 3; q++) {
+          const hp = headRoot.localToWorld(new THREE.Vector3((6 + Math.random() * 6) * SCALE, (Math.random() - 0.6) * 5 * SCALE, (Math.random() - 0.5) * 7 * SCALE));
+          emit(hp.x, hp.y, hp.z, (Math.random() - 0.5) * 2, -2, (Math.random() - 0.5) * 2, 1.5 + Math.random() * 2.5, 4, 1.0, 0.15);
+        }
+        if (B.t >= r3) { W.mode = 'cruise'; W.cool = 22 + Math.random() * 25; W.depth = 60; W.speed = 46; }   // and the rest of it pours back into the ground after the head
       }
       // jaws open wide as it rears, snap shut as it turns over
-      const Bq = W.breach, jt = W.mode === 'breach' && Bq.t !== undefined ? (Bq.t > Bq.rise * 0.55 && Bq.t < Bq.rise + Bq.loom + Bq.dive * 0.45 ? 1 : 0) : 0;
+      const Bq = W.breach, jt = W.mode === 'breach' && Bq.t !== undefined ? (Bq.t > Bq.rise * 0.45 && Bq.t < Bq.rise + Bq.loom + Bq.dive * 0.45 ? 1 : 0) : 0;
       W.jaw += (jt - W.jaw) * Math.min(1, dt * (jt ? 1.4 : 4.0));
       // ---- trail: store a point every metre travelled
       let dd = W.pos.distanceTo(W.lastStored);
@@ -250,7 +319,7 @@ export async function makeWorms(asset, scene, world, audio) {
       const back = trailAt(6), fwd = W.pos.clone().sub(back).normalize();
       if (W.mode === 'breach' && W.breach.t !== undefined) {
         const B = W.breach, look = new THREE.Vector3(player.x, G(player.x, player.z) + 1.5, player.z).sub(W.pos).normalize();
-        const w = THREE.MathUtils.smoothstep(B.t, B.rise * 0.6, B.rise) * (1 - THREE.MathUtils.smoothstep(B.t, B.rise + B.loom, B.rise + B.loom + 0.6)) * 0.75;
+        const w = THREE.MathUtils.smoothstep(B.t, B.rise * 0.6, B.rise) * (1 - THREE.MathUtils.smoothstep(B.t, B.rise + B.loom, B.rise + B.loom + 0.6)) * 0.85;
         fwd.lerp(look, w).normalize();
       }
       headRoot.position.copy(W.pos);
@@ -261,35 +330,54 @@ export async function makeWorms(asset, scene, world, audio) {
       if (jawL) jawL.rotation.z = -THREE.MathUtils.degToRad(38) * W.jaw;
       // ---- the mound that rolls over the dunes when it swims shallow
       const gH = G(W.pos.x, W.pos.z), under = gH - W.pos.y;
-      W.mound.set(W.pos.x, W.pos.z, W.mode === 'cruise' ? 3.5 * (1 - THREE.MathUtils.smoothstep(under, 14, 30)) : 0, 26);
-      // ---- sand: where the body breaks the surface, and pouring off it
-      for (let s = 0; s < BODY_L + HEAD_BACK; s += 3) {
-        const a = trailAt(s), b = trailAt(s + 3);
+      W.mound.set(W.pos.x, W.pos.z, W.mode === 'cruise' ? 5 * (1 - THREE.MathUtils.smoothstep(under, 30, 50)) : 0, 42);
+      // ---- sand: where the body breaks the surface (a churning collar), pouring off its back in streams,
+      // and the trench it ploughs when it swims shallow
+      for (let s2 = 0; s2 < BODY_L + HEAD_BACK; s2 += 3) {
+        const a = trailAt(s2), b = trailAt(s2 + 3);
         const fa = a.y - G(a.x, a.z), fb = b.y - G(b.x, b.z);
         if ((fa > 0) !== (fb > 0) && W.mode === 'breach') {
           const k = fa / (fa - fb), x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k, y = G(x, z);
-          for (let q = 0; q < 6; q++) {
-            const an = Math.random() * 6.283, sp = 4 + Math.random() * 10;
-            emit(x + Math.cos(an) * BODY_R, y + 1, z + Math.sin(an) * BODY_R, Math.cos(an) * sp, 6 + Math.random() * 22, Math.sin(an) * sp, 5 + Math.random() * 9, 5 + Math.random() * 4);
+          for (let q = 0; q < 9; q++) {
+            const an = Math.random() * 6.283, sp = 6 + Math.random() * 16;
+            emit(x + Math.cos(an) * BODY_R * 1.05, y + 1, z + Math.sin(an) * BODY_R * 1.05, Math.cos(an) * sp, 8 + Math.random() * 26, Math.sin(an) * sp, 7 + Math.random() * 11, 5 + Math.random() * 4, 0.35, 0.5);
           }
-        } else if (fa > 6 && Math.random() < 0.08) {
-          emit(a.x + (Math.random() - 0.5) * BODY_R, a.y - BODY_R * 0.6, a.z + (Math.random() - 0.5) * BODY_R, 0, -3, 0, 2 + Math.random() * 3, 3);
+          if (Math.random() < 0.5) { const an = Math.random() * 6.283; emit(x + Math.cos(an) * BODY_R, y + 2, z + Math.sin(an) * BODY_R, Math.cos(an) * 14, 14 + Math.random() * 20, Math.sin(an) * 14, -(0.6 + Math.random()), 3, 1, 0.05); }
+        } else if (fa > 8 && Math.random() < 0.22) {
+          // streams of sand sliding off the flanks and falling away
+          const an = (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 1.2), t2 = b.clone().sub(a).normalize();
+          const up = Math.abs(t2.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0), bb = new THREE.Vector3().crossVectors(t2, up).normalize(), nn = new THREE.Vector3().crossVectors(bb, t2);
+          const p = a.clone().addScaledVector(nn, Math.cos(an) * BODY_R).addScaledVector(bb, Math.sin(an) * BODY_R);
+          emit(p.x, p.y, p.z, bb.x * Math.sin(an) * 3, -1, bb.z * Math.sin(an) * 3, 2 + Math.random() * 3.5, 3.5, 1.0, 0.2);
         }
       }
-      if (W.mode === 'cruise' && W.mound.z > 0.5 && Math.random() < 0.6) emit(W.pos.x + (Math.random() - 0.5) * 30, gH + 0.5, W.pos.z + (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 3, 2 + Math.random() * 3, (Math.random() - 0.5) * 3, 3 + Math.random() * 4, 3);
+      if (W.mode === 'cruise' && W.mound.z > 0.5) {
+        if (Math.random() < 0.8) emit(W.pos.x + (Math.random() - 0.5) * 50, gH + 0.5, W.pos.z + (Math.random() - 0.5) * 50, (Math.random() - 0.5) * 4, 2 + Math.random() * 4, (Math.random() - 0.5) * 4, 4 + Math.random() * 6, 3, 0.1, 0.5);
+        // the furrow it leaves: a shallow trench with banks of pushed-up sand
+        if (!trenchLast || Math.hypot(W.pos.x - trenchLast.x, W.pos.z - trenchLast.z) > 5) {
+          const k = W.mound.z / 5;
+          trenchLast = { x: W.pos.x, z: W.pos.z };
+          if (world.D.m(W.pos.x, W.pos.z, 0) > 0.4) world.D.dig?.(W.pos.x, W.pos.z, 30, (d) => k * (-0.55 * Math.max(0, 1 - (d / 15) ** 2) ** 2 + 0.28 * Math.exp(-((((d / 15) - 1.15) / 0.3) ** 2))));
+        }
+      }
       for (let i = 0; i < SN; i++) {
         if (sP[i * 4 + 3] < 0) continue;
         sP[i * 4 + 3] += dt / sLife[i];
         if (sP[i * 4 + 3] >= 1) { sP[i * 4 + 3] = -1; continue; }
-        sV[i * 4 + 1] -= 9.81 * dt * 0.6; sV[i * 4] *= Math.exp(-dt * 0.6); sV[i * 4 + 2] *= Math.exp(-dt * 0.6); sV[i * 4 + 1] *= Math.exp(-dt * 0.4);
-        sP[i * 4] += sV[i * 4] * dt; sP[i * 4 + 1] = Math.max(sP[i * 4 + 1] + sV[i * 4 + 1] * dt, G(sP[i * 4], sP[i * 4 + 2]) + 0.5); sP[i * 4 + 2] += sV[i * 4 + 2] * dt;
+        const dr = Math.exp(-dt * sDrag[i]);
+        sV[i * 4 + 1] -= 9.81 * dt * sGrav[i]; sV[i * 4] *= dr; sV[i * 4 + 2] *= dr; sV[i * 4 + 1] *= Math.exp(-dt * sDrag[i] * 0.6);
+        sP[i * 4] += sV[i * 4] * dt; sP[i * 4 + 2] += sV[i * 4 + 2] * dt;
+        const gy = G(sP[i * 4], sP[i * 4 + 2]) + (sV[i * 4 + 3] < 0 ? 0.3 : 0.5 + 0.2 * Math.abs(sV[i * 4 + 3]) * sP[i * 4 + 3]);
+        sP[i * 4 + 1] += sV[i * 4 + 1] * dt;
+        if (sP[i * 4 + 1] < gy) { sP[i * 4 + 1] = gy; if (sV[i * 4 + 3] < 0) sP[i * 4 + 3] = Math.max(sP[i * 4 + 3], 0.85); sV[i * 4 + 1] = Math.max(0, sV[i * 4 + 1]); }   // lands (a clump bursts)
       }
       sPA.needsUpdate = true; sVA.needsUpdate = true;
       // ---- what the traveler feels: the ground shaking, the rumble, the danger of being in its path
       const headD = W.pos.distanceTo(player);
       W.rumble = (W.mode === 'breach' ? 1 : W.hunting ? 0.7 : 0.25) * (1 - THREE.MathUtils.smoothstep(dP, 60, 1100));
-      W.shake = W.mode === 'breach' ? (1 - THREE.MathUtils.smoothstep(headD, 30, 500)) * 1.2 : W.rumble * 0.25 * (1 - THREE.MathUtils.smoothstep(dP, 30, 300));
-      if (W.mode === 'breach' && W.breach.direct && W.breach.t > W.breach.rise + W.breach.loom && headD < 14) W.swallowed = true;
+      const pre = W.mode === 'breach' && W.breach.t < 0 ? THREE.MathUtils.smoothstep(W.breach.t, -PRE, 0) : 0;
+      W.shake = W.mode === 'breach' ? Math.max(pre * 0.8, (W.breach.t >= 0 ? 1 : 0) * (1 - THREE.MathUtils.smoothstep(headD, 50, 700)) * 1.4) * (1 - THREE.MathUtils.smoothstep(dP, 150, 900)) : W.rumble * 0.25 * (1 - THREE.MathUtils.smoothstep(dP, 30, 300));
+      if (W.mode === 'breach' && W.breach.direct && W.breach.t > W.breach.rise + W.breach.loom && headD < 26) W.swallowed = true;
       const vis = dP < 3800;
       body.visible = vis; headRoot.visible = vis;
     },

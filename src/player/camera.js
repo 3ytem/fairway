@@ -27,7 +27,7 @@ export class OrbitCam {
         const k = 1 - Math.exp(-dt * this.ease.rate);
         let d = this.ease.yaw - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * k;
         if (this.ease.pitch !== undefined) this.pitch += (this.ease.pitch - this.pitch) * k;
-        if (Math.abs(d) < 0.01) this.ease = null;
+        if (Math.abs(d) < 0.01 && (this.ease.pitch === undefined || Math.abs(this.ease.pitch - this.pitch) < 0.01)) this.ease = null;
       }
     }
     // gentle auto-follow when the player moves and has not touched the mouse for a while
