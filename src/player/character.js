@@ -90,6 +90,13 @@ export class Character {
   }
 
   bone(n) { return this.bones[n.replace(/\./g, '')]; }
+  // fade a material (the hat, when the camera looks past it); 1 = solid
+  fadeMaterial(name, a) {
+    const m = this.matsByName?.[name]; if (!m) return;
+    const t = a < 0.99;
+    if (m.transparent !== t) { m.transparent = t; m.depthWrite = !t; m.needsUpdate = true; }
+    m.opacity = a;
+  }
   setCloak(name) {
     if (!this.cloaks.includes(name)) name = this.cloaks[0];
     this.cloak = name; localStorage.setItem('fairway.cloak', name);
@@ -145,6 +152,7 @@ export class Character {
     if (name === 'M_Glass') { nm.emissive = new THREE.Color(1.0, 0.62, 0.28); nm.emissiveIntensity = 0.6; nm.roughness = 0.1; this.lanternMat = nm; }
     if (name === 'M_Eye') nm.roughness = 0.12;
     this.onMaterial?.(nm);
+    (this.matsByName ||= {})[name] = nm;
     return nm;
   }
 

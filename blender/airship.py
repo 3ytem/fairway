@@ -863,7 +863,7 @@ for poly in floor.data.polygons:
 for sy in (-1, 1):
     lr = []
     for x in ring_x:
-        lr.append([V((x, sy * (hold_w(x, z) - 0.02), z)) for z in np.linspace(LOW_Z, DECK_Z - 0.12, 6)])
+        lr.append([V((x, sy * (hold_w(x, z) - 0.05), z)) for z in np.linspace(LOW_Z, DECK_Z - 0.12, 6)])
     lv, lf, lu = loft(lr, False, 1, 1)
     if sy < 0: lf = [tuple(reversed(f)) for f in lf]
     lob = new_obj(f'Hold_Lining_{sy}', lv, lf, M['cabin'], True, lu, coll('Gondola'))
@@ -873,18 +873,25 @@ for sy in (-1, 1):
             lob.data.uv_layers[0].data[li].uv = (co.x * 0.4, co.z * 0.75)
     # ribs every metre and a half
     for xr in np.arange(HOLD_X0 + 0.6, HOLD_X1, 1.45):
-        pts = [V((xr, sy * (hold_w(xr, z) - 0.06), z)) for z in np.linspace(LOW_Z, DECK_Z - 0.1, 6)]
+        pts = [V((xr, sy * (hold_w(xr, z) - 0.11), z)) for z in np.linspace(LOW_Z, DECK_Z - 0.1, 6)]
         add_tube(f'Hold_Rib_{sy}_{xr:.2f}', pts, 0.06, M['timber'], coll('Gondola'), sides=6)
     # portholes: a brass ring and a disc of glass, inside and out
     for xp in (-3.2, -1.2, 0.8, 4.3):
         zp = LOW_Z + 1.35; wy = hull_half_at((xp - HULL_X0) / (HULL_X1 - HULL_X0), zp)
-        cyl(f'Porthole_Ring_{sy}_{xp}', (xp, sy * wy, zp), 0.17, 0.16, M['brass'], 'Y', 20, coll('Gondola'))
-        cyl(f'Porthole_Glass_{sy}_{xp}', (xp, sy * wy, zp), 0.13, 0.17, M['window'], 'Y', 20, coll('Gondola'))
+        cyl(f'Porthole_Ring_{sy}_{xp}', (xp, sy * (wy + 0.01), zp), 0.16, 0.05, M['brass'], 'Y', 20, coll('Gondola'))
+        cyl(f'Porthole_Glass_{sy}_{xp}', (xp, sy * (wy + 0.012), zp), 0.125, 0.052, M['window'], 'Y', 20, coll('Gondola'))
+        cyl(f'Porthole_RingIn_{sy}_{xp}', (xp, sy * (hold_w(xp, zp) - 0.03), zp), 0.15, 0.04, M['brass'], 'Y', 20, coll('Gondola'))
 # bulkheads closing the hold fore and aft
 for xb in (HOLD_X0, HOLD_X1):
-    w = hold_w(xb, DECK_Z - 0.3)
-    bb = box(f'Hold_Bulkhead_{xb}', (xb, 0, (LOW_Z + DECK_Z) / 2), (0.08, 2 * w + 0.1, DECK_Z - LOW_Z), M['cabin'], 0.01, coll('Gondola'))
-    box_uv(bb, 0.5)
+    # a slab cut to the hull's section at this station (so no corner pokes out through the planking)
+    zs = list(np.linspace(LOW_Z - 0.02, DECK_Z - 0.06, 10))
+    outline = [V((0, hold_w(xb, z) + 0.02, z)) for z in zs] + [V((0, -hold_w(xb, z) - 0.02, z)) for z in reversed(zs)]
+    bv, bf, bu = loft([[p + V((xb - 0.04, 0, 0)) for p in outline], [p + V((xb + 0.04, 0, 0)) for p in outline]], True, 1, 1, True, True)
+    bk = new_obj(f'Hold_Bulkhead_{xb}', bv, bf, M['cabin'], False, bu, coll('Gondola'))
+    for poly in bk.data.polygons:
+        for li in poly.loop_indices:
+            co = bk.data.vertices[bk.data.loops[li].vertex_index].co
+            bk.data.uv_layers[0].data[li].uv = (co.y * 0.6, co.z * 0.9)
 # posts holding up the deck
 HOLD_POSTS = [(-2.6, 0.0), (0.4, 0.0)]
 for (px, py) in HOLD_POSTS:
@@ -929,11 +936,11 @@ add_tube('Rail_Bow', bow_pts, 0.045, M['timber'], coll('Gondola'), sides=6)
 
 # ship's wheel on the foredeck: a pedestal, and the wheel itself facing aft toward the helmsman
 # (axle fore-aft) with eight spokes that run out past the rim into turned hand grips
-WHEEL_C = V((-0.62, 0.0, DECK_Z + 1.08))
-box('Wheel_Pedestal', (-0.40, 0, DECK_Z + 0.52), (0.20, 0.24, 1.04), M['timber'], 0.02, coll('Gondola'))
-box('Wheel_Pedestal_Foot', (-0.40, 0, DECK_Z + 0.05), (0.42, 0.44, 0.10), M['timber'], 0.02, coll('Gondola'))
-box('Wheel_Pedestal_Cap', (-0.40, 0, DECK_Z + 1.08), (0.26, 0.30, 0.16), M['timber'], 0.02, coll('Gondola'))
-cyl('Wheel_Axle', (-0.50, 0, WHEEL_C.z), 0.035, 0.22, M['iron'], 'X', 10, coll('Gondola'))
+WHEEL_C = V((-0.02, 0.0, DECK_Z + 1.08))   # moved forward off the cabin: room to stand at the helm
+box('Wheel_Pedestal', (0.20, 0, DECK_Z + 0.52), (0.20, 0.24, 1.04), M['timber'], 0.02, coll('Gondola'))
+box('Wheel_Pedestal_Foot', (0.20, 0, DECK_Z + 0.05), (0.42, 0.44, 0.10), M['timber'], 0.02, coll('Gondola'))
+box('Wheel_Pedestal_Cap', (0.20, 0, DECK_Z + 1.08), (0.26, 0.30, 0.16), M['timber'], 0.02, coll('Gondola'))
+cyl('Wheel_Axle', (0.10, 0, WHEEL_C.z), 0.035, 0.22, M['iron'], 'X', 10, coll('Gondola'))
 wparts = []
 RIM_R = 0.40
 ring_pts = []

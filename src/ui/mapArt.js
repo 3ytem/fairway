@@ -53,7 +53,11 @@ export function paintMap(world) {
       const [x, z] = toWorld(i * S + 1, j * S + 1);
       const sand = M(x, z, 0), forest = M(x, z, 3), grass = M(x, z, 1);
       r -= 12; gg -= 16; b -= 26;
-      r += sand * 14 - forest * 22 - grass * 2; gg += sand * 4 - forest * 10; b -= sand * 16 + forest * 18 + grass * 4;
+      // watercolour washes by ground: meadow a soft sage, woods a deep green, sand ochre, bare dirt umber
+      const dirt = M(x, z, 2);
+      r += sand * 18 - forest * 52 - grass * 26 - dirt * 6; gg += sand * 6 - forest * 22 - grass * 4 - dirt * 14; b -= sand * 24 + forest * 38 + grass * 34 + dirt * 26;
+      // a soft bleed at the wash's edge, like pigment pooling
+      const bleed = fbm(x * 0.02 + 5, z * 0.02, 3); r -= bleed * 10; gg -= bleed * 8; b -= bleed * 6;
       r += shade * 26; gg += shade * 24; b += shade * 20;
       if (h > 60) { const sn = Math.min(1, (h - 60) / 30); r += (240 - r) * sn * 0.7; gg += (236 - gg) * sn * 0.7; b += (222 - b) * sn * 0.7; }
     } else {
@@ -226,6 +230,21 @@ export function paintMap(world) {
     for (let k = 0; k < 4; k++) if (k % 2 === 0) g.fillRect(sx0 + (k * L) / 4, sy0, L / 4, 8);
     g.font = 'italic 14px "Palatino Linotype", Palatino, Georgia, serif'; g.fillText('two hundred paces', sx0 + L / 2, sy0 + 22);
   }
+  // ---------------------------------------------------------------- a faint graticule, as on a surveyor's chart
+  g.save(); g.strokeStyle = 'rgba(58,40,23,0.13)'; g.lineWidth = 1; g.setLineDash([2, 6]);
+  for (let wx = -800; wx <= 800; wx += 200) { const [px] = toMap(wx, 0); g.beginPath(); g.moveTo(px, 40); g.lineTo(px, MAP_H - 40); g.stroke(); }
+  for (let wz = -400; wz <= 400; wz += 200) { const [, py] = toMap(0, wz); g.beginPath(); g.moveTo(40, py); g.lineTo(MAP_W - 40, py); g.stroke(); }
+  g.restore();
+  // ---------------------------------------------------------------- corner ornaments
+  const corner = (cx, cy, sx, sy) => {
+    g.save(); g.translate(cx, cy); g.scale(sx, sy); g.strokeStyle = INK; g.lineWidth = 2; g.fillStyle = 'rgba(142,36,20,0.85)';
+    g.beginPath(); g.moveTo(0, 70); g.quadraticCurveTo(0, 0, 70, 0); g.stroke();
+    g.beginPath(); g.moveTo(14, 70); g.quadraticCurveTo(14, 14, 70, 14); g.stroke();
+    g.beginPath(); g.arc(22, 22, 9, 0, Math.PI * 2); g.fill(); g.stroke();
+    for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(40 + k * 14, 7, 3, 0, Math.PI * 2); g.fill(); g.beginPath(); g.arc(7, 40 + k * 14, 3, 0, Math.PI * 2); g.fill(); }
+    g.restore();
+  };
+  corner(40, 40, 1, 1); corner(MAP_W - 40, 40, -1, 1); corner(40, MAP_H - 40, 1, -1); corner(MAP_W - 40, MAP_H - 40, -1, -1);
   // ---------------------------------------------------------------- border
   g.strokeStyle = INK; g.lineWidth = 3; g.strokeRect(22, 22, MAP_W - 44, MAP_H - 44);
   g.lineWidth = 1; g.strokeRect(32, 32, MAP_W - 64, MAP_H - 64);

@@ -18,7 +18,18 @@ export class OrbitCam {
     this.yaw -= input.mouseDX * sens;
     this.pitch = THREE.MathUtils.clamp(this.pitch + input.mouseDY * sens, player.swimming ? -0.08 : -0.55, 1.25);
     if (input.wheel) this.distT = THREE.MathUtils.clamp(this.distT * (1 + input.wheel * 0.12), this.override ? 18 : 2.2, this.override ? 90 : 11);
-    this.dist += (this.distT - this.dist) * (1 - Math.exp(-dt * 8));
+    this.dist += (this.distT - this.dist) * (1 - Math.exp(-dt * (this.distRate ?? 8)));
+    if (Math.abs(this.distT - this.dist) < 0.05) this.distRate = undefined;
+    // an eased turn toward a new view (set by interactions instead of snapping); the mouse takes over at once
+    if (this.ease) {
+      if (moved) this.ease = null;
+      else {
+        const k = 1 - Math.exp(-dt * this.ease.rate);
+        let d = this.ease.yaw - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * k;
+        if (this.ease.pitch !== undefined) this.pitch += (this.ease.pitch - this.pitch) * k;
+        if (Math.abs(d) < 0.01) this.ease = null;
+      }
+    }
     // gentle auto-follow when the player moves and has not touched the mouse for a while
     this.idleT = moved ? 0 : this.idleT + dt;
     const sp = Math.hypot(player.vel.x, player.vel.z);

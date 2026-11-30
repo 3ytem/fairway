@@ -12,8 +12,8 @@ const DECK_Y = 8.85, KEEL_Y = 5.9;
 const HULL_X0 = -6.8, HULL_X1 = 7.8;
 const HULL_W = [[0, 0.62], [0.04, 0.88], [0.10, 1.12], [0.18, 1.38], [0.28, 1.63], [0.40, 1.81], [0.52, 1.90], [0.62, 1.90], [0.72, 1.82], [0.80, 1.66], [0.87, 1.42], [0.92, 1.14], [0.96, 0.78], [0.99, 0.34], [1, 0.02]];
 const CAB = { x0: -6.15, x1: -1.45, z: 1.30, doorZ0: -0.875, doorZ1: 0.075 };
-const WHEEL = new THREE.Vector3(-0.5, DECK_Y, 0);
-const HELM = new THREE.Vector3(-1.12, DECK_Y, 0);
+const WHEEL = new THREE.Vector3(0.1, DECK_Y, 0);
+const HELM = new THREE.Vector3(-0.52, DECK_Y, 0);
 const LADDER_TOP = new THREE.Vector3(3.0, DECK_Y, -1.25);       // where you stand on deck after climbing over
 const LADDER_X = 3.0, LADDER_Z = -2.02;                        // rope plane of the ladder, outside the port gunwale
 const LADDER_Y0 = DECK_Y - 4.25, LADDER_Y1 = DECK_Y - 0.9;     // the climber's feet: bottom rung .. top of the climb
@@ -35,10 +35,9 @@ const DOCK_AT = new THREE.Vector3(0.7, DECK_Y, -1.92);         // the landing st
 const STACKS = [new THREE.Vector3(-14.35, 17.4 + 2.97, -1.18), new THREE.Vector3(-14.35, 17.4 + 2.97, 1.18)];
 // the deck is kept clear; the cargo (shared props library) is stowed in the hold: prop, x, z, scale, yaw
 const CARGO = [
-  ['Prop_Barrel', -4.1, 0.42, 1.0, 0.3], ['Prop_Barrel', -4.05, -0.4, 1.0, 1.2], ['Prop_Keg', -3.55, 0.72, 1.0, 2.0],
-  ['Prop_Crate', -1.75, -0.8, 0.85, 0.1], ['Prop_Chest', -0.75, 1.0, 0.9, 0.05], ['Prop_Crate_Long', 0.95, 1.0, 0.8, Math.PI / 2],
-  ['Prop_Sack', 2.0, 1.0, 1.0, 0.7], ['Prop_Sack', 2.6, 1.05, 0.9, 1.9], ['Prop_Crate_Small', 2.4, -1.0, 1.0, 0.5],
-  ['Prop_Bucket', 3.95, -0.85, 1.0, 0.2], ['Prop_RopeCoil', 4.75, 0.6, 1.0, 0.4], ['Prop_Barrel', 4.85, -0.45, 0.95, 2.0],
+  ['Prop_Barrel', -4.1, 0.42, 1.0, 0.3], ['Prop_Barrel', -4.05, -0.4, 1.0, 1.2], ['Prop_Keg', -3.5, 0.75, 1.0, 2.0],
+  ['Prop_Sack', -3.35, -0.85, 1.0, 0.7], ['Prop_Crate', -1.85, -0.95, 0.8, 0.1], ['Prop_Chest', -0.85, 1.08, 0.85, 0.05],
+  ['Prop_Crate_Small', 0.35, -1.15, 0.9, 0.5], ['Prop_RopeCoil', 4.85, 0.55, 1.0, 0.4], ['Prop_Bucket', 4.9, -0.45, 1.0, 0.2],
 ];
 export function hullHalfWidth(x) {
   const u = (x - HULL_X0) / (HULL_X1 - HULL_X0);
