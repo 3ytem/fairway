@@ -12,6 +12,7 @@ import { paintMap, composeMap, clampView, uvToMap, mapToWorld, toMap, MAP_W, MAP
 const T_REACH = 0.55, T_DRAW = 1.25, T_FRONT = 1.85, T_GRIP = 2.05, T_OPEN = 2.75, T_READ = 3.2;
 const SHEET_W = 0.8, SHEET_H = 0.45, ROD = 0.52, ROLL_R = 0.026;
 const PINS_KEY = 'fairway.pins.v1';
+const HEAD_MATS = ['M_Felt', 'M_Lens', 'M_Hair', 'M_Skin', 'M_Scarf', 'M_Eye', 'M_EyeWhite', 'M_Pupil', 'M_Brass', 'M_Cape'];
 const sm = (a, b, x) => THREE.MathUtils.smootherstep(x, a, b);
 const V3 = THREE.Vector3;
 
@@ -55,48 +56,46 @@ export class MapScroll {
     hero.root.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(pack.matrixWorld).invert().multiply(hero.root.matrixWorld);
     this.caseBot = new V3(-0.205, 1.05, -0.36).applyMatrix4(inv); this.caseTop = new V3(-0.17, 1.6, -0.27).applyMatrix4(inv);
-    // the chart's face, unfurled large on screen while he holds it (synced to his hands), so it reads clearly
-    // while the world and the traveler stay in view around it
-    this.ov = document.createElement('div');
-    this.ov.style.cssText = 'position:fixed;left:40%;top:39%;width:min(56vw,94vh);aspect-ratio:16/9;transform:translate(-50%,-50%);z-index:20;pointer-events:none;opacity:0;filter:drop-shadow(0 18px 30px rgba(20,12,4,.55))';
-    this.ovClip = document.createElement('div');
-    this.ovClip.style.cssText = 'position:absolute;inset:0;overflow:hidden;border-radius:6px;clip-path:inset(0 50% 0 50%)';
-    this.ov.appendChild(this.ovClip);
-    // two turned rods at the edges of the sheet, riding outward as it opens
-    this.rods = [0, 1].map(() => { const r = document.createElement('div'); r.style.cssText = 'position:absolute;top:-4%;height:108%;width:1.6%;border-radius:8px;background:linear-gradient(90deg,#3c2414,#7a5232 45%,#4a2e1a);box-shadow:0 2px 6px rgba(0,0,0,.4)'; this.ov.appendChild(r); return r; });
-    document.body.appendChild(this.ov);
-    const ev = this.ov;
-    const uvAt = (e) => { const r = this.ovClip.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: 1 - (e.clientY - r.top) / r.height }; };
-    this.lastUV = null;
-    ev.addEventListener('pointermove', (e) => {
-      this.lastUV = uvAt(e);
-      if (this.drag) {
-        const uv = this.lastUV; const [mx, my] = uvToMap(this.view, uv.x, uv.y); this.view.cx += this.drag[0] - mx; this.view.cy += this.drag[1] - my; clampView(this.view); this.dirty = true; this.moved = true;
-      } else if (this.open) this.updateHover();
+    // the mouse while reading: it points at the chart in his hands (a ray onto the sheet)
+    const hitUV = (e) => {
+      const r = canvas.getBoundingClientRect();
+      this.mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      return this.sheetUV();
+    };
+    canvas.addEventListener('pointermove', (e) => {
+      if (!this.open) return;
+      const uv = hitUV(e);
+      if (this.drag && uv) { const [mx, my] = uvToMap(this.view, uv.x, uv.y); this.view.cx += this.drag[0] - mx; this.view.cy += this.drag[1] - my; clampView(this.view); this.dirty = true; this.moved = true; }
+      else this.updateHover();
+      canvas.style.cursor = uv ? (this.drag ? 'grabbing' : 'grab') : 'default';
     });
-    ev.addEventListener('pointerleave', () => { this.lastUV = null; if (this.hover) { this.hover = null; this.dirty = true; } });
-    ev.addEventListener('pointerdown', (e) => {
-      if (!this.open) return; const uv = uvAt(e);
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!this.open) return; const uv = hitUV(e); if (!uv) return;
       if (e.button === 2) { if (this.hover) { this.pins.splice(this.pins.indexOf(this.hover), 1); this.hover = null; this.savePins(); } return; }
-      this.drag = uvToMap(this.view, uv.x, uv.y); this.moved = false; this.ov.style.cursor = 'grabbing';
+      this.drag = uvToMap(this.view, uv.x, uv.y); this.moved = false;
     });
     addEventListener('pointerup', (e) => {
       if (e.button !== 0 || !this.drag) return;
-      if (!this.moved && this.open && this.lastUV) { const [mx, my] = uvToMap(this.view, this.lastUV.x, this.lastUV.y); const [x, z] = mapToWorld(mx, my); this.pins.push({ x, z }); this.savePins(); }
-      this.drag = null; this.ov.style.cursor = 'grab';
+      const uv = this.sheetUV();
+      if (!this.moved && this.open && uv) { const [mx, my] = uvToMap(this.view, uv.x, uv.y); const [x, z] = mapToWorld(mx, my); this.pins.push({ x, z }); this.savePins(); }
+      this.drag = null;
     });
-    ev.addEventListener('contextmenu', (e) => e.preventDefault());
-    ev.addEventListener('wheel', (e) => {
-      if (!this.open) return; e.preventDefault();
-      const uv = uvAt(e); const [mx, my] = uvToMap(this.view, uv.x, uv.y);
-      const z0 = this.view.zoom; this.view.zoom = Math.max(1, Math.min(6, z0 * (e.deltaY > 0 ? 0.85 : 1.18)));
+    canvas.addEventListener('contextmenu', (e) => { if (this.open) e.preventDefault(); });
+    // the wheel zooms in and out about the point under the mouse (the map slides so that point stays put)
+    canvas.addEventListener('wheel', (e) => {
+      if (!this.open) return; const uv = hitUV(e); if (!uv) return;
+      const [mx, my] = uvToMap(this.view, uv.x, uv.y);
+      const z0 = this.view.zoom; this.view.zoom = Math.max(1, Math.min(6, z0 * Math.exp(-e.deltaY * 0.0015)));
       const k = z0 / this.view.zoom; this.view.cx = mx + (this.view.cx - mx) * k; this.view.cy = my + (this.view.cy - my) * k;
       clampView(this.view); this.dirty = true;
-    }, { passive: false });
+    }, { passive: true });
   }
   savePins() { localStorage.setItem(PINS_KEY, JSON.stringify(this.pins.map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1) })))); this.dirty = true; }
   // where the mouse points on the sheet (uv, v up), or null
-  sheetUV() { return this.lastUV; }
+  sheetUV() {
+    const ray = new THREE.Raycaster(); ray.setFromCamera(this.mouse, this.camera);
+    return ray.intersectObject(this.sheet, false)[0]?.uv || null;
+  }
   updateHover() {
     const uv = this.sheetUV(); let best = null, bd = 1e9;
     if (uv) {
@@ -125,12 +124,11 @@ export class MapScroll {
     this.t = THREE.MathUtils.clamp(this.t + dt * this.dir * (this.dir < 0 ? 1.4 : 1), 0, T_READ);
     if (this.t >= T_READ && this.dir > 0) { this.dir = 0; this.open = true; this.onOpen?.(); }
     if (this.t <= 0 && this.dir < 0) {
-      this.dir = 0; this.open = false; this.hero.handIK.L = this.hero.handIK.R = null; this.group.visible = false; cam.manual = null; this.hero.model.visible = true; this.hero.fadeMaterial('M_Felt', 1); return false;
+      this.dir = 0; this.open = false; this.hero.handIK.L = this.hero.handIK.R = null; this.group.visible = false; cam.manual = null; this.hero.model.visible = true; for (const m of HEAD_MATS) this.hero.fadeMaterial(m, 1); this.hero.drive = null; this.hero.lookEnabled = true; this.domCanvas.style.cursor = ''; return false;
     }
     if (this.dirty && this.ctl) {
       this.canvas = composeMap(this.base, this.view, this.ctl.pos.x, this.ctl.pos.z, this.ctl.yaw, this.pins, this.canvas, this.hover);
       this.tex.image = this.canvas; this.tex.needsUpdate = true; this.dirty = false;
-      if (this.canvas.parentNode !== this.ovClip) { this.canvas.style.cssText = 'width:100%;height:100%;display:block'; this.ovClip.appendChild(this.canvas); }
     }
     const t = this.t, H = this.hero;
     H.root.updateMatrixWorld(true);
@@ -143,8 +141,8 @@ export class MapScroll {
 
     // ---- where the roll is (its middle) and how it is turned, through the motion
     const open = sm(T_GRIP, T_OPEN, t), raise = sm(T_OPEN - 0.2, T_READ - 0.2, t);
-    const tilt = 0.75 * raise;                                // the sheet leans back to face the view
-    const readC = new V3(0, THREE.MathUtils.lerp(1.24, 1.34, raise), THREE.MathUtils.lerp(0.36, 0.44, raise));
+    const tilt = 0.32 * raise;                                // the sheet leans back to face the eyes
+    const readC = new V3(0, THREE.MathUtils.lerp(1.24, 1.47, raise), THREE.MathUtils.lerp(0.36, 0.5, raise));   // held up before the eyes
     let rollC, rollUp;                                        // middle of the roll, and its axis (local)
     const pullOut = sm(T_REACH - 0.1, T_DRAW - 0.05, t);      // 0: inside the case, 1: drawn right out
     const inCase = cTop.clone().addScaledVector(axis, -SHEET_H / 2 - 0.02);
@@ -207,20 +205,28 @@ export class MapScroll {
     H.handIK.R = { p: wristR, w: wR, poleLocal: [-0.7, 0.9, -0.3], q: qR, qw: qR ? sm(T_FRONT - 0.35, T_GRIP, t) : 0 };
     H.handIK.L = L ? { p: qL ? H.wristFor(L, Wd(0, 0, 1), Wd(-1, 0, 0)) : L, w: wL, poleLocal: [0.7, 0.9, -0.3], q: qL, qw: wL } : null;
 
-    // ---- the view: a medium shot from behind his right shoulder, him holding the chart and the land around;
-    // the chart's face unfurls large on screen in step with the sheet in his hands
+    // ---- the body: he twists and looks back over his shoulder as he reaches, then down at the chart
+    const fwdW = Wd(0, 0, 1), leftW = Wd(1, 0, 0), upW0 = new V3(0, 1, 0);
+    const reachK = sm(0.0, T_REACH, t) * (1 - sm(T_DRAW - 0.2, T_FRONT, t));
+    const lookDown = sm(T_FRONT - 0.3, T_READ, t);
+    const sway = Math.sin(performance.now() * 0.0011) * 0.012 * lookDown;
+    H.drive = { rot: [
+      ['spine', upW0, -0.22 * reachK], ['chest', upW0, -0.2 * reachK],
+      ['neck', upW0, -0.35 * reachK], ['head', upW0, -0.3 * reachK],
+      ['head', leftW, -0.15 * reachK + 0.12 * lookDown], ['neck', leftW, 0.06 * lookDown],
+      ['chest', leftW, 0.06 * lookDown + sway],
+    ] };
+    H.lookEnabled = false;
+    // ---- the view: just behind and above his head, the chart in his hands below it, his arms and the land
+    // around still in sight (not all the way in); his hat fades off as the camera comes over it
     const read = sm(T_FRONT - 0.3, T_READ, t);
-    const eye = W(-1.05, 1.85, -1.6), look = W(1.75, 1.35, 0.75);    // he stands in the lower right, the chart up and left
-    cam.manual = { pos: eye, look, k: read, fov: 55 };
-    this.sheetMat.emissiveIntensity = 0.12 + 0.12 * (this.world.dayNight?.night ?? 0);
+    const eye = W(0, 1.64, 0.06), look = W(readC.x, readC.y - 0.01, readC.z);   // his own eyes, the chart held out before them
+    cam.manual = { pos: eye, look, k: read, fov: 68, ctrl: W(-0.35, 2.6, -0.9) };
+    this.sheetMat.emissiveIntensity = 0.18 + 0.12 * (this.world.dayNight?.night ?? 0);
     H.model.visible = true;
-    const ovOpen = sm(T_GRIP - 0.15, T_READ, t) * (this.dir < 0 ? sm(0.6, 1.0, read) : 1);
-    this.ov.style.opacity = (sm(0, 0.25, ovOpen)).toFixed(3);
-    const half = (50 * (1 - ovOpen)).toFixed(2);
-    this.ovClip.style.clipPath = `inset(0 ${half}% 0 ${half}%)`;
-    this.rods[0].style.left = `calc(${half}% - 0.8%)`; this.rods[1].style.left = `calc(${(100 - +half).toFixed(2)}% - 0.8%)`;
-    this.ov.style.pointerEvents = this.open ? 'auto' : 'none';
-    this.ov.style.cursor = this.drag ? 'grabbing' : 'grab';
+    // the camera ends inside his head: the head (hat, hair, face, scarf, goggles) goes, his arms and hands stay
+    const headOff = cam.cam.position.distanceTo(W(0, 1.65, 0)) < 0.5 && read > 0.4;
+    for (const m of HEAD_MATS) H.fadeMaterial(m, headOff ? 0 : 1);
     return true;
   }
 }
