@@ -78,11 +78,11 @@ const env = {
   groundHeight(x, z) {
     let g = world.groundHeight(x, z);
     if (airship) { const d = airship.deckHeightAt(x, z, ctl.pos.y), k = airship.dockHeightAt(x, z, ctl.pos.y); if (d !== null) g = Math.max(g, d); if (k !== null) g = Math.max(g, k); }
-    const fl = world.floating?.heightAt(x, z, ctl.pos.y); if (fl != null) g = Math.max(g, fl);
+    const hf = world.villages?.floorAt(x, z, ctl.pos.y); if (hf != null) g = Math.max(g, hf);
     return g;
   },
   waterSurface(x, z) { return world.waterSurface(x, z); },
-  groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
+  groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); if (world.villages?.floorAt(x, z, ctl.pos.y) != null) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
   collide(pos, r) { airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.villages?.collide(pos, r); },
   surfaceAt(x, z) { if (onTimber()) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
@@ -144,7 +144,7 @@ async function start() {
   world.props = await makeProps(asset, scene, world).catch((e) => { console.warn('props', e); return null; });
   world.cloakStands = makeCloakStands(scene, world, hero.cloaks, DYES);
   world.villages = await makeVillages(asset, scene, world).catch((e) => { console.warn('villages', e); return null; });
-  if (airship) cam.collideHook = (f, p) => airship.cameraClip(f, p);
+  cam.collideHook = (f, p) => { airship?.cameraClip(f, p); world.villages?.cameraClip(f, p); };
   scene.add(hero.root);
   mapScroll = new MapScroll(hero, world, camera, canvas);
   mapScroll.prewarm();
@@ -360,6 +360,7 @@ async function start() {
     cam.update(dt, mapScroll?.busy ? stillInput : input, ctl, env);
     world.interact.update(dt, ctl.pos);
     sandKick.update(dt, (x, z) => world.groundHeight(x, z));
+    world.villages?.update(dt, ctl.pos);
     amb.update(dt, ctl, cam, world, audio);
     // the shadow map follows the traveler, snapped to texels to avoid shimmer
     const sd = ATM.sunDir, c = sun.shadow.camera;
