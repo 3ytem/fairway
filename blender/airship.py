@@ -878,9 +878,6 @@ for sy in (-1, 1):
     # portholes: a brass ring and a disc of glass, inside and out
     for xp in (-3.2, -1.2, 0.8, 4.3):
         zp = LOW_Z + 1.35; wy = hull_half_at((xp - HULL_X0) / (HULL_X1 - HULL_X0), zp)
-        cyl(f'Porthole_Ring_{sy}_{xp}', (xp, sy * (wy + 0.01), zp), 0.16, 0.05, M['brass'], 'Y', 20, coll('Gondola'))
-        cyl(f'Porthole_Glass_{sy}_{xp}', (xp, sy * (wy + 0.012), zp), 0.125, 0.052, M['window'], 'Y', 20, coll('Gondola'))
-        cyl(f'Porthole_RingIn_{sy}_{xp}', (xp, sy * (hold_w(xp, zp) - 0.03), zp), 0.15, 0.04, M['brass'], 'Y', 20, coll('Gondola'))
 # bulkheads closing the hold fore and aft
 for xb in (HOLD_X0, HOLD_X1):
     # a slab cut to the hull's section at this station (so no corner pokes out through the planking)
@@ -1009,39 +1006,12 @@ add_tube('Hull_Bowsprit', [V((HULL_X1 - 1.4, 0, DECK_Z + 0.75)), V((HULL_X1 + 2.
 cyl('Bowsprit_Cap', (HULL_X1 + 2.92, 0, DECK_Z + 1.56), 0.15, 0.12, M['iron_dark'], 'X', 10, coll('Gondola'))
 # ---------------------------------------------------------------- the prow
 G = coll('Gondola')
-# stem post: up from the forefoot, over the bow, curling forward into a scroll; an iron cutwater along its face
-stem = []
-for k in range(28):
-    t = k / 27
-    if t < 0.62:
-        u = t / 0.62; stem.append(V((HULL_X1 - 0.5 + 0.55 * math.sin(u * 1.4), 0, DECK_Z - 1.55 + 3.5 * u)))
-    else:
-        u = (t - 0.62) / 0.38; ang = u * 4.4
-        c = V((HULL_X1 + 0.05, 0, DECK_Z + 1.55)); rr = 0.4 * (1 - 0.6 * u)
-        stem.append(c + V((math.sin(ang) * rr, 0, math.cos(ang) * rr)))
+# stem post: up the bow from the forefoot to a capped knighthead just above the rail
+stem = [V((HULL_X1 - 0.5 + 0.55 * math.sin(k / 15 * 1.4), 0, DECK_Z - 1.55 + 3.0 * k / 15)) for k in range(16)]
 add_tube('Prow_Stem', stem, 0.1, M['timber'], G, sides=10)
+cyl('Prow_Cap', stem[-1] + V((0, 0, 0.06)), 0.13, 0.1, M['iron_dark'], 'Z', 10, G)
 add_tube('Prow_Cutwater', [p + V((0.09, 0, 0)) for p in stem[:16]], 0.035, M['iron_dark'], G, sides=6)
 for k in range(1, 15, 2): sphere(f'Prow_Rivet_{k}', stem[k] + V((0.125, 0, 0)), 0.018, M['brass'], G, segs=6, rings=4)
-# the figurehead: a great gilded bird diving from beneath the bowsprit, wings swept back and down the bows
-K = 1.6
-FH = V((HULL_X1 + 0.7, 0, DECK_Z + 0.42))
-sphere('Fig_Body', FH, 0.2 * K, M['brass'], G, segs=16, rings=10, scale=(1.9, 0.72, 0.85))
-sphere('Fig_Breast', FH + V((0.24 * K, 0, -0.06 * K)), 0.16 * K, M['brass'], G, segs=12, rings=8, scale=(1.0, 0.8, 1.1))
-add_tube('Fig_Neck', [FH + V((0.3 * K, 0, 0.0)), FH + V((0.44 * K, 0, 0.1 * K)), FH + V((0.52 * K, 0, 0.16 * K))], 0.085 * K, M['brass'], G, sides=10)
-sphere('Fig_Head', FH + V((0.58 * K, 0, 0.18 * K)), 0.11 * K, M['brass'], G, segs=12, rings=8, scale=(1.35, 0.85, 0.95))
-add_tube('Fig_Beak', [FH + V((0.7 * K, 0, 0.18 * K)), FH + V((0.84 * K, 0, 0.14 * K)), FH + V((0.9 * K, 0, 0.06 * K))], 0.035 * K, M['iron_dark'], G, sides=6)
-add_tube('Fig_Crest', [FH + V((0.56 * K, 0, 0.27 * K)), FH + V((0.44 * K, 0, 0.29 * K)), FH + V((0.3 * K, 0, 0.24 * K))], 0.022 * K, M['brass'], G, sides=6)
-for sy in (-1, 1):
-    sphere(f'Fig_Eye_{sy}', FH + V((0.64 * K, sy * 0.075 * K, 0.21 * K)), 0.022 * K, M['dark'], G, segs=8, rings=5)
-    # a wing: long feathers sweeping back and down along the bows
-    for f in range(7):
-        r0 = FH + V((0.05 * K - f * 0.06, sy * 0.12 * K, 0.08 - f * 0.02))
-        tip = FH + V((-0.7 - f * 0.26, sy * (0.55 + f * 0.09), -0.05 - f * 0.12))
-        mid = r0.lerp(tip, 0.45) + V((0.0, sy * 0.14, 0.12))
-        add_tube(f'Fig_Feather_{sy}_{f}', [r0, mid, tip], 0.06 - f * 0.005, M['brass'], G, sides=6)
-    # the tail feathers along the keel line
-for f in range(3):
-    add_tube(f'Fig_Tail_{f}', [FH + V((-0.3 * K, (f - 1) * 0.06, -0.05)), FH + V((-0.55 * K, (f - 1) * 0.12, -0.25))], 0.05, M['brass'], G, sides=6)
 # painted eyes on the bows
 def hull_side_y(x, z):
     u = (x - HULL_X0) / (HULL_X1 - HULL_X0); prev = None
@@ -1051,11 +1021,6 @@ def hull_side_y(x, z):
             t = (z - prev[1]) / ((zz - prev[1]) or 1e-6); return prev[0] + (y - prev[0]) * t
         prev = (y, zz)
     return hull_w(u)
-for sy in (-1, 1):
-    ex, ez = HULL_X1 - 1.35, DECK_Z + 0.35
-    ey = hull_side_y(ex, ez)
-    for r, m, off in ((0.34, M['trim'], 0.01), (0.27, M['linen'], 0.018), (0.17, M['window'], 0.024), (0.08, M['dark'], 0.03)):
-        cyl(f'Oculus_{sy}_{r}', (ex, sy * (ey + off), ez), r, 0.012, m, 'Y', 24, G)
 # cathead and anchor on the starboard bow
 CH = V((HULL_X1 - 1.9, -(hull_w((HULL_X1 - 1.9 - HULL_X0) / (HULL_X1 - HULL_X0)) + 0.35), DECK_Z + 0.95))
 add_tube('Cathead', [CH + V((0, 0.55, -0.05)), CH], 0.08, M['timber'], G, sides=8)
@@ -1640,6 +1605,8 @@ if 'render' in ARGS:
     shot(cam, 'threeq', (54, 64, 26), (0, 0, 13.6), 85)
     shot(cam, 'bow', (56, -50, 22), (0, 0, 13.8), 80)
     shot(cam, 'prow', (16, -7, 10.5), (8.2, 0, 9.4), 45, (1200, 800))
+    shot(cam, 'under', (2, -16, 2.5), (0, 0, 7.5), 30, (1400, 800))
+    shot(cam, 'stern', (-16, -9, 8), (-5, 0, 8), 35, (1200, 800))
     shot(cam, 'cabin', (-1.9, 0.05, 10.35), (-5.4, 0.15, 9.85), 22, (1200, 800))
     shot(cam, 'front', (70, 0, 15), (0, 0, 13.2), 70)
     shot(cam, 'back', (-74, 4, 16), (0, 0, 13.4), 70)
