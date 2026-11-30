@@ -7,7 +7,10 @@ import { patchMaterial } from './atmosphere.js';
 // fast on the sand but a little slower than a running traveler. Caught, you are thrown by a claw or
 // the sting. Animation is procedural on the model's joints (blender/scorpion.py).
 const TAU = Math.PI * 2;
-const NOTICE = 30, GIVE_UP = 55, CHASE = 4.1, WANDER = 0.9, REACH = 2.3;
+// the sting's tip in the sting part's own frame (blender/scorpion.py: telson curve end, Blender (x, y, z) -> three (x, z, -y))
+const STING_TIP = new THREE.Vector3(-0.37, -0.234, 0);
+// big now (about twice a man's length): reach and spacing scale with it
+const NOTICE = 36, GIVE_UP = 60, CHASE = 4.4, WANDER = 1.1, REACH = 3.6;
 
 export async function makeScorpions(asset, scene, world, audio) {
   const nests = world.meta2?.nests || [];
@@ -15,7 +18,7 @@ export async function makeScorpions(asset, scene, world, audio) {
   const gltf = await new GLTFLoader().loadAsync(asset('models/scorpion.glb'));
   gltf.scene.traverse((c) => {
     if (!c.isMesh) return; c.castShadow = true; c.receiveShadow = true;
-    const m = c.material; if (m.isMeshStandardMaterial && !m.userData.fw) { m.userData.fw = true; if (/chitin/i.test(m.name)) { m.roughness = 0.34; m.envMapIntensity = 0.7; m.color.setRGB(0.075, 0.048, 0.028); } patchMaterial(m, world.D.textures.bake, world.D.half, { key: 'scorp', aoStrength: '0.3' }); }
+    const m = c.material; if (m.isMeshStandardMaterial && !m.userData.fw) { m.userData.fw = true; if (/chitin/i.test(m.name)) { m.roughness = 0.24; m.envMapIntensity = 1.0; m.color.setRGB(0.022, 0.018, 0.016); } if (/venom|eye/i.test(m.name)) m.emissiveIntensity = /venom/i.test(m.name) ? 2.2 : 1.6; patchMaterial(m, world.D.textures.bake, world.D.half, { key: 'scorp', aoStrength: '0.3' }); }
   });
   const list = [];
   const G = (x, z) => world.groundHeight(x, z);
@@ -30,7 +33,7 @@ export async function makeScorpions(asset, scene, world, audio) {
       tail: [1, 2, 3, 4, 5].map((i) => J(`Scorp_Tail_${i}`)).concat([J('Scorp_Sting')]),
       arms: ['L', 'R'].map((L) => ({ a1: J(`Scorp_Arm_${L}_1`), a2: J(`Scorp_Arm_${L}_2`), claw: J(`Scorp_Arm_${L}_Claw`), fing: J(`Scorp_Arm_${L}_Finger`), side: L === 'L' ? 1 : -1 })),
       legs: [],
-      scale: 0.9 + rnd() * 0.35,
+      scale: 1.65 + rnd() * 0.45,
     };
     for (const L of ['L', 'R']) for (let i = 1; i <= 4; i++) s.legs.push({ f: J(`Scorp_Leg_${L}${i}_1`), t: J(`Scorp_Leg_${L}${i}_2`), side: L === 'L' ? 1 : -1, i, ph: ((i + (L === 'L' ? 0 : 1)) % 2) * 0.5 });
     root.scale.setScalar(s.scale);
@@ -75,26 +78,36 @@ export async function makeScorpions(asset, scene, world, audio) {
           s.hissT -= dt; if (s.hissT <= 0) { s.hissT = 3 + rnd() * 4; audio?.shot('scorp_hiss', { vol: 0.5 * (1 - d / 60), rate: 1.0 + rnd() * 0.3 }); }
         } else if (s.mode === 'attack') {
           s.atkT += dt;
-          const hitAt = s.atk === 'claw' ? 0.32 : 0.45;
+          const hitAt = s.atk === 'claw' ? 0.32 : 0.5;
           if (!s.hitDone && s.atkT > hitAt) {
             s.hitDone = true;
-            if (d < REACH + 0.8 && onFoot) hit = { dir: new THREE.Vector3(dx, 0, dz).normalize(), force: s.atk === 'sting' ? 1.0 : 0.75 };
+            // the claw catches you if you are within reach; the sting only if its tip actually gets to you
+            const landed = s.atk === 'sting' ? (s.tipDist ?? 9) < 0.75 : d < REACH + 0.8;
+            if (landed && onFoot) hit = { dir: new THREE.Vector3(dx, 0, dz).normalize(), force: s.atk === 'sting' ? 1.0 : 0.75, sting: s.atk === 'sting' };
             audio?.shot('scorp_snap', { vol: 0.8, rate: s.atk === 'sting' ? 0.8 : 1.1 });
           }
-          if (s.atkT > (s.atk === 'claw' ? 0.7 : 0.95)) { s.mode = 'chase'; s.cool = 1.4 + rnd(); }
+          if (s.atkT > (s.atk === 'claw' ? 0.7 : 1.05)) { s.mode = 'chase'; s.cool = 1.4 + rnd(); }
         }
         // ---- body: turn and walk
         let wantYaw = s.yaw, wantSpeed = 0;
         if (s.mode === 'wander') { wantYaw = Math.atan2(s.target[0] - s.pos.x, s.target[1] - s.pos.z); wantSpeed = WANDER * (Math.sin(s.t * 0.7) > -0.3 ? 1 : 0); }
         else if (s.mode === 'alert' || s.mode === 'attack') { wantYaw = toP; wantSpeed = 0; }
-        else if (s.mode === 'chase') { wantYaw = toP; wantSpeed = d > REACH * 0.9 ? CHASE : 0; }
+        else if (s.mode === 'chase') {
+          // it comes in twitches: a scuttling dash, a dead stop, another dash
+          s.burst = (s.burst ?? 0) - dt; if (s.burst < -0.35 - rnd() * 0.4) s.burst = 0.5 + rnd() * 0.7;
+          wantYaw = toP; wantSpeed = d > REACH * 0.9 ? (s.burst > 0 ? CHASE * 1.45 : 0) : 0;
+        }
         let dy = wantYaw - s.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
         s.yaw += THREE.MathUtils.clamp(dy, -4 * dt, 4 * dt);
-        s.speed += (wantSpeed * (Math.abs(dy) < 1.2 ? 1 : 0.3) - s.speed) * Math.min(1, dt * 5);
+        s.speed += (wantSpeed * (Math.abs(dy) < 1.2 ? 1 : 0.3) - s.speed) * Math.min(1, dt * (s.mode === 'chase' ? 12 : 5));
         s.pos.x += Math.sin(s.yaw) * s.speed * dt; s.pos.z += Math.cos(s.yaw) * s.speed * dt;
         // keep apart from the others and out of the traveler
-        for (const o of list) { if (o === s || !o.root.visible) continue; const ox = s.pos.x - o.pos.x, oz = s.pos.z - o.pos.z, od = Math.hypot(ox, oz); if (od < 2.2 && od > 1e-3) { s.pos.x += ox / od * (2.2 - od) * 0.5; s.pos.z += oz / od * (2.2 - od) * 0.5; } }
-        if (d < 1.4 && d > 1e-3) { s.pos.x -= dx / d * (1.4 - d); s.pos.z -= dz / d * (1.4 - d); }
+        for (const o of list) { if (o === s || !o.root.visible) continue; const ox = s.pos.x - o.pos.x, oz = s.pos.z - o.pos.z, od = Math.hypot(ox, oz); if (od < 4.2 && od > 1e-3) { s.pos.x += ox / od * (4.2 - od) * 0.5; s.pos.z += oz / od * (4.2 - od) * 0.5; } }
+        // a sting is a lunge: it closes in over its claws during the wind-up, so the tail can reach you
+        const lunging = s.mode === 'attack' && s.atk === 'sting' && s.atkT < 0.5;
+        if (lunging && d > 1.35) { const step = Math.min(d - 1.35, (d - 1.2) * dt / Math.max(0.08, 0.5 - s.atkT)); s.pos.x += dx / d * step; s.pos.z += dz / d * step; }
+        const keep = s.mode === 'attack' && s.atk === 'sting' ? 1.2 : 2.3;
+        if (d < keep && d > 1e-3) { s.pos.x -= dx / d * (keep - d); s.pos.z -= dz / d * (keep - d); }
         s.pos.y = G(s.pos.x, s.pos.z);
         // ---- pose: stand on the slope, gait, tail and claws
         world.groundNormal(s.pos.x, s.pos.z, tmpN);
@@ -115,11 +128,37 @@ export async function makeScorpions(asset, scene, world, audio) {
         const breathe = Math.sin(s.t * 1.7) * 0.04;
         // the tail: carried low and curled when calm, high and coiled over the back when roused; the sting lashes forward to strike
         let strike = 0;
-        if (s.mode === 'attack' && s.atk === 'sting') { const u = s.atkT / 0.95; strike = Math.sin(Math.min(1, u * 1.6) * Math.PI) * (u < 0.62 ? 1 : 0.4); }
+        if (s.mode === 'attack' && s.atk === 'sting') { const u = s.atkT / 1.05; strike = THREE.MathUtils.smoothstep(u, 0.1, 0.45) * (1 - THREE.MathUtils.smoothstep(u, 0.62, 1.0)); }
         s.tail.forEach((seg, k) => {
-          const curl = THREE.MathUtils.lerp(0.22, 0.62, s.alert) + breathe + Math.sin(s.t * 2.3 + k) * 0.03 - strike * (k < 2 ? 0.05 : -0.35);
+          const curl = THREE.MathUtils.lerp(0.22, 0.7, s.alert) + breathe + Math.sin(s.t * 2.3 + k) * 0.03 + (s.alert > 0.5 ? Math.sin(s.t * 13 + k) * 0.015 : 0);
           seg.rotation.set(0, Math.sin(s.t * 0.9 + k * 0.6) * 0.06 * (1 - s.alert * 0.5), -(k === 0 ? curl * 0.8 : curl));
         });
+        // the strike: bend the tail (CCD, in its own plane, the base turning toward you) so the sting's tip
+        // drives at the traveler's chest, blended in and out with the strike
+        s.root.updateMatrixWorld(true);
+        const chest = new THREE.Vector3(P.x, P.y + 1.15, P.z);
+        const tipW = () => STING_TIP.clone().applyMatrix4(s.tail[s.tail.length - 1].matrixWorld);
+        if (strike > 0.001) {
+          const base = s.tail.map((g) => g.rotation.z), baseY = s.tail[0].rotation.y;
+          for (let it = 0; it < 14; it++) for (let k = s.tail.length - 1; k >= 0; k--) {
+            const g = s.tail[k]; g.updateMatrixWorld(true);
+            const j = new THREE.Vector3().setFromMatrixPosition(g.matrixWorld);
+            const ax = new THREE.Vector3(0, 0, 1).transformDirection(g.matrixWorld);
+            const a = tipW().sub(j), b = chest.clone().sub(j);
+            a.addScaledVector(ax, -a.dot(ax)); b.addScaledVector(ax, -b.dot(ax));
+            if (a.lengthSq() < 1e-6 || b.lengthSq() < 1e-6) continue;
+            let ang = a.angleTo(b); if (new THREE.Vector3().crossVectors(a, b).dot(ax) < 0) ang = -ang;
+            g.rotation.z += THREE.MathUtils.clamp(ang, -1.0, 1.0);
+            if (k === 0) { // the tail's root also swings sideways toward the target
+              const up = new THREE.Vector3(0, 1, 0).transformDirection(g.matrixWorld);
+              const a2 = tipW().sub(j), b2 = chest.clone().sub(j); a2.addScaledVector(up, -a2.dot(up)); b2.addScaledVector(up, -b2.dot(up));
+              if (a2.lengthSq() > 1e-6 && b2.lengthSq() > 1e-6) { let y2 = a2.angleTo(b2); if (new THREE.Vector3().crossVectors(a2, b2).dot(up) < 0) y2 = -y2; g.rotation.y += THREE.MathUtils.clamp(y2, -0.3, 0.3); }
+            }
+          }
+          s.tail.forEach((g, k) => { g.rotation.z = THREE.MathUtils.lerp(base[k], g.rotation.z, strike); if (k === 0) g.rotation.y = THREE.MathUtils.lerp(baseY, g.rotation.y, strike); });
+          s.root.updateMatrixWorld(true);
+        }
+        s.tipDist = tipW().distanceTo(chest);
         // claws: held forward, opening when roused, snapping on a claw attack
         let snap = 0;
         if (s.mode === 'attack' && s.atk === 'claw') { const u = s.atkT / 0.7; snap = Math.sin(Math.min(1, u * 1.4) * Math.PI); }

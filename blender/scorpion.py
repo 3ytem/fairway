@@ -31,8 +31,30 @@ def mat(name, col, rough, metal=0.0, coat=0.0, emit=None):
             if k in b.inputs: b.inputs[k].default_value = (*emit, 1); break
         if 'Emission Strength' in b.inputs: b.inputs['Emission Strength'].default_value = 0.6
     return m
-M = {'shell': mat('Scorp Chitin', (0.055, 0.040, 0.030), 0.28), 'edge': mat('Scorp Joint', (0.32, 0.20, 0.10), 0.45),
-     'sting': mat('Scorp Sting', (0.55, 0.30, 0.10), 0.2), 'eye': mat('Scorp Eye', (0.01, 0.01, 0.01), 0.05, emit=(0.4, 0.05, 0.02))}
+# glossy near-black chitin, dark red-brown joints, a dark amber sting with a bead of glowing venom, red eyes
+M = {'shell': mat('Scorp Chitin', (0.020, 0.017, 0.015), 0.2), 'edge': mat('Scorp Joint', (0.11, 0.045, 0.025), 0.4),
+     'sting': mat('Scorp Sting', (0.16, 0.07, 0.025), 0.18), 'eye': mat('Scorp Eye', (0.05, 0.0, 0.0), 0.04, emit=(1.0, 0.06, 0.02)),
+     'venom': mat('Scorp Venom', (0.5, 0.85, 0.2), 0.1, emit=(0.55, 0.95, 0.2)), 'hair': mat('Scorp Setae', (0.09, 0.06, 0.04), 0.7)}
+import random; random.seed(7)
+def cone(name, base, tip, r, m, n=6):
+    """a thin spike / bristle from base to tip"""
+    base, tip = V(base), V(tip); d = (tip - base); t = d.normalized()
+    a = t.orthogonal().normalized(); b = t.cross(a)
+    bm = bmesh.new(); ring = [bm.verts.new(base + (a * math.cos(k / n * TAU) + b * math.sin(k / n * TAU)) * r) for k in range(n)]
+    apex = bm.verts.new(tip)
+    for k in range(n): bm.faces.new((ring[k], ring[(k + 1) % n], apex))
+    bm.faces.new(list(reversed(ring)))
+    return obj_from_bm(name, bm, m)
+def bristles(name, a, b, r, count, length, m, out=None):
+    """setae along a segment, sticking out (and slightly back)"""
+    a, b = V(a), V(b); d = b - a; t = d.normalized(); objs = []
+    for q in range(count):
+        u = (q + 0.5) / count; c = a + d * u
+        ang = random.random() * TAU
+        side = t.orthogonal().normalized(); side = (side * math.cos(ang) + t.cross(side) * math.sin(ang)).normalized()
+        if out is not None and side.dot(out) < 0: side = -side
+        objs.append(cone(f'{name}_{q}', c + side * r * 0.9, c + side * (r + length) - t * length * 0.4, length * 0.09, m, 4))
+    return objs
 
 def obj_from_bm(name, bm, m):
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
@@ -104,9 +126,20 @@ for k in range(7):
                            f=lambda p: V((p.x, p.y, p.z * (1 - 0.3 * (p.y / 0.35) ** 2) + 0.025 * math.exp(-(p.y / 0.03) ** 2)))))
     parts.append(ellipsoid(f'TergiteEdge_{k}', (x0 - 0.06, 0, H + 0.06), (0.03, w * 0.98, hgt * 0.6), M['edge']))
 parts.append(ellipsoid('Belly', (-0.25, 0, H + 0.02), (0.62, 0.27, 0.07), M['edge']))
+# granules: a rough, beaded hide on the carapace and down the back
+for q in range(70):
+    x = random.uniform(-0.85, 0.75); y = random.uniform(-0.26, 0.26)
+    if abs(y) > 0.3 - 0.05 * max(0, -x): continue
+    zt = H + 0.12 + 0.11 * (1 - (y / 0.32) ** 2)
+    parts.append(ellipsoid(f'Gran_{q}', (x, y, zt), (0.012, 0.012, 0.009), M['shell'], seg=6, ring=4))
+# keels: two rows of short spines down the back
+for k in range(7):
+    for s2 in (-1, 1):
+        x0 = 0.18 - k * 0.15
+        parts.append(cone(f'Keel_{k}_{s2}', (x0, s2 * 0.06, H + 0.2), (x0 - 0.05, s2 * 0.07, H + 0.27), 0.014, M['edge']))
 for s in (-1, 1):   # eyes: a pair on the crest, clusters at the front corners
-    parts.append(ellipsoid(f'Eye_{s}', (0.56, s * 0.035, H + 0.25), (0.022, 0.022, 0.018), M['eye']))
-    for q in range(3): parts.append(ellipsoid(f'EyeS_{s}_{q}', (0.76 - q * 0.02, s * (0.17 + q * 0.02), H + 0.17), (0.012, 0.012, 0.01), M['eye']))
+    parts.append(ellipsoid(f'Eye_{s}', (0.56, s * 0.04, H + 0.25), (0.032, 0.03, 0.026), M['eye']))
+    for q in range(5): parts.append(ellipsoid(f'EyeS_{s}_{q}', (0.78 - q * 0.025, s * (0.16 + q * 0.018), H + 0.17 - 0.004 * q), (0.014, 0.014, 0.012), M['eye']))
 # chelicerae (little front pincers at the mouth)
 for s in (-1, 1): parts.append(segment(f'Chel_{s}', (0.78, s * 0.05, H + 0.10), (0.88, s * 0.06, H + 0.07), 0.035, 0.02, M['shell']))
 body = join(parts, 'Scorp_Body'); set_origin(body, (0, 0, 0))
@@ -118,9 +151,11 @@ tails = []
 for k in range(5):
     L = 0.27 + 0.02 * k; r = 0.105 - 0.008 * k
     p1 = p0 + V((-L, 0, 0))
-    seg = segment(f'Scorp_Tail_{k + 1}', p0, p1, r, r * 0.92, M['shell'], flat=0.85, ridge=0.25)
+    seg = segment(f'Scorp_Tail_{k + 1}', p0, p1, r, r * 0.92, M['shell'], flat=0.85, ridge=0.4)
     knob = ellipsoid(f'TailJ_{k}', p0, (0.05, r * 0.85, r * 0.75), M['edge'])
-    seg = join([seg, knob], f'Scorp_Tail_{k + 1}')
+    spk = [cone(f'TailSpike_{k}_{q}_{s2}', p0 + V((-L * (q + 0.5) / 3, s2 * r * 0.35, r * 0.75)), p0 + V((-L * (q + 0.5) / 3 + 0.03, s2 * r * 0.45, r * 0.75 + 0.05)), 0.012, M['edge'])
+           for q in range(3) for s2 in (-1, 1)]
+    seg = join([seg, knob] + spk, f'Scorp_Tail_{k + 1}')
     set_origin(seg, p0); parent(seg, prev); tails.append(seg); prev = seg; p0 = p1
 # telson: a swollen bulb and the curved sting
 bulb = ellipsoid('Bulb', p0 + V((-0.13, 0, -0.02)), (0.15, 0.085, 0.09), M['sting'])
@@ -134,7 +169,8 @@ for i, q in enumerate(sp):
     rows.append([bm.verts.new(q + V((0, math.cos(k / 8 * TAU) * rr, math.sin(k / 8 * TAU) * rr * 0.9))) for k in range(8)])
 for i in range(8):
     for k in range(8): bm.faces.new((rows[i][k], rows[i][(k + 1) % 8], rows[i + 1][(k + 1) % 8], rows[i + 1][k]))
-sting = join([bulb, obj_from_bm('Barb', bm, M['shell'])], 'Scorp_Sting')
+venom = ellipsoid('Venom', sp[-1] + V((0.004, 0, -0.012)), (0.013, 0.013, 0.02), M['venom'], seg=8, ring=6)
+sting = join([bulb, obj_from_bm('Barb', bm, M['shell']), venom], 'Scorp_Sting')
 set_origin(sting, p0); parent(sting, prev)
 
 # ---------------------------------------------------------------- pedipalps (claws)
@@ -143,12 +179,14 @@ for s, L in ((1, 'L'), (-1, 'R')):
     arm1 = segment(f'Scorp_Arm_{L}_1', a0, a1, 0.06, 0.055, M['shell']); set_origin(arm1, a0); parent(arm1, body)
     arm2 = segment(f'Scorp_Arm_{L}_2', a1, a2, 0.06, 0.07, M['shell'], ridge=0.2); set_origin(arm2, a1); parent(arm2, arm1)
     # the claw: a great swollen hand with a fixed finger, and a movable finger hinged at its tip
-    hand = ellipsoid('Hand', a2 + V((0.14, 0, 0)), (0.17, 0.10, 0.075), M['shell'], f=lambda p: V((p.x, p.y, p.z * (1 + 0.25 * max(0, p.y * s) / 0.1))))
-    fixed = segment('FixedF', a2 + V((0.27, -s * 0.03, 0)), a2 + V((0.52, -s * 0.06, -0.01)), 0.045, 0.012, M['shell'])
-    teeth = [ellipsoid(f'Tooth_{q}', a2 + V((0.33 + q * 0.04, -s * 0.01, 0)), (0.012, 0.012, 0.008), M['edge']) for q in range(4)]
-    claw = join([hand, fixed] + teeth, f'Scorp_Arm_{L}_Claw'); set_origin(claw, a2); parent(claw, arm2)
-    hinge = a2 + V((0.27, s * 0.04, 0))
-    fing = segment(f'Scorp_Arm_{L}_Finger', hinge, hinge + V((0.26, -s * 0.02, -0.01)), 0.045, 0.012, M['shell'])
+    hand = ellipsoid('Hand', a2 + V((0.17, 0, 0)), (0.22, 0.13, 0.095), M['shell'], f=lambda p: V((p.x, p.y, p.z * (1 + 0.3 * max(0, p.y * s) / 0.1))))
+    gran = [ellipsoid(f'HandGran_{q}', a2 + V((0.04 + 0.03 * q, s * (0.05 + 0.04 * math.sin(q * 2.3)), 0.07 + 0.02 * math.cos(q * 1.7))), (0.013, 0.013, 0.01), M['edge'], seg=6, ring=4) for q in range(9)]
+    fixed = segment('FixedF', a2 + V((0.34, -s * 0.035, 0)), a2 + V((0.66, -s * 0.08, -0.01)), 0.055, 0.01, M['shell'])
+    teeth = [cone(f'Tooth_{q}', a2 + V((0.39 + q * 0.035, -s * 0.03, 0)), a2 + V((0.39 + q * 0.035 + 0.01, s * 0.0, 0)), 0.01, M['edge'], 5) for q in range(7)]
+    claw = join([hand, fixed] + teeth + gran, f'Scorp_Arm_{L}_Claw'); set_origin(claw, a2); parent(claw, arm2)
+    hinge = a2 + V((0.34, s * 0.05, 0))
+    fteeth = [cone(f'FTooth_{q}', hinge + V((0.05 + q * 0.035, -s * 0.03, 0)), hinge + V((0.06 + q * 0.035, -s * 0.06, 0)), 0.009, M['edge'], 5) for q in range(6)]
+    fing = join([segment(f'Scorp_Arm_{L}_FingerS', hinge, hinge + V((0.32, -s * 0.03, -0.01)), 0.055, 0.01, M['shell'])] + fteeth, f'Scorp_Arm_{L}_Finger')
     set_origin(fing, hinge); parent(fing, claw)
 
 # ---------------------------------------------------------------- legs: four pairs, femur up and out, tibia down, tarsus to the ground
@@ -158,9 +196,12 @@ for s, L in ((1, 'L'), (-1, 'R')):
         sweep = (0.55 - i * 0.40)     # front legs reach forward, back legs back
         out = V((math.sin(sweep) * 0.35, s * math.cos(sweep) * 0.35, 0))
         k0 = V((lx, s * 0.22, H + 0.06)); k1 = k0 + out * 0.95 + V((0, 0, 0.22)); k2 = k1 + out * 0.7 + V((0, 0, -0.38)); k3 = V((k2.x + out.x * 0.35, k2.y + out.y * 0.35, 0.0))
-        f = segment(f'Scorp_Leg_{L}{i + 1}_1', k0, k1, 0.058, 0.05, M['shell'], n=10, rings=5); set_origin(f, k0); parent(f, body)
-        t = segment(f'Scorp_Leg_{L}{i + 1}_2', k1, k2, 0.05, 0.038, M['shell'], n=10, rings=5); set_origin(t, k1); parent(t, f)
-        tr = segment(f'Scorp_Leg_{L}{i + 1}_3', k2, k3, 0.034, 0.01, M['edge'], n=8, rings=4); set_origin(tr, k2); parent(tr, t)
+        f = join([segment(f'Scorp_Leg_{L}{i + 1}_1s', k0, k1, 0.058, 0.05, M['shell'], n=10, rings=5)] + bristles(f'Set1_{L}{i}', k0, k1, 0.05, 6, 0.06, M['hair']), f'Scorp_Leg_{L}{i + 1}_1')
+        set_origin(f, k0); parent(f, body)
+        t = join([segment(f'Scorp_Leg_{L}{i + 1}_2s', k1, k2, 0.05, 0.034, M['shell'], n=10, rings=5)] + bristles(f'Set2_{L}{i}', k1, k2, 0.04, 7, 0.07, M['hair']), f'Scorp_Leg_{L}{i + 1}_2')
+        set_origin(t, k1); parent(t, f)
+        tr = join([segment(f'Scorp_Leg_{L}{i + 1}_3s', k2, k3, 0.03, 0.006, M['shell'], n=8, rings=4)] + bristles(f'Set3_{L}{i}', k2, k3, 0.025, 4, 0.045, M['hair']), f'Scorp_Leg_{L}{i + 1}_3')
+        set_origin(tr, k2); parent(tr, t)
 
 print('PARTS', len(COLL.objects), 'faces', sum(len(o.data.polygons) for o in COLL.objects))
 if 'render' in ARGS:
