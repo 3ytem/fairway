@@ -40,7 +40,7 @@ export class OrbitCam {
     }
     // focus follows the head with a little lag (vertical lag is stronger to soften jumps)
     const target = this.override?.target ? this.override.target.clone() : player.pos.clone();
-    if (!this.override?.target) target.y += player.swimming ? 0.55 : 1.45;
+    if (!this.override?.target) target.y += player.swimming ? 0.55 : 1.45 - 0.45 * (player.crouchK || 0);
     const k = 1 - Math.exp(-dt * 12), ky = 1 - Math.exp(-dt * 6);
     this.focus.x += (target.x - this.focus.x) * k;
     this.focus.z += (target.z - this.focus.z) * k;

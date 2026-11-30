@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // Grounded third-person movement: smooth acceleration/deceleration, slope handling, coyote time,
 // jump buffering, wading (slower in shallow water) and swimming in deep water.
-const WALK = 1.9, RUN = 5.0, WADE = 1.35, SWIM = 1.6;
+const WALK = 1.9, RUN = 5.0, WADE = 1.35, SWIM = 1.6, CROUCH = 1.1;
 const GRAV = 21, JUMP_V = 6.6;
 
 export class Controller {
@@ -33,7 +33,11 @@ export class Controller {
       .addScaledVector(cam.right(), ax.x);
     const mag = Math.min(1, want.length());
     if (mag > 1e-3) want.normalize();
-    this.run = input.down('ShiftLeft') || input.down('ShiftRight');
+    // crouch: hold C (or Ctrl); low and slow, no running
+    const wantCrouch = (input.down('KeyC') || input.down('ControlLeft')) && this.grounded && !this.swimming && (this.wadeDepth || 0) < 0.4;
+    this.crouchK = (this.crouchK || 0) + ((wantCrouch ? 1 : 0) - (this.crouchK || 0)) * (1 - Math.exp(-dt * 7));
+    this.crouching = wantCrouch;
+    this.run = (input.down('ShiftLeft') || input.down('ShiftRight')) && !wantCrouch;
     this.wantMag = mag;
     this.stumble = Math.max(0, (this.stumble || 0) - dt);
 
@@ -54,7 +58,7 @@ export class Controller {
     if (this.swimming && !wasSwim) this.events.push('enterSwim');
 
     // target speed
-    let top = this.run ? RUN : WALK;
+    let top = this.run ? RUN : THREE.MathUtils.lerp(WALK, CROUCH, this.crouchK);
     if (!this.swimming && this.wadeDepth > 0.25) top = Math.min(top, THREE.MathUtils.lerp(top, WADE, THREE.MathUtils.clamp((this.wadeDepth - 0.25) / 0.6, 0, 1)));
     if (this.swimming) top = this.run ? SWIM * 1.5 : SWIM;
     // uphill is slower, steep slopes refuse you
@@ -94,7 +98,7 @@ export class Controller {
     // jumping
     this.jumpBuf = input.hit('Space') ? 0.14 : Math.max(0, this.jumpBuf - dt);
     this.coyote = this.grounded ? 0.12 : Math.max(0, this.coyote - dt);
-    if (this.jumpBuf > 0 && this.coyote > 0 && !this.swimming && this.wadeDepth < 0.7) {
+    if (this.jumpBuf > 0 && this.coyote > 0 && !this.swimming && this.wadeDepth < 0.7 && this.crouchK < 0.5) {
       this.vel.y = JUMP_V; this.grounded = false; this.coyote = 0; this.jumpBuf = 0;
       this.events.push('jump');
     }

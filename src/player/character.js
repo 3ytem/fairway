@@ -309,6 +309,7 @@ export class Character {
     }
 
     if (this.drive) this.applyDrive(this.drive);
+    if ((ctl.crouchK || 0) > 0.01 && !ctx.force) this.crouch(ctl.crouchK, sp);
 
     // foot IK: plant feet on slopes and steps
     if (!ctx.force && ctx.world && this.ikEnabled !== false && (ground || ctl.wadeDepth > 0)) this.footIK(ctl, ctx.world, sp, dt);
@@ -329,6 +330,27 @@ export class Character {
     if (this.lanternMat) { const t = performance.now(); this.lanternMat.emissiveIntensity = (0.55 + 0.08 * Math.sin(t * 0.013) * Math.sin(t * 0.0071)) * (this.lampK ?? 1); }
   }
 
+  // crouch: hips down, knees folded with the leg IK so the feet stay where the clip puts them, the back bent
+  // forward, the head up to look ahead, the arms brought in front for balance
+  crouch(k, sp) {
+    const d = 0.38 * k;
+    const fq = {}, ap = {};
+    for (const s of ['L', 'R']) { const f = this.bone(`foot.${s}`); fq[s] = f.getWorldQuaternion(new Q()); ap[s] = f.getWorldPosition(new V3()); }
+    const fwd = new V3(0, 0, 1).applyQuaternion(this.root.getWorldQuaternion(new Q()));
+    const left = new V3().crossVectors(new V3(0, 1, 0), fwd).normalize();
+    this.moveWorld('hips', new V3(0, -d, 0).addScaledVector(fwd, -0.05 * k));
+    this.rotWorld('spine', left, 0.32 * k + 0.04 * Math.min(1, sp));
+    this.rotWorld('chest', left, 0.16 * k);
+    this.rotWorld('neck', left, -0.22 * k);
+    this.rotWorld('head', left, -0.18 * k);
+    for (const s of ['L', 'R']) this.rotWorld(`upper_arm.${s}`, left, 0.35 * k);
+    for (const s of ['L', 'R']) {
+      const a = new V3(); this.bone(`foot.${s}`).getWorldPosition(a);
+      // knees out a little as they fold
+      this.solveLeg(s, ap[s].clone().sub(a).addScaledVector(left, (s === 'L' ? 0.05 : -0.05) * k), 3);
+      this.setWorldQuat(`foot.${s}`, fq[s], 1);
+    }
+  }
   // driver layer: move the hips, turn bones, then put the feet where the driver wants them (ankle target +
   // world foot rotation), all blended by weight
   applyDrive(d) {
