@@ -21,6 +21,7 @@ import { Ladder } from './player/ladder.js';
 import { SandKick } from './world/sandkick.js';
 import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
+import { makeVillages } from './world/village.js';
 import { makeCloakStands } from './world/cloakstands.js';
 import { DYES } from './player/character.js';
 
@@ -82,7 +83,7 @@ const env = {
   },
   waterSurface(x, z) { return world.waterSurface(x, z); },
   groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
-  collide(pos, r) { airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); },
+  collide(pos, r) { airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.villages?.collide(pos, r); },
   surfaceAt(x, z) { if (onTimber()) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
 };
@@ -142,6 +143,7 @@ async function start() {
   world.scorpions = await makeScorpions(asset, scene, world, audio).catch((e) => { console.warn('scorpions', e); return null; });
   world.props = await makeProps(asset, scene, world).catch((e) => { console.warn('props', e); return null; });
   world.cloakStands = makeCloakStands(scene, world, hero.cloaks, DYES);
+  world.villages = await makeVillages(asset, scene, world).catch((e) => { console.warn('villages', e); return null; });
   if (airship) cam.collideHook = (f, p) => airship.cameraClip(f, p);
   scene.add(hero.root);
   mapScroll = new MapScroll(hero, world, camera, canvas);

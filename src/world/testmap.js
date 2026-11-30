@@ -14,7 +14,7 @@ const box = (x, z, cx, cz, hx, hz, soft) => (1 - sm(hx - soft, hx + soft, Math.a
 export const ZONES = {
   spawn: [0, 14], plaza: [0, 0], swatches: [0, -80], ramps: [-200, -40], mountain: [-300, -290],
   dunes: [285, 0], beach: [0, 430], pond: [-130, 210], forest: [-280, 200], props: [60, 70], cloaks: [-40, -32],
-  berth: [-75, 60],
+  berth: [-75, 60], village: [130, 190], outpost: [160, -170],
 };
 const SWATCH = ['sand', 'grass', 'dirt', 'forest', 'rock', 'snow'];
 const RAMP_DEG = [10, 20, 30, 40, 50];
@@ -68,6 +68,9 @@ function materials(x, z, h, mk, mk2, k) {
     const set = { sand: [1, 0, 0, 0, 0, 0], grass: [0, 1, 0, 0, 0, 0], dirt: [0, 0, 1, 0, 0, 0], forest: [0, 0, 0, 1, 0, 0], rock: [0, 0, 0, 0, 1, 0], snow: [0, 0, 0, 0, 0, 1] }[m];
     [sand, grass, dirt, forest, rock, snow] = [sand, grass, dirt, forest, rock, snow].map((v, j) => v * (1 - w) + set[j] * w);
   });
+  // the village square: trodden earth round the well, fading into the meadow
+  const vq = 1 - sm(20, 34, Math.hypot(x - 130, z - 190));
+  dirt = Math.max(dirt, vq * 0.85); grass *= 1 - vq * 0.8;
   // ramps: dirt; the forest hollow: forest floor; the dunes and the beaches: sand
   if (x < -150 && x > -270 && z > -110 && z < 0) { dirt = Math.max(dirt, 0.8); grass *= 0.3; }
   const fo = 1 - sm(70, 110, Math.hypot(x + 280, z - 200));

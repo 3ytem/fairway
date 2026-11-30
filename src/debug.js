@@ -50,7 +50,7 @@ export function createDebug(ctx) {
   // ---------------------------------------------------------------- teleports
   const sTp = section('Teleport', true);
   const Z = world.meta.zones || {};
-  const names = { spawn: 'Spawn', plaza: 'Plaza', swatches: 'Material swatches', ramps: 'Slope ramps', mountain: 'Mountain (rock + snow)', dunes: 'Dunes (worm)', beach: 'Beach + sea', pond: 'Pond', forest: 'Forest floor', props: 'Props yard', cloaks: 'Cloak stands', berth: 'Airship berth' };
+  const names = { spawn: 'Spawn', plaza: 'Plaza', swatches: 'Material swatches', ramps: 'Slope ramps', mountain: 'Mountain (rock + snow)', dunes: 'Dunes (worm)', beach: 'Beach + sea', pond: 'Pond', forest: 'Forest floor', props: 'Props yard', cloaks: 'Cloak stands', berth: 'Airship berth', village: 'Village', outpost: 'Desert outpost' };
   const rTp = row(sTp);
   for (const [k, p] of Object.entries(Z)) btn(names[k] || k, () => tp(p[0], p[1] + (k === 'mountain' ? 160 : 0), Math.PI), rTp);
   btn('Deep water (swim)', () => tp(0, 500, Math.PI), rTp);

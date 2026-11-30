@@ -96,3 +96,42 @@ def plain(name, hexcol, rough=0.8, metal=0.0):
 
 # the shared palette (warm painted wood, cream canvas, slate iron, brass, red accent)
 PAL = {'iron': '#4a4a4f', 'iron_dark': '#34343a', 'brass': '#d4a24e', 'trim': '#a8402f', 'timber': '#8f5a36'}
+
+def plaster(size, base, seed, var=0.06):
+    """lime-washed plaster / adobe: soft mottling, a few hairline cracks, darker toward the bottom edge of the tile"""
+    rng = np.random.default_rng(seed)
+    col = rgb(base)[None, None, :] * (1 - var + 2 * var * (0.6 * vnoise(size, size, 4, seed) + 0.4 * vnoise(size, size, 11, seed + 3)))[..., None]
+    y, x = np.mgrid[0:size, 0:size] / size
+    for _ in range(4):
+        x0, y0, a = rng.random(), rng.random(), rng.random() * TAU
+        d = np.abs((x - x0) * np.sin(a) - (y - y0) * np.cos(a)) + 0.4 * np.abs((x - x0) * np.cos(a) + (y - y0) * np.sin(a)) ** 2
+        crack = (1 - smoothstep(d, 0.0, 0.004)) * (np.hypot(x - x0, y - y0) < 0.18)
+        col *= (1 - 0.25 * crack)[..., None]
+    return col
+
+def stones(size, base, mortar, seed, rows=6):
+    """coursed stone: rounded blocks of varied tone in a pale mortar"""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:size, 0:size] / size
+    row = np.floor(y * rows).astype(int); off = (row % 2) * 0.5 / 3
+    xs = (x * 3 + off) % 1.0; colid = np.floor(x * 3 + off).astype(int)
+    p = (y * rows) % 1.0
+    tone = rng.uniform(-1, 1, (rows, 5))[row, colid % 5]
+    col = rgb(base)[None, None, :] * (1 + 0.12 * tone[..., None])
+    edge = np.minimum(np.minimum(p, 1 - p) * 3 / rows * rows, np.minimum(xs, 1 - xs) * 1.0)
+    gap = 1 - smoothstep(np.minimum(np.minimum(p, 1 - p) / rows * 3, np.minimum(xs, 1 - xs) / 3 * 3), 0.0, 0.03)
+    col = col * (1 - gap[..., None]) + rgb(mortar)[None, None, :] * gap[..., None]
+    col *= (0.95 + 0.1 * vnoise(size, size, 8, seed + 1))[..., None]
+    return col
+
+def tiles(size, base, seed, rows=10):
+    """roof tiles: rows of rounded tiles, each row's lower edge in shadow"""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:size, 0:size] / size
+    row = np.floor(y * rows).astype(int); p = (y * rows) % 1.0
+    xs = (x * 8 + (row % 2) * 0.5) % 1.0
+    tone = rng.uniform(-1, 1, (rows, 9))[row, np.floor(x * 8 + (row % 2) * 0.5).astype(int) % 9]
+    col = rgb(base)[None, None, :] * (1 + 0.08 * tone[..., None])
+    col *= (0.75 + 0.35 * np.sin(xs * np.pi) ** 0.6)[..., None]          # each tile's round
+    col *= (1 - 0.35 * smoothstep(p, 0.75, 1.0))[..., None]               # shade under the next row
+    return col
