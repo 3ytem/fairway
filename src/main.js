@@ -90,7 +90,7 @@ const env = {
   },
   waterSurface(x, z) { return world.town?.inside ? -1e9 : world.waterSurface(x, z); },
   groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); if (world.town?.floorAt(x, z, ctl.pos.y) != null) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
-  collide(pos, r) { airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); },
+  collide(pos, r) { airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r); },
   surfaceAt(x, z) { if (onTimber() || world.town?.inside) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
 };
@@ -230,16 +230,6 @@ async function start() {
       world.worms.update(dt, ctl.pos, mode === 'walk' && ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z) < 6);
       world.terrain.uniforms.uMound.value.copy(world.worms.mound);
       cam.quake = W.shake;
-      // the sand gives way nearby: the view is drawn round to it; as it rears up, up to its head (each once; the
-      // mouse takes the view back at once)
-      if (W.mode === 'breach' && mode === 'walk' && !mapScroll?.busy) {
-        const B = W.breach, st = B.t > B.rise * 0.4 ? 2 : B.t > -1.6 ? 1 : 0;
-        if (st > (B.looked || 0)) {
-          B.looked = st;
-          const P = st === 1 ? B.E : B.L, dx = P.x - ctl.pos.x, dz = P.z - ctl.pos.z;
-          if (Math.hypot(dx, dz) < 260) { cam.ease = { yaw: Math.atan2(-dx, -dz), pitch: st === 1 ? 0.1 : -0.3, rate: st === 1 ? 1.6 : 1.1 }; cam.distT = Math.max(cam.distT, 8.5); cam.distRate = 1.5; }
-        }
-      }
       if (W.swallowed && !swallow) {
         // taken: the world goes dark, and the traveler wakes on the shore at the edge of the wastes
         swallow = { t: 0 };

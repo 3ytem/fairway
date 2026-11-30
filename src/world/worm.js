@@ -226,6 +226,30 @@ export async function makeWorms(asset, scene, world, audio) {
     // debug: bring the worm to the ground near (x, z), or make it breach past / straight at the traveler now
     summon(x, z) { resetAt(x + 90, z); W.mode = 'cruise'; W.cool = 0; },
     breachAt(px, pz, direct = false) { const a = Math.random() * Math.PI * 2; W.pos.set(px + Math.cos(a) * 160, G(px, pz) - 60, pz + Math.sin(a) * 160); planBreach(px, pz, direct); },
+    // nothing walks through it: the traveler is pushed out of the body and the head (out sideways, the way a
+    // wall of moving flesh would shove you)
+    collide(pos, r) {
+      if (!body.visible || W.near > BODY_L + 300) return false;
+      const c = new THREE.Vector3(pos.x, pos.y + 0.9, pos.z);
+      let hit = false;
+      const push = (a, b, rad) => {
+        const ab = b.clone().sub(a), t = THREE.MathUtils.clamp(c.clone().sub(a).dot(ab) / Math.max(ab.lengthSq(), 1e-6), 0, 1);
+        const q = a.clone().addScaledVector(ab, t), d = c.clone().sub(q), dh = Math.hypot(d.x, d.z), m = rad + r;
+        if (d.length() >= m) return;
+        const nx = dh > 1e-3 ? d.x / dh : 1, nz = dh > 1e-3 ? d.z / dh : 0;
+        const need = Math.sqrt(Math.max(0, m * m - d.y * d.y));
+        if (dh < need) { pos.x = q.x + nx * need; pos.z = q.z + nz * need; c.x = pos.x; c.z = pos.z; hit = true; }
+      };
+      for (let s2 = 0; s2 < BODY_L; s2 += 4) {
+        const a = trailAt(s2 + HEAD_BACK), b = trailAt(s2 + 4 + HEAD_BACK);
+        if (Math.max(a.y, b.y) + BODY_R < G(a.x, a.z) - 1 || Math.abs(a.x - c.x) > 80 || Math.abs(a.z - c.z) > 80) continue;
+        push(a, b, BODY_R * (1 - 0.78 * THREE.MathUtils.smoothstep(s2 / BODY_L, 0.45, 1)) * 1.04);
+      }
+      // the head: from the collar to the jaws
+      const f = new THREE.Vector3(1, 0, 0).applyQuaternion(headRoot.quaternion);
+      push(trailAt(HEAD_BACK), W.pos.clone().addScaledVector(f, 8 * SCALE), BODY_R * 1.05);
+      return hit;
+    },
     update(dt, player, playerOnFoot) {
       if (this.paused) return;
       W.t += dt; W.cool -= dt;

@@ -216,6 +216,7 @@ export function makeFlora(D, extra, quality = 1) {
   const q = Math.sqrt(quality);
   const pickTuft = (x, z) => {
     const h = D.h(x, z); if (h < 1.5) return null;
+    if (D.blockGrass?.(x, z)) return null;     // paved squares, under houses
     const g = D.m(x, z, 1), s = D.m(x, z, 0), [sx, sz] = slope(x, z);
     if (sx * sx + sz * sz > 0.35) return null;
     const patch = 0.5 + 0.5 * n2(x * 0.03, z * 0.03) * 0.7 + 0.15 * n3(x * 0.11, z * 0.11);
@@ -228,6 +229,7 @@ export function makeFlora(D, extra, quality = 1) {
   };
   const pickClover = (x, z) => {
     const h = D.h(x, z); if (h < 2) return null;
+    if (D.blockGrass?.(x, z)) return null;     // paved squares, under houses
     const g = D.m(x, z, 1); if (g < 0.55) return null;
     const [sx, sz] = slope(x, z); if (sx * sx + sz * sz > 0.4) return null;
     const p = 0.5 + 0.5 * n3(x * 0.08 + 9, z * 0.08);
