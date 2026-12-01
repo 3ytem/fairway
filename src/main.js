@@ -259,23 +259,62 @@ async function start() {
       if (swallow.t > 4.6) { swallow = null; fadeEl.style.opacity = '0'; }
     }
     if (doorT) {
-      // through a door: dark in 0.45 s, cross over in the dark, light again over 0.6 s
+      // through a door. In: he takes the ring, pushes the door open and walks on into the dark of the doorway as
+      // the light goes; he is in the room, a step in from its door, walking on in as it comes back. Out: he
+      // reaches for the door, the light goes; he is in the open doorway, walking out into the street, and the
+      // door swings shut behind him.
       doorT.t += dt;
-      const T0 = 0.45, T1 = 0.75;
-      fadeEl.style.opacity = String(doorT.t < T0 ? doorT.t / T0 : doorT.t < T1 ? 1 : Math.max(0, 1 - (doorT.t - T1) / 0.6));
-      if (doorT.t >= T0 && !doorT.moved) {
-        doorT.moved = true;
-        const to = doorT.kind === 'enter' ? world.town.enter(doorT.house) : world.town.leave();
+      const T = doorT.t, town = world.town, sm = THREE.MathUtils.smoothstep;
+      const walkTowards = (x, z, v) => {
+        const dx = x - ctl.pos.x, dz = z - ctl.pos.z, d = Math.hypot(dx, dz);
+        if (d > 0.05) {
+          const sp = Math.min(v, 0.4 + d * 2), st = Math.min(d, sp * dt);
+          ctl.pos.x += dx / d * st; ctl.pos.z += dz / d * st; ctl.vel.set(dx / d * sp, 0, dz / d * sp); ctl.speed = sp;
+          let a = Math.atan2(dx, dz) - ctl.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); ctl.yaw += a * Math.min(1, dt * 8);
+        } else { ctl.vel.set(0, 0, 0); ctl.speed = 0; }
+        ctl.pos.y = env.groundHeight(ctl.pos.x, ctl.pos.z); ctl.grounded = true;
+      };
+      const arrive = (to) => {
         ctl.pos.set(to.x, to.y, to.z); ctl.vel.set(0, 0, 0); ctl.speed = 0; ctl.yaw = to.yaw; ctl.grounded = true; ctl.wsSmooth = undefined;
-        // in the room: from behind, looking in; back on the street: from the side, along the housefronts
-        cam.yaw = to.yaw + Math.PI + (doorT.kind === 'enter' ? 0 : 1.25); cam.pitch = doorT.kind === 'enter' ? 0.3 : 0.15; cam.focus.copy(ctl.pos); cam.ease = null;
-        hero.resetSprings?.();
+        // in: from behind him, looking into the room; out: from the street, looking back at him coming out of the door
+        cam.yaw = to.yaw + (doorT.kind === 'enter' ? Math.PI : 0.35); cam.pitch = doorT.kind === 'enter' ? 0.3 : 0.12; cam.focus.copy(ctl.pos); cam.ease = null;
+        hero.resetSprings?.(); hero.handIK.R = null;
         setWorldHidden(doorT.kind === 'enter');
-        // indoors the camera comes in close; it goes back out on the street
         if (doorT.kind === 'enter') { cam.townDist = cam.distT; cam.distT = Math.min(cam.distT, 2.6); cam.dist = cam.distT; }
         else if (cam.townDist) { cam.distT = cam.townDist; cam.dist = Math.min(cam.townDist, 3); cam.townDist = 0; }
+      };
+      let fade = 0;
+      if (doorT.kind === 'enter') {
+        const h = doorT.house;
+        if (!doorT.moved) {
+          const reach = sm(T, 0.0, 0.35) * (1 - sm(T, 0.8, 1.05));
+          if (T > 0.28) town.setDoor(h, 1);
+          hero.handIK.R = reach > 0.01 ? { p: town.doorRing(h), w: reach, poleLocal: [-0.75, 0.7, -0.45] } : null;
+          if (T > 0.65) { town.passing = h; const p = town.inDoor(h, 1.5); walkTowards(p.x, p.z, 1.3); }
+          else { ctl.vel.set(0, 0, 0); ctl.speed = 0; }
+          fade = sm(T, 1.0, 1.45);
+          if (T >= 1.5) { doorT.moved = true; town.passing = null; const to = town.enter(h); doorT.walk = to.walk; arrive(to); }
+        } else {
+          walkTowards(doorT.walk[0], doorT.walk[1], 1.2);
+          fade = 1 - sm(T, 1.6, 2.15);
+          if (T > 2.7) { doorT = null; ctl.speed = 0; ctl.vel.set(0, 0, 0); }
+        }
+      } else {
+        if (!doorT.moved) {
+          const r = town.inside, e = r.R.exit, reach = sm(T, 0.0, 0.4);
+          hero.handIK.R = { p: new THREE.Vector3(r.x + e[0], r.y + 1.05, r.z + e[2] + 0.35), w: reach * 0.9, poleLocal: [-0.75, 0.7, -0.45] };
+          ctl.vel.set(0, 0, 0); ctl.speed = 0;
+          fade = sm(T, 0.3, 0.7);
+          if (T >= 0.75) { doorT.moved = true; const to = town.leave(); doorT.walk = to.walk; doorT.house = to.house; town.passing = to.house; arrive(to); }
+        } else {
+          walkTowards(doorT.walk[0], doorT.walk[1], 1.3);
+          fade = 1 - sm(T, 0.85, 1.35);
+          if (T > 1.9 && town.passing) { town.passing = null; town.setDoor(doorT.house, 0); }
+          if (T > 2.8) { doorT = null; ctl.speed = 0; ctl.vel.set(0, 0, 0); }
+        }
       }
-      if (doorT.t > T1 + 0.6) { doorT = null; fadeEl.style.opacity = '0'; }
+      fadeEl.style.opacity = String(fade);
+      if (!doorT) fadeEl.style.opacity = '0';
     }
     // ---- the airship moves first; whoever stands on it is carried along
     if (airship) {
@@ -371,7 +410,7 @@ async function start() {
       if (mapScroll && input.hit('KeyM') && ctl.grounded && !ctl.swimming && !mapScroll.busy) mapScroll.toggle(ctl);
       const ax = input.axis();
       if (mapScroll?.open && (Math.abs(ax.x) + Math.abs(ax.y) > 0 || input.hit('Space'))) { mapScroll.close(); input.lock(); }
-      if (walkTo) { ctl.pos.y = env.groundHeight(ctl.pos.x, ctl.pos.z); ctl.grounded = true; }
+      if (walkTo || doorT) { if (walkTo) { ctl.pos.y = env.groundHeight(ctl.pos.x, ctl.pos.z); ctl.grounded = true; } }
       else ctl.update(dt, mapScroll?.busy ? stillInput : input, cam, env);
     }
     mapScroll?.update(dt, input, cam);

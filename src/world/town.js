@@ -18,10 +18,14 @@ const INT_Y = 600;     // the interiors hang this high over the town (nothing el
 const WIN_VS = /* glsl */ `
 varying vec3 vP; varying vec3 vN; varying vec3 vCamO; varying vec3 vW; varying float vSeed;
 void main() {
+  mat4 M = modelMatrix;
+  #ifdef USE_INSTANCING
+    M = modelMatrix * instanceMatrix;
+  #endif
   vP = position; vN = normal;
-  vCamO = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;
-  vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
-  vSeed = fract(modelMatrix[3].x * 0.1371 + modelMatrix[3].z * 0.0713);
+  vCamO = (inverse(M) * vec4(cameraPosition, 1.0)).xyz;
+  vec4 w = M * vec4(position, 1.0); vW = w.xyz;
+  vSeed = fract(M[3].x * 0.1371 + M[3].z * 0.0713);
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const WIN_FS = /* glsl */ `
@@ -101,22 +105,21 @@ export async function makeTown(asset, scene, world) {
     fetch(asset('models/town.json')).then((r) => r.json()),
   ]);
   const src = {}; for (const o of gltf.scene.children) src[o.name] = o;
-  const done = new Set(), fireMats = [], lampMats = [], winOut = [], winIn = [], winSwap = [];
-  const winMat = makeWindowMaterial(); winOut.push(winMat);
+  const done = new Set(), fireMats = [], lampMats = [], winIn = [];
+  const winMat = makeWindowMaterial();
   gltf.scene.traverse((c) => {
     if (!c.isMesh) return; c.castShadow = true; c.receiveShadow = true;
+    if (/window fog/i.test(c.material?.name || '')) { c.material = winMat; return; }
     for (const m of [].concat(c.material)) if (m.isMeshStandardMaterial && !done.has(m)) {
       done.add(m);
       if (/fire/i.test(m.name)) { m.emissive = new THREE.Color(1.0, 0.55, 0.18); m.emissiveIntensity = 3; m.toneMapped = false; fireMats.push(m); }
       if (/lamp glass/i.test(m.name)) { m.emissive = new THREE.Color(1.0, 0.7, 0.35); lampMats.push(m); }
-      if (/window fog/i.test(m.name)) { winSwap.push(c); continue; }
       if (/window day/i.test(m.name)) { m.emissive = new THREE.Color(0.86, 0.92, 1.0); m.emissiveIntensity = 1; winIn.push(m); }
       if (/water/i.test(m.name)) { m.roughness = 0.08; m.metalness = 0.1; }
       patchMaterial(m, world.D.textures.bake, world.D.half, { key: 'house', aoStrength: '0.0' });
     }
   });
-  for (const c of winSwap) c.material = winMat;   // (clones made below share it)
-  gltf.scene.traverse((c) => { if (c.isMesh && /window fog/i.test(c.material?.name || '') && c.material !== winMat) c.material = winMat; });
+  gltf.scene.updateMatrixWorld(true);
   const D = world.D, H = spec.houses, I = spec.interiors;
   const group = new THREE.Group(); group.name = 'town'; scene.add(group);
   const inner = new THREE.Group(); inner.name = 'interiors'; scene.add(inner);
@@ -137,26 +140,57 @@ export async function makeTown(asset, scene, world) {
     for (let a = -1; a <= 1; a += 0.5) for (let b = -1; b <= 1; b += 0.5) { s += world.groundHeight(x + a * hx, z + b * hz); n++; }
     return s / n;
   };
+  // ---- the layout. Every building is drawn instanced (one draw per part per kind), so a walled town of
+  // sixty houses costs little more than one; yaw 0 = the front (and door) faces +z
   const things = [];
-  // yaw 0: the front (and the door) faces +z
   const place = (name, x, z, yaw, y) => {
-    const S = H[name], s0 = src[name]; if (!S || !s0) return null;
-    const root = new THREE.Group(); root.position.set(x, y, z); root.rotation.y = yaw; group.add(root);
-    root.add(s0.clone(true));
-    const t = { name, x, y, z, yaw, S, root, cos: Math.cos(yaw), sin: Math.sin(yaw) };
+    const S = H[name]; if (!S || !src[name]) return null;
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
+    const t = { name, x, y, z, yaw, S, m, cos: Math.cos(yaw), sin: Math.sin(yaw), open: 0, want: 0 };
     things.push(t); return t;
   };
   const Z = world.meta.zones || {};
   const [cx, cz] = Z.village || [130, 190];
-  // the square: levelled and paved, the houses shoulder to shoulder round three sides, open to the west
-  const y0 = meanGround(cx, cz, 18, 16);
-  level(cx, cz, 0, 28, 25, y0, 8);
-  const sq = place('Town_Square', cx, cz, 0, y0);
-  const N0 = cz - 15 - 4.1, S0 = cz + 15 + 4.1, E0 = cx + 18 + 4.1;
-  for (const [nm, dx] of [['Town_Turret', -13.5], ['Town_House', -6.8], ['Town_Tavern', 2.4], ['Town_House_B', 11.6]]) place(nm, cx + dx, N0 + (nm === 'Town_Turret' ? 0.5 : 0), 0, y0);
-  for (const [nm, dx] of [['Town_House_C', -10], ['Town_House_B', -3.8], ['Town_House', 2.4], ['Town_House_C', 8.6]]) place(nm, cx + dx, S0, Math.PI, y0);
-  for (const [nm, dz] of [['Town_House', -9.4], ['Town_House_C', -3.2], ['Town_House_B', 6.0]]) place(nm, E0, cz + dz, -Math.PI / 2, y0);
+  const RW = 62;                       // the wall's ring
+  const y0 = meanGround(cx, cz, 30, 30);
+  level(cx, cz, 0, RW + 4, RW + 4, y0, 14);
+  const W = (S) => (H[S]?.half[0] || 3.1);
+  // a row of houses side by side along +x (fronts facing +z if yaw 0, -z if yaw PI), or along +z (yaw -PI/2 faces -x, PI/2 faces +x)
+  const rowX = (names, x0, zc, yaw) => { let x = x0; for (const nm of names) { const w = W(nm); place(nm, cx + x + w, cz + zc, yaw, y0); x += 2 * w + 0.15; } };
+  const rowZ = (names, xc, z0, yaw) => { let z = z0; for (const nm of names) { const w = W(nm); place(nm, cx + xc, cz + z + w, yaw, y0); z += 2 * w + 0.15; } };
+  const PI = Math.PI;
+  place('Town_Paving', cx, cz, 0, y0);
+  // round the square
+  rowX(['Town_Turret', 'Town_House', 'Town_Tavern', 'Town_House_B'], -17.1, -19.1, 0);
+  rowX(['Town_House3', 'Town_House_C', 'Town_House_B', 'Town_House'], -17.4, 19.1, PI);
+  rowZ(['Town_House', 'Town_House_C'], 22.1, -12.6, -PI / 2);
+  rowZ(['Town_House_B', 'Town_House3'], 22.1, 3.0, -PI / 2);
+  // the blocks behind: back to back, lanes between
+  rowX(['Town_House3', 'Town_House_C', 'Town_Bakery', 'Town_House', 'Town_House3_B', 'Town_House_B'], -17.4, -27.5, PI);
+  rowX(['Town_House_C', 'Town_House3', 'Town_House_B', 'Town_House', 'Town_House3_B', 'Town_House_C', 'Town_House'], -24, -42.7, 0);
+  rowX(['Town_House_B', 'Town_House3', 'Town_House', 'Town_Bakery', 'Town_House_C', 'Town_House3_B'], -19.5, 27.5, 0);
+  rowX(['Town_House3_B', 'Town_House_C', 'Town_House', 'Town_House_B', 'Town_House3', 'Town_House', 'Town_House_C'], -24, 42.7, PI);
+  rowZ(['Town_House3', 'Town_House_B', 'Town_House', 'Town_House_C', 'Town_Bakery', 'Town_House3_B'], 30.5, -18.9, PI / 2);
+  rowZ(['Town_House_C', 'Town_House3', 'Town_House_B', 'Town_House3_B', 'Town_House', 'Town_House_C'], 45.7, -18.9, -PI / 2);
+  // the main street from the gate to the square
+  place('Town_Clock', cx - 24.5, cz - 10.4, 0, y0);
+  rowX(['Town_House', 'Town_House_C', 'Town_House3', 'Town_House_B'].reverse(), -52.7, -11.1, 0);
+  rowX(['Town_House3_B', 'Town_Bakery', 'Town_House'].reverse(), -46.5, -19.5, PI);
+  rowX(['Town_House_C', 'Town_House', 'Town_House3_B'], -50.0, 11.1, PI); place('Town_Tavern', cx - 27.4, cz + 11.1, PI, y0);
+  rowX(['Town_House_B', 'Town_House3', 'Town_House_C'], -46.5, 19.5, 0);
+  // the square: fountain, well, market stalls, a cart; lamps round it and down the street
   place('Town_Fountain', cx, cz, 0, y0); place('Town_Well', cx - 12, cz + 8, 0.3, y0);
+  for (const [dx, dz, yaw, nm] of [[-6, -8.5, 0, 'Town_Stall'], [6, -8.5, 0, 'Town_Stall_G'], [-6, 9, PI, 'Town_Stall_G'], [8, 9, PI, 'Town_Stall'], [13, 0, -PI / 2, 'Town_Stall']]) place(nm, cx + dx, cz + dz, yaw, y0);
+  place('Town_Cart', cx - 40, cz + 4.5, 0.2, y0);
+  for (const [dx, dz] of [[-16, -13], [16, -13], [-16, 13], [16, 13], [-28, -6.2], [-38, 6.2], [-48, -6.2], [-56, 6.2]]) place('Town_LampPost', cx + dx, cz + dz, dz < 0 ? 0 : PI, y0);
+  // the wall: a ring of stretches with round towers at every fourth joint and either side of the gate (west)
+  const NSEG = 31, step = 2 * PI / NSEG;
+  for (let k = 0; k < NSEG; k++) {
+    const th = PI + k * step, x = cx + Math.cos(th) * RW, z = cz + Math.sin(th) * RW, yaw = Math.atan2(-Math.cos(th), -Math.sin(th));
+    place(k === 0 ? 'Town_Gate' : 'Town_WallSeg', x, z, yaw, y0);
+    const tj = th + step / 2;
+    if (k % 4 === 0 || k === NSEG - 1) place('Town_WallTower', cx + Math.cos(tj) * RW, cz + Math.sin(tj) * RW, 0, y0);
+  }
   // the desert outpost: two houses and a well, each on its own levelled ground
   const o = Z.outpost || [160, -170];
   for (const [nm, dx, dz, yaw, hx, hz] of [['Town_House_B', 0, 0, 0.4, 3.1, 4.1], ['Town_House', 12, 7, -0.9, 3.1, 4.1], ['Town_Well', 5, 4, 0, 1.2, 1.2]]) {
@@ -164,19 +198,76 @@ export async function makeTown(asset, scene, world) {
     level(o[0] + dx, o[1] + dz, yaw, hx + 0.8, hz + 0.8, y);
     place(nm, o[0] + dx, o[1] + dz, yaw, y);
   }
-  // no grass on the paving or in the houses
-  const blocks = things.filter((t) => !t.S.round).map((t) => ({ t, hx: t.S.half[0] + (t.S.flat ? 0.5 : 1.6), hz: t.S.half[1] + (t.S.flat ? 0.5 : 1.6) }));
+  // the gate road out across the fields
+  level(cx - RW - 20, cz, 0, 22, 4, y0, 8);
+  D.refresh({ height: true, mask: false });
+  // no grass inside the walls, on the road, or under the outpost's houses
   D.blockGrass = (x, z) => {
-    for (const b of blocks) {
-      const t = b.t, dx = x - t.x, dz = z - t.z; if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue;
-      if (Math.abs(dx * t.cos - dz * t.sin) < b.hx && Math.abs(dx * t.sin + dz * t.cos) < b.hz) return true;
+    const dx = x - cx, dz = z - cz;
+    if (dx * dx + dz * dz < (RW + 2.5) ** 2) return true;
+    if (dx < -RW && dx > -RW - 42 && Math.abs(dz) < 3.5) return true;
+    for (const t of things) {
+      if (t.S.flat || Math.abs(x - t.x) > 9 || Math.abs(z - t.z) > 9) continue;
+      const ex = x - t.x, ez = z - t.z;
+      if (Math.abs(ex * t.cos - ez * t.sin) < t.S.half[0] + 1.2 && Math.abs(ex * t.sin + ez * t.cos) < t.S.half[1] + 1.2) return true;
     }
-    for (const t of things) if (t.S.round && Math.hypot(x - t.x, z - t.z) < t.S.round + 1) return true;
     return false;
   };
-  D.refresh({ height: true, mask: false });
   world.flora?.refresh?.();
-  // the interiors, side by side up in the sky over the town
+  // ---- instanced drawing: one InstancedMesh per part of each kind; doors are their own instanced parts
+  const kinds = new Map();
+  for (const t of things) { if (!kinds.has(t.name)) kinds.set(t.name, []); kinds.get(t.name).push(t); }
+  const instance = (srcObj, list, matFor) => {
+    const out = [];
+    srcObj.traverse((c) => {
+      if (!c.isMesh) return;
+      const im = new THREE.InstancedMesh(c.geometry, c.material, list.length);
+      im.castShadow = true; im.receiveShadow = true;
+      const local = c.matrixWorld.clone();
+      list.forEach((t, i) => im.setMatrixAt(i, matFor(t).clone().multiply(local)));
+      im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
+      group.add(im); out.push({ im, local });
+    });
+    return out;
+  };
+  for (const [name, list] of kinds) instance(src[name], list, (t) => t.m);
+  const doors = new Map();       // leaf name -> { parts, list }
+  for (const t of things) if (t.S.leaf && src[t.S.leaf]) {
+    if (!doors.has(t.S.leaf)) doors.set(t.S.leaf, { list: [] });
+    const d = doors.get(t.S.leaf); t.doorIdx = d.list.length; d.list.push(t);
+    t.hingeM = t.m.clone().multiply(new THREE.Matrix4().makeTranslation(...t.S.hinge));
+  }
+  for (const [leaf, d] of doors) d.parts = instance(src[leaf], d.list, (t) => t.hingeM);
+  const _r = new THREE.Matrix4(), _m = new THREE.Matrix4();
+  const setDoor = (t) => {
+    const d = doors.get(t.S.leaf); if (!d) return;
+    _r.makeRotationY(1.75 * THREE.MathUtils.smootherstep(t.open, 0, 1));
+    for (const p of d.parts) { _m.copy(t.hingeM).multiply(_r).multiply(p.local); p.im.setMatrixAt(t.doorIdx, _m); p.im.instanceMatrix.needsUpdate = true; }
+  };
+  // ---- bunting strung across the main street and the square
+  {
+    const strings = [];
+    for (const x of [-30, -40, -50]) strings.push([new THREE.Vector3(cx + x, y0 + 7.6, cz - 7.1), new THREE.Vector3(cx + x + 1.5, y0 + 7.4, cz + 7.1)]);
+    strings.push([new THREE.Vector3(cx - 15, y0 + 8.5, cz - 15.3), new THREE.Vector3(cx + 15, y0 + 8.5, cz + 15.3)]);
+    strings.push([new THREE.Vector3(cx + 15, y0 + 8.2, cz - 15.3), new THREE.Vector3(cx - 15, y0 + 8.2, cz + 15.3)]);
+    const flags = [], ropes = [];
+    const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute([-0.22, 0, 0, 0.22, 0, 0, 0, -0.42, 0], 3)); tri.computeVertexNormals();
+    const cols = ['#b8322a', '#e3b23c', '#3e5a74', '#e6d6b4', '#4f7a4a'];
+    for (const [a, b] of strings) {
+      const L = a.distanceTo(b), n = Math.floor(L / 0.7), pts = [];
+      for (let k = 0; k <= 24; k++) { const t = k / 24; pts.push(a.clone().lerp(b, t).add(new THREE.Vector3(0, -1.4 * 4 * t * (1 - t), 0))); }
+      const curve = new THREE.CatmullRomCurve3(pts); ropes.push(new THREE.TubeGeometry(curve, 24, 0.015, 4));
+      const dir = b.clone().sub(a).setY(0).normalize();
+      for (let k = 1; k < n; k++) flags.push({ p: curve.getPoint(k / n), yaw: Math.atan2(dir.x, dir.z) - PI / 2, c: cols[k % cols.length] });
+    }
+    const fm = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9 });
+    patchMaterial(fm, D.textures.bake, D.half, { key: 'house', aoStrength: '0.0' });
+    const fi = new THREE.InstancedMesh(tri, fm, flags.length);
+    flags.forEach((f, i) => { fi.setMatrixAt(i, new THREE.Matrix4().compose(f.p, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), f.yaw), new THREE.Vector3(1, 1, 1))); fi.setColorAt(i, new THREE.Color(f.c)); });
+    fi.computeBoundingSphere(); group.add(fi);
+    for (const g of ropes) group.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1 })));
+  }
+  // ---- the interiors, side by side up in the sky over the town
   const rooms = {};
   let ix = cx - 30;
   for (const nm of Object.keys(I)) {
@@ -186,28 +277,35 @@ export async function makeTown(asset, scene, world) {
     ix += R.half[0] * 2 + 12;
   }
   inner.visible = false;
-  // two lights, hung in whichever room the traveler is in: the lamp over the table, and the hearth's glow
   const lamp = new THREE.PointLight(0xffb36b, 0, 11, 2), hearth = new THREE.PointLight(0xff7a2a, 0, 8, 2);
-  lamp.castShadow = false; hearth.castShadow = false;
   inner.add(lamp, hearth);
 
   const local = (h, p) => { const dx = p.x - h.x, dz = p.z - h.z; return { x: dx * h.cos - dz * h.sin, z: dx * h.sin + dz * h.cos }; };
   const toWorld = (h, lx, lz) => ({ x: h.x + lx * h.cos + lz * h.sin, z: h.z - lx * h.sin + lz * h.cos });
-  const pushBox = (l, hx, hz, r) => {
-    const ex = hx + r - Math.abs(l.x), ez = hz + r - Math.abs(l.z);
+  const pushBox = (l, ox, oz, hx, hz, r) => {
+    const px = l.x - ox, pz = l.z - oz, ex = hx + r - Math.abs(px), ez = hz + r - Math.abs(pz);
     if (ex <= 0 || ez <= 0) return false;
-    if (ex < ez) l.x = Math.sign(l.x || 1) * (hx + r); else l.z = Math.sign(l.z || 1) * (hz + r);
+    if (ex < ez) l.x = ox + Math.sign(px || 1) * (hx + r); else l.z = oz + Math.sign(pz || 1) * (hz + r);
     return true;
   };
-  let room = null, from = null;           // the room you are in, and the house you came in by
-  const doorSpot = (h) => { const d = h.S.door; const w = toWorld(h, d[0], d[1] + 0.25); return { x: w.x, y: h.y, z: w.z, yaw: h.yaw + Math.PI }; };
+  const boxesOf = (S) => S.boxes || [[0, 0, S.half[0], S.half[1]]];
+  let room = null, from = null, passing = null;
+  // the spot in front of a door, facing it; the ring on the door's face; a spot inside the vestibule
+  const doorSpot = (h) => { const d = h.S.door; const w = toWorld(h, d[0], d[1] + 0.25); return { x: w.x, y: h.y, z: w.z, yaw: h.yaw + PI }; };
+  const doorRing = (h) => {
+    const hg = h.S.hinge, wd = Math.abs(h.S.door[0] - hg[0]) * 2, a = 1.75 * THREE.MathUtils.smootherstep(h.open, 0, 1);
+    const lx = hg[0] + Math.cos(a) * wd * 0.78, lz = hg[2] - Math.sin(a) * wd * 0.78 + 0.1;
+    const w = toWorld(h, lx, lz); return new THREE.Vector3(w.x, h.y + 1.05, w.z);
+  };
+  const inDoor = (h, d) => { const w = toWorld(h, h.S.door[0], h.S.hinge[2] - d); return { x: w.x, y: h.y + 0.06, z: w.z }; };
   const inRoom = (r, x, z, py) => Math.abs(x - r.x) < r.R.half[0] + 0.6 && Math.abs(z - r.z) < r.R.half[1] + 0.6 && py > r.y - 4 && py < r.y + 8;
 
   return {
-    group, inner, houses: things, rooms, INT_Y,
+    group, inner, houses: things, rooms, INT_Y, center: [cx, cz], y0,
     get inside() { return room; },
     get from() { return from; },
-    // what F would do here: go in at a door, or out of the room you are in
+    // while the traveler walks through a doorway the house does not push them back out
+    set passing(h) { passing = h; }, get passing() { return passing; },
     near(p) {
       if (room) {
         const e = room.R.exit, dx = p.x - (room.x + e[0]), dz = p.z - (room.z + e[2]);
@@ -220,24 +318,30 @@ export async function makeTown(asset, scene, world) {
       }
       return null;
     },
-    // through the door: the spot (and facing) to put the traveler at, on the other side
+    doorSpot, doorRing, inDoor,
+    // swing a house's door (0 shut .. 1 open); it eases there in update()
+    setDoor(h, k, now = false) { h.want = k; if (now) { h.open = k; setDoor(h); } },
     enter(h) {
       const r = rooms[h.S.interior]; room = r; from = h; inner.visible = true;
       const R = r.R, L = R.lights;
       const lp = L.find((l) => l[4] !== 'fire') || L[0], fp = L.find((l) => l[4] === 'fire');
       lamp.position.set(r.x + lp[0], r.y + lp[1], r.z + lp[2]);
       if (fp) hearth.position.set(r.x + fp[0], r.y + fp[1], r.z + fp[2]);
-      return { x: r.x + R.spawn[0], y: r.y, z: r.z + R.spawn[2], yaw: R.spawnYaw };
+      h.want = 0; h.open = 0; setDoor(h);
+      // in at the door, facing into the room
+      const e = R.exit;
+      return { x: r.x + e[0], y: r.y, z: r.z + e[2] - 0.3, yaw: R.spawnYaw, walk: [r.x + R.spawn[0], r.z + R.spawn[2]] };
     },
     leave() {
       const h = from; room = null; inner.visible = false;
-      const s = doorSpot(h);
-      // a step out from the door, facing the street
-      return { x: s.x + Math.sin(h.yaw) * 1.2, y: h.y, z: s.z + Math.cos(h.yaw) * 1.2, yaw: h.yaw };
+      h.open = 1; h.want = 1; setDoor(h);
+      const p = inDoor(h, 0.9), s = doorSpot(h);
+      return { x: p.x, y: h.y, z: p.z, yaw: h.yaw, walk: [s.x + Math.sin(h.yaw) * 1.0, s.z + Math.cos(h.yaw) * 1.0], house: h };
     },
     floorAt(x, z, py) {
       if (room && inRoom(room, x, z, py ?? room.y)) return room.y;
-      if (Math.abs(x - sq.x) < 21 && Math.abs(z - sq.z) < 19 && (py ?? sq.y) < sq.y + 3) return sq.y + 0.05;
+      const dx = x - cx, dz = z - cz;
+      if (dx * dx + dz * dz < 60 * 60 && (py ?? y0) < y0 + 3) return y0 + 0.06;
       return null;
     },
     collide(pos, r) {
@@ -253,17 +357,17 @@ export async function makeTown(asset, scene, world) {
         return;
       }
       for (const h of things) {
-        const S = h.S; if (S.flat || Math.abs(pos.x - h.x) > 16 || Math.abs(pos.z - h.z) > 16 || pos.y > h.y + 6) continue;
+        const S = h.S; if (S.flat || h === passing || Math.abs(pos.x - h.x) > 16 || Math.abs(pos.z - h.z) > 16 || pos.y > h.y + (S.top || 6)) continue;
         const l = local(h, pos);
         let moved = false;
         if (S.round) {
           const d = Math.hypot(l.x, l.z), m = S.round + r;
           if (d < m && d > 1e-5) { l.x *= m / d; l.z *= m / d; moved = true; }
-        } else moved = pushBox(l, S.half[0], S.half[1], r);
+        } else for (const [ox, oz, hx, hz] of boxesOf(S)) moved = pushBox(l, ox, oz, hx, hz, r) || moved;
         if (moved) { const w = toWorld(h, l.x, l.z); pos.x = w.x; pos.z = w.z; }
       }
     },
-    // the camera stays in the room; outside, it is kept out of the houses (it comes in front of the wall)
+    // the camera stays in the room; outside, it is kept out of the buildings (it comes in front of the wall)
     cameraClip(f, cam) {
       if (room) {
         const R = room.R, m = 0.3;
@@ -273,23 +377,21 @@ export async function makeTown(asset, scene, world) {
         return;
       }
       for (const h of things) {
-        const S = h.S; if (S.flat || S.round || Math.abs(cam.x - h.x) > 16 || Math.abs(cam.z - h.z) > 16 || cam.y > h.y + S.top) continue;
-        const hx = S.half[0] + 0.15, hz = S.half[1] + (cam.y > h.y + 3.2 ? 0.75 : 0.15);   // the jettied storeys reach out over the street
-        const lc = local(h, cam); if (Math.abs(lc.x) > hx || Math.abs(lc.z) > hz) continue;
-        const lf = local(h, f); if (Math.abs(lf.x) < hx && Math.abs(lf.z) < hz) continue;
-        // where the line from the traveler to the camera enters the box
-        let t = 1;
-        const dx = lc.x - lf.x, dz = lc.z - lf.z;
-        for (const [p, d, e] of [[lf.x, dx, hx], [lf.z, dz, hz]]) {
-          if (Math.abs(d) < 1e-6) continue;
-          const tt = ((d > 0 ? -e : e) - p) / d;
-          if (tt > 0 && tt < t) {
-            const q = (p === lf.x ? lf.z + dz * tt : lf.x + dx * tt), qe = (p === lf.x ? hz : hx);
-            if (Math.abs(q) <= qe + 1e-3) t = tt;
+        const S = h.S; if (S.flat || !S.top || S.top < 4 || Math.abs(cam.x - h.x) > 20 || Math.abs(cam.z - h.z) > 20 || cam.y > h.y + S.top) continue;
+        for (const [ox, oz, bx, bz] of boxesOf(S)) {
+          const hx = bx + 0.15, hz = bz + (cam.y > h.y + 3.2 && !S.boxes ? 0.75 : 0.15);
+          const lc = local(h, cam); lc.x -= ox; lc.z -= oz; if (Math.abs(lc.x) > hx || Math.abs(lc.z) > hz) continue;
+          const lf = local(h, f); lf.x -= ox; lf.z -= oz; if (Math.abs(lf.x) < hx && Math.abs(lf.z) < hz) continue;
+          let t = 1;
+          const dx = lc.x - lf.x, dz = lc.z - lf.z;
+          for (const [p, d, e, isX] of [[lf.x, dx, hx, true], [lf.z, dz, hz, false]]) {
+            if (Math.abs(d) < 1e-6) continue;
+            const tt = ((d > 0 ? -e : e) - p) / d;
+            if (tt > 0 && tt < t) { const q = isX ? lf.z + dz * tt : lf.x + dx * tt, qe = isX ? hz : hx; if (Math.abs(q) <= qe + 1e-3) t = tt; }
           }
+          t = Math.max(0, t - 0.04);
+          cam.x = f.x + (cam.x - f.x) * t; cam.y = f.y + (cam.y - f.y) * t; cam.z = f.z + (cam.z - f.z) * t;
         }
-        t = Math.max(0, t - 0.04);
-        cam.x = f.x + (cam.x - f.x) * t; cam.y = f.y + (cam.y - f.y) * t; cam.z = f.z + (cam.z - f.z) * t;
       }
     },
     update(dt, player, glow = 0) {
@@ -298,9 +400,14 @@ export async function makeTown(asset, scene, world) {
       for (const m of fireMats) m.emissiveIntensity = 3.2 * fl;
       winMat.uniforms.uLit.value = glow;
       for (const m of winIn) m.emissiveIntensity = 0.15 + 1.0 * (1 - glow);
-      for (const m of lampMats) m.emissiveIntensity = room ? 1.8 : 0.15 + 1.8 * glow;
+      for (const m of lampMats) m.emissiveIntensity = room ? 1.8 : 0.15 + 2.2 * glow;
       lamp.intensity = room ? 16 : 0;
       hearth.intensity = room ? 10 * fl : 0;
+      // doors ease toward where they are wanted (opening quick, closing slower)
+      for (const h of things) if (h.S.leaf && Math.abs(h.want - h.open) > 1e-3) {
+        h.open += Math.sign(h.want - h.open) * Math.min(Math.abs(h.want - h.open), dt * (h.want > h.open ? 1.5 : 0.9));
+        setDoor(h);
+      }
     },
   };
 }

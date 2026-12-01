@@ -14,21 +14,25 @@ const view = async (x, z, yaw, pitch, dist) => {
   await p.evaluate(([x, z, yaw, pitch, dist]) => { const f = window.__fw; f.ctl.spawn(x, z, f.world, yaw); f.cam.yaw = yaw + Math.PI; f.cam.pitch = pitch; f.cam.distT = f.cam.dist = dist; f.cam.focus.copy(f.ctl.pos); }, [x, z, yaw, pitch, dist]);
   await wait(1600);
 };
-await view(108, 190, Math.PI / 2, 0.12, 9); await shot('square from the west');
-await view(122, 192, 2.6, 0.04, 5); await shot('the north row, low');
+await view(52, 190, Math.PI / 2, 0.05, 9); await shot('the gate from the road');
+await view(80, 192, Math.PI / 2, 0.06, 7); await shot('down the main street');
+await view(122, 192, 2.6, 0.04, 6); await shot('the square');
 await view(140, 182, -0.6, 0.3, 14); await shot('tavern and east row');
-await view(122, 160, 0.3, 0.0, 4); await shot('a street gap');
+await view(150, 152, -1.2, 0.05, 5); await shot('a lane');
+await p.evaluate(() => { const f = window.__fw; f.dbg.fly = true; f.ctl.pos.set(40, 95, 280); f.cam.yaw = Math.atan2(-(130 - 40), -(190 - 280)); f.cam.pitch = 0.55; f.cam.distT = f.cam.dist = 8; f.cam.focus.copy(f.ctl.pos); });
+await wait(2500); await shot('from the air');
+await p.evaluate(() => { const f = window.__fw; f.dbg.fly = false; });
 // the tavern door: stand near it, F
 const at = await p.evaluate(() => { const f = window.__fw, t = f.world.town, h = t.houses.find((h) => h.name === 'Town_Tavern'); const d = h.S.door; const x = h.x + d[0] * h.cos + (d[1] + 1.2) * h.sin, z = h.z - d[0] * h.sin + (d[1] + 1.2) * h.cos; f.ctl.spawn(x, z, f.world, h.yaw + Math.PI); f.cam.yaw = h.yaw; f.cam.pitch = 0.15; f.cam.distT = f.cam.dist = 4.5; f.cam.focus.copy(f.ctl.pos); return [x, z]; });
 await wait(1200); await shot('at the tavern door');
-await p.keyboard.press('KeyF'); await wait(1500); await shot('going in');
+await p.keyboard.press('KeyF'); await wait(700); await shot('takes the ring'); await wait(500); await shot('door open'); await wait(500); await shot('into the doorway');
 await wait(2000); await shot('inside the tavern');
 await p.evaluate(() => { const f = window.__fw; f.cam.yaw += 2.4; f.cam.pitch = 0.25; }); await wait(1200); await shot('looking round the tavern');
 // walk forward into the room for a bit
 await p.keyboard.down('KeyW'); await wait(1500); await p.keyboard.up('KeyW'); await wait(500); await shot('walked in');
 // back to the door and out
 await p.evaluate(() => { const f = window.__fw, r = f.world.town.inside, e = r.R.exit; f.ctl.pos.set(r.x + e[0], r.y, r.z + e[2] - 0.5); f.cam.focus.copy(f.ctl.pos); });
-await wait(500); await p.keyboard.press('KeyF'); await wait(2500); await shot('back out');
+await wait(500); await p.keyboard.press('KeyF'); await wait(1300); await shot('stepping out'); await wait(1600); await shot('door shut behind');
 // a house
 await p.evaluate(() => { const f = window.__fw, t = f.world.town, h = t.houses.find((h) => h.name === 'Town_House'); const d = h.S.door; const x = h.x + d[0] * h.cos + (d[1] + 1.0) * h.sin, z = h.z - d[0] * h.sin + (d[1] + 1.0) * h.cos; f.ctl.spawn(x, z, f.world, h.yaw + Math.PI); f.cam.yaw = h.yaw; f.cam.focus.copy(f.ctl.pos); });
 await wait(800); await p.keyboard.press('KeyF'); await wait(3500); await shot('inside a house');

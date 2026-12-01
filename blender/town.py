@@ -45,6 +45,11 @@ M = {
     'stone': paint.textured('Town Stone', T('t_stone', paint.stones(512, '#a39886', '#d8cfbd', 35, rows=7)), 0.9),
     'ashlar': paint.textured('Town Ashlar', T('t_ashlar', paint.stones(512, '#bcb19c', '#ddd4c2', 36, rows=4)), 0.9),
     'tiles': paint.textured('Town Tiles', T('t_tiles', paint.tiles(512, '#9c3f2a', 37, rows=12)), 0.8),
+    'tiles2': paint.textured('Town Tiles Brown', T('t_tiles2', paint.tiles(512, '#7a4a32', 41, rows=12)), 0.8),
+    'slate': paint.textured('Town Slate', T('t_slate', paint.tiles(512, '#4f5966', 42, rows=14)), 0.7),
+    'pl_white': paint.textured('Plaster White', T('pl_white', paint.plaster(512, '#f3eee2', 43, 0.05)), 0.95),
+    'flags': paint.textured('Town Flagstones', T('t_flags', paint.stones(512, '#b3a895', '#7d7466', 44, rows=5)), 0.9),
+    'wall': paint.textured('Town Wall Stone', T('t_wall', paint.stones(512, '#a89c88', '#cfc5b2', 45, rows=9)), 0.92),
     'cobble': paint.textured('Town Cobbles', T('t_cobble', paint.cobbles(512, '#8f8676', '#4a443a', 38)), 0.9),
     'floor': paint.textured('Town Floor', T('t_floor', paint.planks(512, 7, '#8a5c36', 0.09, '#3e2615', 39, butts=2)), 0.8),
     'door': paint.textured('Town Door', T('t_door', paint.planks(256, 5, '#5c3a20', 0.08, '#2a170a', 40, vertical=True, butts=0)), 0.8),
@@ -55,6 +60,9 @@ M = {
     'sh_blue': paint.plain('Shutter Blue', '#3e5a74', 0.8),
     'flower': paint.plain('Town Flower', '#d1462f', 0.8), 'flower2': paint.plain('Town Flower Yellow', '#e3b23c', 0.8), 'leaf': paint.plain('Town Leaf', '#3c6a2e', 0.9),
     'cloth': paint.plain('Town Cloth', '#a8402f', 0.95), 'cloth2': paint.plain('Town Cloth Cream', '#e6d6b4', 0.95),
+    'cloth3': paint.plain('Town Cloth Green', '#4f7a4a', 0.95), 'banner': paint.plain('Town Banner', '#7d2a22', 0.9),
+    'dial': paint.plain('Town Clock Face', '#efe6cf', 0.6), 'gold': paint.plain('Town Gilt', '#d2a54a', 0.3, 0.8),
+    'fruit': paint.plain('Town Fruit', '#d86a2a', 0.7), 'apple': paint.plain('Town Apple', '#b8322a', 0.6), 'veg': paint.plain('Town Greens', '#6f9a3c', 0.9),
     'clay': paint.plain('Town Clay', '#a0603a', 0.85), 'crock': paint.plain('Town Crock', '#dcd2bc', 0.5),
     'soot': paint.plain('Town Soot', '#221c18', 0.95), 'dark': paint.plain('Town Dark', '#16110d', 0.9),
     'straw': paint.plain('Town Straw', '#cfae5c', 0.95), 'bottle': paint.plain('Town Bottle', '#3d5a3a', 0.2),
@@ -219,7 +227,7 @@ def fachwerk(P, F, L, z0, H, wins, sh_mat, plaster, depth=0.2, boxes=False, brac
     for (a, w, zw, hw) in wins: ps += window(f'{P}_{F.o.x:.1f}_{z0:.1f}', F, a, z0 + zw, w, hw, sh_mat, boxes)
     return ps
 
-def arch(P, F, a, z, w, h, door=False, glass=False, depth=0.14):
+def arch(P, F, a, z, w, h, door=False, glass=False, depth=0.14, leaf=None):
     """a round-headed opening on face F at a (centre), sill z, width w, straight jambs of height h, then the arch:
     fanned voussoirs with a keystone; a studded door or fogged glass inside it"""
     ps = []
@@ -237,16 +245,19 @@ def arch(P, F, a, z, w, h, door=False, glass=False, depth=0.14):
                           (abs(F.a.x) * wj + abs(F.n.x) * depth, abs(F.a.y) * wj + abs(F.n.y) * depth, hh - 0.02), M['ashlar'], 0.02))
     inner = [F.p(a + math.cos(math.pi * k / 16) * w / 2, z + h + math.sin(math.pi * k / 16) * w / 2, 0.012) for k in range(17)]
     pts = [F.p(a + w / 2, z, 0.012)] + inner + [F.p(a - w / 2, z, 0.012)]
-    # a dark reveal round the fill, so the opening reads as cut into the wall
-    ps.append(poly(f'{P}_Reveal_{a:.2f}', [F.p(a + w / 2 + 0.06, z, 0.008)] + [F.p(a + math.cos(math.pi * k / 16) * (w / 2 + 0.06), z + h + math.sin(math.pi * k / 16) * (w / 2 + 0.06), 0.008) for k in range(17)] + [F.p(a - w / 2 - 0.06, z, 0.008)], M['dark']))
+    # a dark reveal round the fill, so the opening reads as cut into the wall (not round a real doorway)
+    if not (door and leaf is not None): ps.append(poly(f'{P}_Reveal_{a:.2f}', [F.p(a + w / 2 + 0.06, z, 0.008)] + [F.p(a + math.cos(math.pi * k / 16) * (w / 2 + 0.06), z + h + math.sin(math.pi * k / 16) * (w / 2 + 0.06), 0.008) for k in range(17)] + [F.p(a - w / 2 - 0.06, z, 0.008)], M['dark']))
     if door:
-        ps.append(poly(f'{P}_DoorLeaf_{a:.2f}', pts, M['door']))
+        L = leaf if leaf is not None else ps
+        dd = -0.15 if leaf is not None else 0.012          # a real door stands back in its opening
+        lp = [F.p(a + w / 2 - 0.01, z, dd)] + [F.p(a + math.cos(math.pi * k / 16) * (w / 2 - 0.01), z + h + math.sin(math.pi * k / 16) * (w / 2 - 0.01), dd) for k in range(17)] + [F.p(a - w / 2 + 0.01, z, dd)]
+        L.append(poly(f'{P}_DoorLeaf_{a:.2f}', lp, M['door'], 0.07, F.n))
         for k in range(3):   # strap hinges and studs
             zz = z + 0.35 + k * (h - 0.2) / 2.4
-            ps.append(beam(f'{P}_DoorStrap_{a:.2f}_{k}', F.p(a - w / 2 + 0.05, zz, 0.02), F.p(a + w * 0.3, zz, 0.02), 0.06, 0.02, F.n, M['iron']))
-        for k in range(10): ps.append(sphere(f'{P}_Stud_{a:.2f}_{k}', F.p(a - w / 2 + 0.15 + (k % 5) * (w - 0.3) / 4, z + 0.6 + (k // 5) * 0.9, 0.035), 0.022, M['iron'], segs=6, rings=4))
-        ps.append(beam(f'{P}_DoorMid_{a:.2f}', F.p(a, z, 0.012), F.p(a, z + h + w / 2 - 0.05, 0.012), 0.04, 0.02, F.n, M['timber']))
-        ps.append(tube(f'{P}_DoorRing_{a:.2f}', [F.p(a + w * 0.28 + 0.06 * math.cos(t), z + 1.05 + 0.06 * math.sin(t), 0.05) for t in [q / 10 * TAU for q in range(11)]], 0.01, M['iron']))
+            L.append(beam(f'{P}_DoorStrap_{a:.2f}_{k}', F.p(a - w / 2 + 0.05, zz, dd + 0.01), F.p(a + w * 0.3, zz, dd + 0.01), 0.06, 0.02, F.n, M['iron']))
+        for k in range(10): L.append(sphere(f'{P}_Stud_{a:.2f}_{k}', F.p(a - w / 2 + 0.15 + (k % 5) * (w - 0.3) / 4, z + 0.6 + (k // 5) * 0.9, dd + 0.02), 0.022, M['iron'], segs=6, rings=4))
+        L.append(beam(f'{P}_DoorMid_{a:.2f}', F.p(a, z, dd), F.p(a, z + h + w / 2 - 0.05, dd), 0.04, 0.02, F.n, M['timber']))
+        L.append(tube(f'{P}_DoorRing_{a:.2f}', [F.p(a + w * 0.28 + 0.06 * math.cos(t), z + 1.05 + 0.06 * math.sin(t), dd + 0.04) for t in [q / 10 * TAU for q in range(11)]], 0.012, M['iron']))
         ps.append(box(f'{P}_Step_{a:.2f}', F.p(a, z - 0.04, 0.35), (abs(F.a.x) * (w + 0.6) + abs(F.n.x) * 0.7, abs(F.a.y) * (w + 0.6) + abs(F.n.y) * 0.7, 0.14), M['ashlar'], 0.02))
     elif glass:
         ps.append(poly(f'{P}_ArchGlass_{a:.2f}', pts, M['glass']))
@@ -347,6 +358,38 @@ def dormer(P, x, y_face, z, w, out_y, roof_dx):
     rp, _ = roof_gable(f'{P}_DR_{x:.1f}_{y_face:.1f}', x - w / 2, x + w / 2, min(y_face, yb), max(y_face, yb), z + 1.1, 0.7, 0.15, 'Y')
     return ps + rp
 
+def ground_floor(P, w, d, h0, a, dw, dh, t=0.45):
+    """the ground storey as walls, the front cut for a round-headed doorway (door at a along the front from the
+    left end, width dw, jambs dh); behind the door a small dim vestibule, so an open door shows a way in"""
+    xl, xr = -w / 2 + a - dw / 2, -w / 2 + a + dw / 2
+    zt = 0.05 + dh + dw / 2; xc = (xl + xr) / 2; y0 = -d / 2
+    ps = [box(f'{P}_GBack', (0, d / 2 - t / 2, h0 / 2), (w, t, h0), M['stone'], 0.03),
+          box(f'{P}_GLeft', (-w / 2 + t / 2, 0, h0 / 2), (t, d, h0), M['stone'], 0.03),
+          box(f'{P}_GRight', (w / 2 - t / 2, 0, h0 / 2), (t, d, h0), M['stone'], 0.03),
+          box(f'{P}_GFrontL', ((-w / 2 + xl) / 2, y0 + t / 2, h0 / 2), (xl + w / 2, t, h0), M['stone'], 0.03),
+          box(f'{P}_GFrontR', ((xr + w / 2) / 2, y0 + t / 2, h0 / 2), (w / 2 - xr, t, h0), M['stone'], 0.0),
+          box(f'{P}_GFrontT', (xc, y0 + t / 2, (zt + h0) / 2), (dw + 0.02, t, h0 - zt), M['stone'], 0.0),
+          box(f'{P}_GCeil', (0, 0, h0 - 0.1), (w - 0.1, d - 0.1, 0.2), M['timber'], 0.0)]
+    for side in (-1, 1):
+        arc = [V((xc + side * math.cos(math.pi * k / 12) * dw / 2, y0, 0.05 + dh + math.sin(math.pi * k / 12) * dw / 2)) for k in range(13)]
+        pts = arc + [V((xc + side * dw / 2, y0, zt))]
+        if side < 0: pts = list(reversed(pts))
+        ps.append(poly(f'{P}_Spandrel{side}', pts, M['stone'], t, V((0, -1, 0))))
+    vd = 1.9; vx0, vx1 = xl - 0.4, xr + 0.4; yv = y0 + t
+    ps += [box(f'{P}_VFloor', (xc, yv + vd / 2, 0.03), (vx1 - vx0, vd, 0.06), M['floor'], 0.0),
+           box(f'{P}_VL', (vx0 - 0.05, yv + vd / 2, zt / 2 + 0.2), (0.1, vd, zt + 0.4), M['pl_cream'], 0.0),
+           box(f'{P}_VR', (vx1 + 0.05, yv + vd / 2, zt / 2 + 0.2), (0.1, vd, zt + 0.4), M['pl_cream'], 0.0),
+           box(f'{P}_VBack', (xc, yv + vd + 0.05, zt / 2 + 0.2), (vx1 - vx0 + 0.2, 0.1, zt + 0.4), M['dark'], 0.0),
+           box(f'{P}_VCeil', (xc, yv + vd / 2, zt + 0.42), (vx1 - vx0 + 0.2, vd, 0.06), M['timber'], 0.0),
+           box(f'{P}_VBeam', (xc, yv + vd * 0.6, zt + 0.3), (vx1 - vx0, 0.18, 0.2), M['timber'], 0.0)]
+    hinge = V((xl, y0 + 0.15, 0.05))
+    return ps, hinge
+def door_object(P, parts, hinge):
+    """join the door's parts into <P>_Door with its mesh about the hinge (the game swings it)"""
+    ob = join(parts, f'{P}_Door')
+    for v in ob.data.vertices: v.co -= hinge
+    return [round(hinge.x, 3), round(hinge.z, 3), round(-hinge.y, 3)]
+
 FOOT = {}
 def finish(objs, name, half, door, interior, extra=None):
     ob = join(objs, name)
@@ -356,12 +399,15 @@ def finish(objs, name, half, door, interior, extra=None):
     return ob
 
 # ================================================================ the narrow townhouse (gable to the street)
-def townhouse(name, plaster, sh, signkind, storeys=2):
-    P = name; w, d = 6.0, 8.0; h0 = 3.3; hs = [2.85, 2.7][:storeys]; jet = 0.32
-    ps = [box(f'{P}_Plinth', (0, 0, -0.4), (w + 0.2, d + 0.2, 0.9), M['ashlar'], 0.03),
-          box(f'{P}_Ground', (0, 0, h0 / 2), (w, d, h0), M['stone'], 0.04)]
+def townhouse(name, plaster, sh, signkind, storeys=2, roof=None, bakery=False):
+    P = name; w, d = 6.0, 8.0; h0 = 3.3; hs = [2.85, 2.7, 2.6][:storeys]; jet = 0.32
+    ps = [box(f'{P}_Plinth', (0, 0, -0.4), (w + 0.2, d + 0.2, 0.9), M['ashlar'], 0.03)]
+    gp, hinge = ground_floor(P, w, d, h0, w / 2 - 1.2, 1.25, 1.95); ps += gp
     front = Face((-w / 2, -d / 2, 0), (1, 0, 0), (0, -1, 0))
-    ps += arch(P, front, w / 2 - 1.2, 0.05, 1.25, 1.95, door=True)
+    leaf = []
+    ps += arch(P, front, w / 2 - 1.2, 0.05, 1.25, 1.95, door=True, leaf=leaf)
+    dl = door_object(P, leaf, hinge)
+    if bakery: ps += awning(P, front, w / 2 + 1.55, 2.95, 1.9)
     ps += arch(P, front, w / 2 + 1.55, 0.95, 1.1, 1.2, glass=True)
     for side, F in (('W', Face((-w / 2, d / 2, 0), (0, -1, 0), (-1, 0, 0))), ('E', Face((w / 2, -d / 2, 0), (0, 1, 0), (1, 0, 0)))):
         ps += window(f'{P}_G{side}', F, d * 0.62, 1.2, 0.7, 1.0, None, False)
@@ -386,7 +432,7 @@ def townhouse(name, plaster, sh, signkind, storeys=2):
     pitch = 4.6
     for F in (Face((-w / 2, yf, 0), (1, 0, 0), (0, -1, 0)), Face((w / 2, yb, 0), (-1, 0, 0), (0, 1, 0))):
         ps += gable_wall(P, F, w, z, pitch, plaster)
-    rp, ztop = roof_gable(P, -w / 2, w / 2, yf, yb, z, pitch, 0.5, 'Y')
+    rp, ztop = roof_gable(P, -w / 2, w / 2, yf, yb, z, pitch, 0.5, 'Y', mat=roof)
     ps += rp
     ps += chimney(P, (w / 4, (yf + yb) / 2 + 1.2, z + 1.5), pitch + 0.6)
     # signs and lamps on the street front
@@ -396,15 +442,17 @@ def townhouse(name, plaster, sh, signkind, storeys=2):
     ps.append(box(f'{P}_Bench', (1.6, -d / 2 - 0.4, 0.45), (1.6, 0.4, 0.07), M['timber_lt'], 0.01))
     for s in (-1, 1): ps.append(box(f'{P}_BenchLeg{s}', (1.6 + s * 0.65, -d / 2 - 0.4, 0.22), (0.08, 0.35, 0.44), M['timber'], 0.01))
     ps.append(cyl(f'{P}_Downpipe', (w / 2 + 0.05, -d / 2 + 0.1, z / 2), 0.05, z, M['iron'], 6))
-    return finish(ps, name, (w / 2 + 0.1, d / 2 + 0.1), (-1.2, -d / 2 - 0.6), 'Int_Home')
+    return finish(ps, name, (w / 2 + 0.1, d / 2 + 0.1), (-1.2, -d / 2 - 0.6), 'Int_Home', {'leaf': f'{P}_Door', 'hinge': dl})
 
 # ================================================================ the tavern (eaves to the street, a cross-gable)
 def tavern(name, plaster, sh):
     P = name; w, d = 12.0, 8.0; h0 = 3.6; hs = [2.9, 2.8]; jet = 0.3
-    ps = [box(f'{P}_Plinth', (0, 0, -0.4), (w + 0.2, d + 0.2, 0.9), M['ashlar'], 0.03),
-          box(f'{P}_Ground', (0, 0, h0 / 2), (w, d, h0), M['stone'], 0.04)]
+    ps = [box(f'{P}_Plinth', (0, 0, -0.4), (w + 0.2, d + 0.2, 0.9), M['ashlar'], 0.03)]
+    gp, hinge = ground_floor(P, w, d, h0, w / 2, 1.7, 2.15); ps += gp
     front = Face((-w / 2, -d / 2, 0), (1, 0, 0), (0, -1, 0))
-    ps += arch(P, front, w / 2, 0.05, 1.7, 2.15, door=True)
+    leaf = []
+    ps += arch(P, front, w / 2, 0.05, 1.7, 2.15, door=True, leaf=leaf)
+    dl = door_object(P, leaf, hinge)
     for a in (-3.6, 3.6): ps += arch(P, front, w / 2 + a, 0.7, 1.7, 1.55, glass=True)
     # stone quoins and a string course
     for sx in (-1, 1):
@@ -448,15 +496,17 @@ def tavern(name, plaster, sh):
     # barrels and a bench outside
     for k, x in enumerate((4.8, 5.4)): ps.append(cyl(f'{P}_Barrel{k}', (x, -d / 2 - 0.6, 0.45), 0.32, 0.9, M['timber_lt'], 12, r2=0.29))
     ps.append(box(f'{P}_Bench', (-3.6, -d / 2 - 0.45, 0.45), (2.0, 0.4, 0.07), M['timber_lt'], 0.01))
-    return finish(ps, name, (w / 2 + 0.1, d / 2 + 0.1), (0.0, -d / 2 - 0.6), 'Int_Tavern')
+    return finish(ps, name, (w / 2 + 0.1, d / 2 + 0.1), (0.0, -d / 2 - 0.6), 'Int_Tavern', {'leaf': f'{P}_Door', 'hinge': dl})
 
 # ================================================================ the turret house
 def turret(name, plaster, sh):
     P = name; w, d = 7.0, 7.0; h0 = 3.3; hs = [2.85, 2.7]; jet = 0.3
-    ps = [box(f'{P}_Plinth', (0, 0, -0.4), (w + 0.2, d + 0.2, 0.9), M['ashlar'], 0.03),
-          box(f'{P}_Ground', (0, 0, h0 / 2), (w, d, h0), M['stone'], 0.04)]
+    ps = [box(f'{P}_Plinth', (0, 0, -0.4), (w + 0.2, d + 0.2, 0.9), M['ashlar'], 0.03)]
+    gp, hinge = ground_floor(P, w, d, h0, w / 2 + 0.6, 1.25, 1.95); ps += gp
     front = Face((-w / 2, -d / 2, 0), (1, 0, 0), (0, -1, 0))
-    ps += arch(P, front, w / 2 + 0.6, 0.05, 1.25, 1.95, door=True)
+    leaf = []
+    ps += arch(P, front, w / 2 + 0.6, 0.05, 1.25, 1.95, door=True, leaf=leaf)
+    dl = door_object(P, leaf, hinge)
     ps += arch(P, front, w / 2 + 2.6, 1.0, 0.9, 1.1, glass=True)
     z = h0; yf, yb = -d / 2, d / 2
     for i, hh in enumerate(hs):
@@ -499,7 +549,206 @@ def turret(name, plaster, sh):
     ps.append(beam(f'{P}_Vane', tc + V((0, 0, h0 + th + 3.95)), tc + V((0.6, 0, h0 + th + 3.95)), 0.22, 0.02, V((0, 1, 0)), M['iron']))
     ps += sign(P, (w / 2 - 0.3, yf - 0.02, h0 + 0.9), (0, -1, 0), 'key')
     ps += lantern(P, (1.7, -d / 2 - 0.04, 2.9), (0, -1, 0))
-    return finish(ps, name, (w / 2 + 0.1, d / 2 + 0.1), (0.6, -d / 2 - 0.6), 'Int_Home')
+    return finish(ps, name, (w / 2 + 0.1, d / 2 + 0.1), (0.6, -d / 2 - 0.6), 'Int_Home', {'leaf': f'{P}_Door', 'hinge': dl})
+
+def awning(P, F, a, z, w):
+    """a striped canvas awning over a shop window on face F: sloping out from z, with iron brackets"""
+    ps = []
+    n = 8; out = 1.3; drop = 0.6
+    for k in range(n):
+        a0, a1 = a - w / 2 + w * k / n, a - w / 2 + w * (k + 1) / n
+        q = [F.p(a0, z, 0.02), F.p(a1, z, 0.02), F.p(a1, z - drop, out), F.p(a0, z - drop, out)]
+        ps.append(poly(f'{P}_Awn{k}', q, M['cloth'] if k % 2 else M['cloth2'], 0.02, V((0, 0, 1))))
+        # the scalloped valance
+        ps.append(poly(f'{P}_AwnV{k}', [F.p(a0, z - drop, out), F.p(a1, z - drop, out), F.p((a0 + a1) / 2, z - drop - 0.22, out)], M['cloth'] if k % 2 else M['cloth2'], 0.02, F.n))
+    for s in (-1, 1): ps.append(beam(f'{P}_AwnBr{s}', F.p(a + s * w / 2, z - 0.9, 0.02), F.p(a + s * w / 2, z - drop, out), 0.04, 0.04, V((0, 0, 1)), M['iron']))
+    # a shelf of loaves under it
+    ps.append(box(f'{P}_Shelf', F.p(a, 0.85, 0.45), (abs(F.a.x) * w + abs(F.n.x) * 0.6, abs(F.a.y) * w + abs(F.n.y) * 0.6, 0.08), M['timber_lt'], 0.01))
+    for k in range(7): ps.append(sphere(f'{P}_Loaf{k}', F.p(a - w / 2 + 0.2 + k * (w - 0.4) / 6, 0.97, 0.45 + (k % 2) * 0.12), 0.13, M['straw'], (1.5, 0.9, 0.7)))
+    for s in (-1, 1): ps.append(box(f'{P}_ShelfLeg{s}', F.p(a + s * (w / 2 - 0.1), 0.42, 0.55), (0.06, 0.06, 0.84), M['timber'], 0.0))
+    return ps
+def pyramid(name, c, r, h, m):
+    ob = cyl(name, c, r, h, m, 4, r2=0.04, smooth=False)
+    for v in ob.data.vertices:
+        p = v.co - V(c); v.co = V(c) + Matrix.Rotation(math.pi / 4, 3, 'Z') @ p
+    return ob
+def clocktower():
+    P = 'Town_Clock'; w = 6.0; H1 = 13.0
+    ps = [box(f'{P}_Plinth', (0, 0, -0.3), (w + 0.6, w + 0.6, 1.0), M['ashlar'], 0.03), box(f'{P}_Shaft', (0, 0, H1 / 2), (w, w, H1), M['stone'], 0.03, uv=0.4)]
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            for k in range(int(H1 / 0.6)):
+                big = k % 2
+                ps.append(box(f'{P}_Q{sx}{sy}{k}', (sx * (w / 2 - (0.25 if big else 0.18) + 0.03), sy * (w / 2 - (0.18 if big else 0.25) + 0.03), 0.3 + k * 0.6), (0.55 if big else 0.4, 0.4 if big else 0.55, 0.56), M['ashlar'], 0.02))
+    for zz in (4.0, 8.6, H1): ps.append(box(f'{P}_Band{zz}', (0, 0, zz), (w + 0.3, w + 0.3, 0.3), M['ashlar'], 0.03))
+    faces = [Face((-w / 2, -w / 2, 0), (1, 0, 0), (0, -1, 0)), Face((w / 2, w / 2, 0), (-1, 0, 0), (0, 1, 0)),
+             Face((-w / 2, w / 2, 0), (0, -1, 0), (-1, 0, 0)), Face((w / 2, -w / 2, 0), (0, 1, 0), (1, 0, 0))]
+    for i, F in enumerate(faces):
+        ps += window(f'{P}_W{i}', F, w / 2, 5.0, 0.7, 1.6, None, False, arch=True, mull=False)
+        if i == 0: ps += arch(P, F, w / 2, 0.05, 1.6, 2.2, door=True)
+        # the clock: a dial with hour marks and two hands
+        c = F.p(w / 2, 10.9, 0.1)
+        ps.append(cyl(f'{P}_Dial{i}', c, 1.45, 0.12, M['dial'], 32, axis='Y' if abs(F.n.y) > 0.5 else 'X'))
+        ps.append(tube(f'{P}_DialRing{i}', [F.p(w / 2 + math.cos(t) * 1.5, 10.9 + math.sin(t) * 1.5, 0.15) for t in [q / 32 * TAU for q in range(33)]], 0.07, M['gold']))
+        for k in range(12):
+            t = k / 12 * TAU
+            ps.append(beam(f'{P}_Tick{i}_{k}', F.p(w / 2 + math.cos(t) * 1.15, 10.9 + math.sin(t) * 1.15, 0.17), F.p(w / 2 + math.cos(t) * 1.35, 10.9 + math.sin(t) * 1.35, 0.17), 0.08 if k % 3 else 0.14, 0.02, F.n, M['iron']))
+        ps.append(beam(f'{P}_HandH{i}', F.p(w / 2, 10.9, 0.2), F.p(w / 2 + 0.5, 10.9 + 0.55, 0.2), 0.1, 0.03, F.n, M['iron']))
+        ps.append(beam(f'{P}_HandM{i}', F.p(w / 2, 10.9, 0.23), F.p(w / 2 - 0.15, 10.9 + 1.1, 0.23), 0.06, 0.03, F.n, M['iron']))
+    # the belfry: a jettied timber stage with louvred openings
+    z = H1 + 0.15; jet = 0.3; ww = w + 2 * jet
+    for k in range(12): ps.append(box(f'{P}_BJ{k}', (-w / 2 + 0.25 + k * (w - 0.5) / 11, -w / 2 - jet / 2, z), (0.16, jet + 0.1, 0.2), M['timber'], 0.01))
+    bf = [Face((-ww / 2, -ww / 2, 0), (1, 0, 0), (0, -1, 0)), Face((ww / 2, ww / 2, 0), (-1, 0, 0), (0, 1, 0)),
+          Face((-ww / 2, ww / 2, 0), (0, -1, 0), (-1, 0, 0)), Face((ww / 2, -ww / 2, 0), (0, 1, 0), (1, 0, 0))]
+    for i, F in enumerate(bf):
+        ps += fachwerk(f'{P}B{i}', F, ww, z + 0.1, 4.2, [], None, M['pl_white'], braces=True)
+        # the sound openings: arched, with louvre boards
+        for a in (ww * 0.3, ww * 0.7):
+            ps.append(box(f'{P}_Lv{i}_{a:.1f}', F.p(a, z + 2.6, 0.02), (abs(F.a.x) * 0.9 + abs(F.n.x) * 0.06, abs(F.a.y) * 0.9 + abs(F.n.y) * 0.06, 1.9), M['dark'], 0.0))
+            for k in range(6): ps.append(beam(f'{P}_Lb{i}_{a:.1f}_{k}', F.p(a - 0.45, z + 1.8 + k * 0.3, 0.07), F.p(a + 0.45, z + 1.8 + k * 0.3, 0.07), 0.12, 0.03, F.n, M['timber']))
+    ztop = z + 4.4
+    ps.append(box(f'{P}_Eave', (0, 0, ztop), (ww + 0.6, ww + 0.6, 0.25), M['timber'], 0.02))
+    ps.append(pyramid(f'{P}_Roof', (0, 0, ztop + 4.6), (ww / 2 + 0.55) * math.sqrt(2), 9.0, M['slate']))
+    ps.append(sphere(f'{P}_Ball', (0, 0, ztop + 9.2), 0.3, M['gold']))
+    ps.append(cyl(f'{P}_Spike', (0, 0, ztop + 10.0), 0.05, 1.6, M['iron'], 6))
+    ps.append(beam(f'{P}_Vane', (0, 0, ztop + 10.5), (0.9, 0, ztop + 10.5), 0.3, 0.02, V((0, 1, 0)), M['iron']))
+    for s in (-1, 1): ps.append(beam(f'{P}_Cross{s}', (-0.5 * s, 0, ztop + 10.1), (0.5 * s, 0, ztop + 10.1), 0.04, 0.04, V((0, 1, 0)), M['iron']))
+    ob = join(ps, P); top = max((ob.matrix_world @ V(c)).z for c in ob.bound_box)
+    FOOT[P] = {'half': [w / 2 + 0.3, w / 2 + 0.3], 'top': round(top, 2)}
+
+# ---- the town wall (a stretch, a round tower, the gatehouse): built to be set in a ring round the town.
+# Their outside faces +Y (Blender), the inside -Y.
+WALL_H, WALL_T, SEG_L = 15.0, 4.0, 12.6
+def wall_segment():
+    P = 'Town_WallSeg'; L = SEG_L
+    ps = [box(f'{P}_Core', (0, 0, WALL_H / 2), (L, WALL_T, WALL_H), M['wall'], 0.0, uv=0.3),
+          box(f'{P}_Batter', (0, WALL_T / 2 + 0.3, 1.2), (L, 0.8, 2.4), M['wall'], 0.05, uv=0.3)]
+    for zz in (5.0, 10.0): ps.append(box(f'{P}_Course{zz}', (0, WALL_T / 2 + 0.06, zz), (L, 0.25, 0.35), M['ashlar'], 0.03))
+    # crenellations on the outer side, a low parapet on the inner, the walk between
+    for k in range(7):
+        x = -L / 2 + 0.6 + k * (L - 1.2) / 6
+        ps.append(box(f'{P}_Merlon{k}', (x, WALL_T / 2 - 0.35, WALL_H + 0.9), (1.2, 0.7, 1.8), M['wall'], 0.04, uv=0.3))
+        ps.append(box(f'{P}_Slit{k}', (x, WALL_T / 2 + 0.01, 6.5 + (k % 2) * 3.5), (0.18, 0.05, 1.1), M['dark'], 0.0))
+    ps.append(box(f'{P}_Parapet', (0, -WALL_T / 2 + 0.25, WALL_H + 0.5), (L, 0.5, 1.0), M['wall'], 0.03, uv=0.3))
+    ps.append(box(f'{P}_Walk', (0, 0, WALL_H + 0.02), (L, WALL_T - 1.0, 0.06), M['flags'], 0.0, uv=0.3))
+    # buttresses on the inside
+    for x in (-L / 2 + 0.8, L / 2 - 0.8):
+        ps.append(box(f'{P}_Butt{x:.1f}', (x, -WALL_T / 2 - 0.6, WALL_H * 0.4), (1.4, 1.2, WALL_H * 0.8), M['wall'], 0.04, uv=0.3))
+    ob = join(ps, P); FOOT[P] = {'half': [L / 2, WALL_T / 2 + 0.4], 'top': WALL_H + 2}
+def wall_tower():
+    P = 'Town_WallTower'; r = 4.6; H = WALL_H + 5.0
+    ps = [cyl(f'{P}_Body', (0, 0, H / 2), r, H, M['wall'], 28), cyl(f'{P}_Foot', (0, 0, 1.2), r + 0.5, 2.4, M['wall'], 28, r2=r)]
+    for zz in (5.0, 10.0, WALL_H): ps.append(cyl(f'{P}_Band{zz}', (0, 0, zz), r + 0.12, 0.35, M['ashlar'], 28))
+    ps.append(cyl(f'{P}_Corbel', (0, 0, H - 0.4), r + 0.5, 0.8, M['ashlar'], 28, r2=r))
+    for k in range(14):
+        a = k / 14 * TAU
+        ps.append(box(f'{P}_Merlon{k}', (math.cos(a) * (r + 0.2), math.sin(a) * (r + 0.2), H + 0.6), (0.9, 0.7, 1.2), M['wall'], 0.04, rot=a + math.pi / 2))
+    ps.append(cyl(f'{P}_Roof', (0, 0, H + 4.4), r + 0.9, 7.0, M['slate'], 28, r2=0.08))
+    ps.append(cyl(f'{P}_RoofEave', (0, 0, H + 1.0), r + 0.95, 0.15, M['timber'], 28))
+    ps.append(sphere(f'{P}_Ball', (0, 0, H + 8.0), 0.22, M['gold']))
+    ps.append(cyl(f'{P}_Flagpole', (0, 0, H + 9.3), 0.05, 2.6, M['iron'], 6))
+    ps.append(poly(f'{P}_Flag', [V((0, 0, H + 10.5)), V((1.8, 0, H + 10.15)), V((0, 0, H + 9.7))], M['banner'], 0.02, V((0, 1, 0))))
+    for k in range(4):
+        a = k / 4 * TAU + 0.4
+        n = V((math.cos(a), math.sin(a), 0))
+        ps.append(box(f'{P}_Slit{k}', n * (r + 0.01) + V((0, 0, 8.0)), (0.2, 0.2, 1.3), M['dark'], 0.0, rot=a))
+    ob = join(ps, P); FOOT[P] = {'half': [r, r], 'round': r + 0.3, 'top': H + 8}
+def gatehouse():
+    P = 'Town_Gate'; L = 14.0; D = WALL_T + 3.0; H = WALL_H + 3.0; gw, gh = 6.0, 6.5
+    ps = []
+    for s in (-1, 1):
+        ps.append(box(f'{P}_Side{s}', (s * (gw / 2 + (L - gw) / 4), 0, H / 2), ((L - gw) / 2, D, H), M['wall'], 0.0, uv=0.3))
+    ps.append(box(f'{P}_Top', (0, 0, (gh + gw / 2 + H) / 2), (gw + 0.02, D, H - gh - gw / 2), M['wall'], 0.0, uv=0.3))
+    for side in (-1, 1):
+        for face in (-1, 1):
+            arc = [V((side * math.cos(math.pi * k / 14) * gw / 2, face * D / 2, gh + math.sin(math.pi * k / 14) * gw / 2)) for k in range(15)]
+            pts = arc + [V((side * gw / 2, face * D / 2, gh + gw / 2))]
+            if (side < 0) != (face > 0): pts = list(reversed(pts))
+        arc = [V((side * math.cos(math.pi * k / 14) * gw / 2, -D / 2, gh + math.sin(math.pi * k / 14) * gw / 2)) for k in range(15)]
+        pts = arc + [V((side * gw / 2, -D / 2, gh + gw / 2))]
+        if side < 0: pts = list(reversed(pts))
+        ps.append(poly(f'{P}_Spandrel{side}', pts, M['wall'], D, V((0, -1, 0))))
+    # the passage: a vault, and dressed voussoirs round both ends
+    ps.append(box(f'{P}_Road', (0, 0, 0.03), (gw, D + 2, 0.06), M['flags'], 0.0, uv=0.35))
+    for face in (-1, 1):
+        F = Face((-L / 2, face * D / 2, 0), (1, 0, 0), (0, face, 0)) if face > 0 else Face((L / 2, -D / 2, 0), (-1, 0, 0), (0, -1, 0))
+        for k in range(13):
+            t0, t1 = math.pi * k / 13, math.pi * (k + 1) / 13
+            q = [V((math.cos(t) * r, face * (D / 2 + 0.02), gh + math.sin(t) * r)) for (t, r) in ((t0, gw / 2), (t1, gw / 2), (t1, gw / 2 + 0.8 + (0.25 if k == 6 else 0)), (t0, gw / 2 + 0.8 + (0.25 if k == 6 else 0)))]
+            if face < 0: q = list(reversed(q))
+            ps.append(poly(f'{P}_Vous{face}_{k}', q, M['ashlar'], 0.25, V((0, face, 0))))
+        # crenellations and a machicolation gallery over the gate
+        for k in range(9):
+            x = -L / 2 + 0.7 + k * (L - 1.4) / 8
+            ps.append(box(f'{P}_Mer{face}_{k}', (x, face * (D / 2 - 0.35), H + 0.9), (1.1, 0.7, 1.8), M['wall'], 0.04, uv=0.3))
+        for k in range(10):
+            x = -L / 2 + 0.7 + k * (L - 1.4) / 9
+            ps.append(box(f'{P}_Mach{face}_{k}', (x, face * (D / 2 + 0.3), H - 1.2), (0.5, 0.6, 0.9), M['ashlar'], 0.03))
+        ps.append(box(f'{P}_Gallery{face}', (0, face * (D / 2 + 0.35), H - 0.5), (L, 0.8, 0.6), M['ashlar'], 0.03))
+    # the portcullis, raised into the arch
+    for k in range(9):
+        x = -gw / 2 + 0.35 + k * (gw - 0.7) / 8
+        ps.append(box(f'{P}_PortV{k}', (x, D / 2 - 0.8, gh + 1.2), (0.14, 0.14, 3.2), M['iron'], 0.0))
+        ps.append(cyl(f'{P}_PortTip{k}', (x, D / 2 - 0.8, gh - 0.55), 0.09, 0.3, M['iron'], 6, r2=0.01))
+    for k in range(5): ps.append(box(f'{P}_PortH{k}', (0, D / 2 - 0.8, gh - 0.2 + k * 0.7), (gw - 0.4, 0.12, 0.12), M['iron'], 0.0))
+    # banners down the inner face
+    for s in (-1, 1):
+        x = s * (gw / 2 + 2.1)
+        ps.append(cyl(f'{P}_BanRod{s}', (x, -D / 2 - 0.25, H - 2.3), 0.05, 2.2, M['iron'], 6, axis='X'))
+        ps.append(poly(f'{P}_Banner{s}', [V((x - 0.9, -D / 2 - 0.22, H - 2.3)), V((x + 0.9, -D / 2 - 0.22, H - 2.3)), V((x + 0.9, -D / 2 - 0.22, H - 8.0)), V((x, -D / 2 - 0.22, H - 8.8)), V((x - 0.9, -D / 2 - 0.22, H - 8.0))], M['banner'], 0.02, V((0, 1, 0))))
+        ps.append(cyl(f'{P}_BanSun{s}', (x, -D / 2 - 0.26, H - 4.6), 0.45, 0.03, M['gold'], 16, axis='Y'))
+        for k in range(8):
+            t = k / 8 * TAU
+            ps.append(beam(f'{P}_BanRay{s}_{k}', V((x + math.cos(t) * 0.55, -D / 2 - 0.26, H - 4.6 + math.sin(t) * 0.55)), V((x + math.cos(t) * 0.85, -D / 2 - 0.26, H - 4.6 + math.sin(t) * 0.85)), 0.08, 0.02, V((0, -1, 0)), M['gold']))
+    ob = join(ps, P)
+    FOOT[P] = {'half': [L / 2, D / 2], 'top': H + 2, 'boxes': [[-(gw / 2 + (L - gw) / 4), 0, (L - gw) / 4, D / 2], [gw / 2 + (L - gw) / 4, 0, (L - gw) / 4, D / 2]]}
+def stall(name, cloth):
+    P = name; w, d = 3.0, 2.0
+    ps = [box(f'{P}_Table', (0, 0, 0.85), (w, d * 0.6, 0.08), M['timber_lt'], 0.01), box(f'{P}_Front', (0, -d * 0.3, 0.45), (w, 0.05, 0.8), M['timber'], 0.0)]
+    for sx in (-1, 1):
+        for sy in (-1, 1): ps.append(box(f'{P}_Post{sx}{sy}', (sx * (w / 2 - 0.05), sy * (d / 2 - 0.05), 1.2 if sy < 0 else 1.45), (0.09, 0.09, 2.4 if sy < 0 else 2.9), M['timber'], 0.01))
+    for k in range(6):
+        x0, x1 = -w / 2 - 0.1 + (w + 0.2) * k / 6, -w / 2 - 0.1 + (w + 0.2) * (k + 1) / 6
+        ps.append(poly(f'{P}_Awn{k}', [V((x0, -d / 2 - 0.3, 2.35)), V((x1, -d / 2 - 0.3, 2.35)), V((x1, d / 2 + 0.1, 2.9)), V((x0, d / 2 + 0.1, 2.9))], cloth if k % 2 else M['cloth2'], 0.02, V((0, 0, 1))))
+        ps.append(poly(f'{P}_AwnV{k}', [V((x0, -d / 2 - 0.3, 2.35)), V((x1, -d / 2 - 0.3, 2.35)), V(((x0 + x1) / 2, -d / 2 - 0.3, 2.1))], cloth if k % 2 else M['cloth2'], 0.02, V((0, -1, 0))))
+    # baskets of fruit, greens and loaves, a sack, a crate
+    for k, (x, m_) in enumerate(((-1.0, M['apple']), (-0.2, M['fruit']), (0.6, M['veg']), (1.15, M['straw']))):
+        ps.append(cyl(f'{P}_Basket{k}', (x, -0.05, 0.98), 0.3, 0.2, M['straw'], 12, r2=0.24))
+        for q in range(7): ps.append(sphere(f'{P}_Fr{k}_{q}', (x + 0.15 * math.cos(q * 0.9), -0.05 + 0.15 * math.sin(q * 0.9), 1.1 + (q % 2) * 0.06), 0.08, m_, segs=8, rings=5))
+    ps.append(sphere(f'{P}_Sack', (w / 2 + 0.35, 0.2, 0.35), 0.32, M['straw'], (1, 0.9, 1.2)))
+    ps.append(box(f'{P}_Crate', (-w / 2 - 0.35, 0.2, 0.3), (0.55, 0.55, 0.55), M['timber_lt'], 0.02))
+    ob = join(ps, P); FOOT[P] = {'half': [w / 2 + 0.3, d / 2], 'top': 3}
+def lamppost():
+    P = 'Town_LampPost'
+    ps = [cyl(f'{P}_Base', (0, 0, 0.2), 0.22, 0.4, M['iron'], 8, r2=0.14), cyl(f'{P}_Post', (0, 0, 2.0), 0.07, 3.6, M['iron'], 8),
+          sphere(f'{P}_Knob', (0, 0, 3.85), 0.1, M['iron'])]
+    ps.append(tube(f'{P}_Scroll', [V((0, 0, 3.4)), V((0.3, 0, 3.75)), V((0.6, 0, 3.75)), V((0.75, 0, 3.6))], 0.03, M['iron']))
+    ps += [cyl(f'{P}_Cap', (0.75, 0, 3.48), 0.17, 0.12, M['iron'], 8, r2=0.05), cyl(f'{P}_Glass', (0.75, 0, 3.22), 0.13, 0.38, M['lampglass'], 8),
+           cyl(f'{P}_Bot', (0.75, 0, 3.0), 0.14, 0.06, M['iron'], 8)]
+    ob = join(ps, P); FOOT[P] = {'half': [0.2, 0.2], 'round': 0.2, 'lamp': [0.75, 3.22, 0]}
+def cart():
+    P = 'Town_Cart'
+    ps = [box(f'{P}_Bed', (0, 0, 0.75), (2.2, 1.2, 0.08), M['timber_lt'], 0.01)]
+    for s in (-1, 1):
+        ps.append(box(f'{P}_Side{s}', (0, s * 0.58, 0.95), (2.2, 0.06, 0.35), M['timber_lt'], 0.01))
+        ps.append(cyl(f'{P}_Wheel{s}', (-0.2, s * 0.72, 0.55), 0.55, 0.08, M['timber'], 18, axis='Y'))
+        ps.append(cyl(f'{P}_Hub{s}', (-0.2, s * 0.78, 0.55), 0.1, 0.12, M['iron'], 8, axis='Y'))
+        for k in range(6):
+            t = k / 6 * TAU
+            ps.append(beam(f'{P}_Spoke{s}{k}', (-0.2, s * 0.74, 0.55), (-0.2 + math.cos(t) * 0.5, s * 0.74, 0.55 + math.sin(t) * 0.5), 0.04, 0.03, V((0, s, 0)), M['timber']))
+        ps.append(beam(f'{P}_Shaft{s}', (1.1, s * 0.4, 0.75), (2.4, s * 0.35, 0.3), 0.07, 0.07, V((0, 0, 1)), M['timber']))
+    for k in range(3): ps.append(sphere(f'{P}_Sack{k}', (-0.6 + k * 0.6, 0.0, 1.05), 0.3, M['straw'], (1.2, 0.9, 0.8)))
+    ob = join(ps, P); FOOT[P] = {'half': [1.6, 0.9], 'top': 2}
+def paving(R=60.0):
+    P = 'Town_Paving'
+    bm = bmesh.new(); bmesh.ops.create_circle(bm, cap_ends=True, segments=72, radius=R)
+    for v in bm.verts: v.co.z = 0.03
+    ob = new_obj(f'{P}_Disc', bm, M['cobble'], 0.22)
+    ps = [ob, box(f'{P}_Square', (0, 0, 0.05), (34, 28, 0.04), M['flags'], 0.0, uv=0.3)]
+    for s_ in (-1, 1):
+        ps.append(box(f'{P}_KerbX{s_}', (0, s_ * 14, 0.07), (34.4, 0.4, 0.1), M['ashlar'], 0.02, uv=0.6))
+        ps.append(box(f'{P}_KerbZ{s_}', (s_ * 17, 0, 0.07), (0.4, 28, 0.1), M['ashlar'], 0.02, uv=0.6))
+    ob = join(ps, P); FOOT[P] = {'half': [R, R], 'flat': True, 'disc': R}
 
 # ================================================================ the well and the fountain
 def well():
@@ -714,11 +963,15 @@ def int_tavern():
 
 # ---------------------------------------------------------------- build
 townhouse('Town_House', M['pl_cream'], M['sh_green'], 'pretzel')
-townhouse('Town_House_B', M['pl_sage'], M['sh_red'], 'key')
-townhouse('Town_House_C', M['pl_rose'], M['sh_blue'], 'pretzel')
+townhouse('Town_House_B', M['pl_sage'], M['sh_red'], 'key', roof=M['tiles2'])
+townhouse('Town_House_C', M['pl_rose'], M['sh_blue'], 'pretzel', roof=M['slate'])
+townhouse('Town_House3', M['pl_white'], M['sh_red'], 'key', storeys=3)
+townhouse('Town_House3_B', M['pl_ochre'], M['sh_green'], 'mug', storeys=3, roof=M['tiles2'])
+townhouse('Town_Bakery', M['pl_cream'], M['sh_blue'], 'pretzel', roof=M['tiles'], bakery=True)
+clocktower(); wall_segment(); wall_tower(); gatehouse(); stall('Town_Stall', M['cloth']); stall('Town_Stall_G', M['cloth3']); lamppost(); cart(); paving()
 tavern('Town_Tavern', M['pl_ochre'], M['sh_red'])
 turret('Town_Turret', M['pl_cream'], M['sh_blue'])
-well(); fountain(); square()
+well(); fountain()
 int_home(); int_tavern()
 print('TOWN', [o.name for o in COLL.objects], 'faces', sum(len(o.data.polygons) for o in COLL.objects))
 if 'render' in ARGS:
@@ -730,9 +983,10 @@ if 'render' in ARGS:
     next(n for n in wd.node_tree.nodes if n.type == 'BACKGROUND').inputs['Color'].default_value = (0.7, 0.8, 0.9, 1)
     ld = bpy.data.lights.new('Sun', 'SUN'); ld.energy = 4.0
     so = bpy.data.objects.new('Sun', ld); scene.collection.objects.link(so); so.rotation_euler = (math.radians(50), 0, math.radians(30))
-    hide = {'Int_Home', 'Int_Tavern', 'Town_Square'}
+    hide = {'Int_Home', 'Int_Tavern', 'Town_Paving', 'Town_WallSeg', 'Town_WallTower', 'Town_Gate', 'Town_Cart'} | {o.name for o in bpy.data.objects if o.name.endswith('_Door')}
     for n in hide: bpy.data.objects[n].hide_render = True
-    lay = {'Town_House': (-17, 0), 'Town_Tavern': (-4, 0), 'Town_Turret': (9, 0), 'Town_House_B': (18, 0), 'Town_Well': (2, -9), 'Town_Fountain': (-11, -10), 'Town_House_C': (27, 0)}
+    lay = {'Town_House': (-17, 0), 'Town_Tavern': (-4, 0), 'Town_Turret': (9, 0), 'Town_House_B': (18, 0), 'Town_Well': (2, -9), 'Town_Fountain': (-11, -10), 'Town_House_C': (27, 0),
+           'Town_House3': (-25, 0), 'Town_Bakery': (36, 0), 'Town_Clock': (-34, 2), 'Town_Stall': (-3, -10), 'Town_LampPost': (5, -6)}
     for n, (x, y) in lay.items(): bpy.data.objects[n].location = (x, y, 0)
     gm = bpy.data.meshes.new('G'); bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=60); bm.to_mesh(gm)
     g = bpy.data.objects.new('Ground', gm); scene.collection.objects.link(g); gm.materials.append(M['cobble']); cube_uv(g, 0.4)
