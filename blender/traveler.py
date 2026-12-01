@@ -312,43 +312,88 @@ def head_rf(z):
     return table[-1][1:]
 
 EYE = {s: V((s * 0.0315, -0.0805, 1.700)) for s in (1, -1)}
-def build_head():
+HC = V((0, 0.006, 1.676))           # centre of the skull
+def gz(x, z, x0, z0, sx, sz): return math.exp(-((x - x0) / sx) ** 2 - ((z - z0) / sz) ** 2)
+FRONT = [(1.545, 0.030), (1.562, 0.058), (1.578, 0.074), (1.600, 0.079), (1.625, 0.084), (1.66, 0.088), (1.70, 0.090), (1.735, 0.089), (1.77, 0.082), (1.80, 0.062)]
+def front_at(z):
+    if z <= FRONT[0][0]: return FRONT[0][1]
+    for i in range(len(FRONT) - 1):
+        if FRONT[i][0] <= z <= FRONT[i + 1][0]:
+            t = (z - FRONT[i][0]) / (FRONT[i + 1][0] - FRONT[i][0]); t = t * t * (3 - 2 * t)
+            return mix(FRONT[i][1], FRONT[i + 1][1], t)
+    return FRONT[-1][1]
+def head_point(dx, dy, dz):
+    """the sculpted head: a skull with a face built on its front - brow, sockets, cheekbones, a real nose, lips,
+    chin and jaw - as the surface point in direction (dx, dy, dz) from the centre"""
+    ax = 0.0745; ay = 0.090 if dy < 0 else 0.101; az = 0.140 if dz > 0 else 0.122
+    p = V((HC.x + dx * ax, HC.y + dy * ay, HC.z + dz * az))
+    zr = p.z - HC.z
+    if dy > 0: p.y = HC.y + (p.y - HC.y) * (1 - 0.32 * smooth(-0.02, -0.11, zr))
+    p.x *= 1 - 0.26 * smooth(-0.015, -0.115, zr) * smooth(0.25, -0.6, dy)
+    fr = smooth(0.15, -0.55, dy)
+    if fr > 0:
+        wx = max(0.0, 1 - (abs(p.x) / (0.074 - 0.012 * smooth(1.64, 1.56, p.z))) ** 3) ** (1 / 3)
+        target = HC.y - front_at(p.z) * wx
+        if p.y > target: p.y = mix(p.y, target, fr)
+    if dy < 0.2:
+        x, z, f = p.x, p.z, smooth(0.2, -0.3, dy)
+        d = 0.0
+        for s in (1, -1):
+            d -= 0.0055 * gz(x, z, s * 0.031, 1.722, 0.026, 0.0075)
+            d += 0.0075 * gz(x, z, s * 0.0315, 1.700, 0.0135, 0.0105)
+            d -= 0.0045 * gz(x, z, s * 0.052, 1.668, 0.016, 0.014)
+            d += 0.0035 * gz(x, z, s * 0.046, 1.632, 0.016, 0.014)
+            d += 0.004 * gz(x, z, s * 0.064, 1.725, 0.012, 0.02)
+            d -= 0.0085 * gz(x, z, s * 0.0145, 1.645, 0.0068, 0.0062)
+            d += 0.003 * gz(x, z, s * 0.0245, 1.611, 0.004, 0.004)          # the corners of the mouth
+            d -= 0.0018 * gz(x, z, s * 0.03, 1.625, 0.006, 0.02)
+        if 1.636 < z < 1.712:
+            zt = (1.712 - z) / (1.712 - 1.652)
+            prof = 0.0075 + 0.023 * min(1.0, zt) ** 1.5 if z > 1.652 else 0.0305 * smooth(1.636, 1.652, z) ** 0.8
+            wid = 0.0066 + 0.006 * min(1.0, zt)
+            d -= prof * math.exp(-(x / wid) ** 4)
+            d += 0.004 * gz(x, z, 0.0, 1.640, 0.012, 0.0035)
+        d += 0.0016 * gz(x, z, 0.0, 1.630, 0.0035, 0.007)
+        d -= 0.0088 * gz(x, z, 0.0, 1.6195, 0.020, 0.0052)
+        d -= 0.0092 * gz(x, z, 0.0, 1.6035, 0.018, 0.0058)
+        d += 0.0058 * gz(x, z, 0.0, 1.6115, 0.023, 0.0016)
+        d += 0.0045 * gz(x, z, 0.0, 1.591, 0.018, 0.0045)
+        d -= 0.008 * gz(x, z, 0.0, 1.575, 0.017, 0.010)
+        d += 0.006 * smooth(1.74, 1.80, z)
+        p.y += d * f
+    for s in (1, -1):
+        if p.x * s > 0:
+            p.x += s * (0.0062 * gz(p.y, p.z, -0.05, 1.672, 0.025, 0.014) + 0.004 * gz(p.y, p.z, 0.0, 1.598, 0.03, 0.014))
+    return p
+def head_rings(nr=44, nc=56, off=None):
     rings = []
-    zs = [1.535 + (1.815 - 1.535) * i / 15 for i in range(16)]
-    n = 28
-    for z in zs:
-        rx, ryf, ryb = head_rf(z)
-        pts = []
-        for j in range(n):
-            a = TAU * j / n
-            ca, sa = math.cos(a), math.sin(a)
-            ry = ryf if sa < 0 else ryb
-            p = V((rx * ca, ry * sa, z))
-            # jaw narrowing toward chin, cheekbones
-            if sa < 0 and z < 1.65:
-                p.x *= 1.0 - 0.18 * (-sa) * smooth(1.65, 1.59, z)
-            # brow ridge
-            if sa < -0.6:
-                p.y -= 0.004 * smooth(1.70, 1.722, z) * smooth(1.745, 1.722, z)
-            # eye sockets
-            for s, e in EYE.items():
-                d = (V((p.x, p.y, p.z)) - e).length
-                if d < 0.026 and sa < 0:
-                    p += V((0, 1, 0)) * 0.011 * (1 - d / 0.026) ** 2
-            # brow ridge over the eyes and a little bridge between them
-            if sa < -0.3:
-                p.y -= 0.006 * smooth(1.703, 1.716, z) * smooth(1.735, 1.718, z) * (1 - smooth(0.045, 0.07, abs(p.x)))
-            # cheekbones under the eyes (hidden by the scarf below)
-            if sa < -0.2 and abs(ca) > 0.3:
-                p.x *= 1.0 + 0.04 * smooth(1.67, 1.69, z) * smooth(1.71, 1.69, z)
-            pts.append(p)
-        rings.append(pts)
-    bm = loft(rings, True, False, True)
+    for i in range(nr + 1):
+        lat = math.pi * (0.02 + 0.96 * i / nr)
+        ring = []
+        for j in range(nc):
+            lon = TAU * j / nc
+            dx, dy, dz = math.sin(lat) * math.cos(lon), math.sin(lat) * math.sin(lon), math.cos(lat)
+            q = head_point(dx, dy, dz)
+            if off: q = q + (q - HC).normalized() * off(q, dx, dy, dz)
+            ring.append(q)
+        rings.append(ring)
+    return rings
+def head_rf(z):
+    """(rx, ry_front, ry_back) of the head at height z - for the parts built round it"""
+    lat = math.acos(max(-1, min(1, (z - HC.z) / (0.14 if z > HC.z else 0.122))))
+    side = head_point(math.sin(lat), 0, math.cos(lat)); fr = head_point(0, -math.sin(lat), math.cos(lat)); bk = head_point(0, math.sin(lat), math.cos(lat))
+    return [abs(side.x), abs(fr.y - HC.y), abs(bk.y - HC.y)]
+
+def build_head():
+    bm = loft(head_rings(), True, True, True)
     new_obj('Head', bm, 'M_Skin', ('rigid', 'head'), [('sub', 1)])
-    # nose
-    nose = [V((0, -0.089, 1.713)), V((0, -0.101, 1.69)), V((0, -0.1115, 1.668)), V((0, -0.1015, 1.655))]
-    bm = tube(nose, [0.006, 0.008, 0.0105, 0.009], n=8, hint=V((1, 0, 0)), cap1=True, ry_scale=0.9)
-    new_obj('Nose', bm, 'M_Skin', ('rigid', 'head'), [('sub', 1)])
+    rings = []
+    for k, z in enumerate((1.45, 1.50, 1.55, 1.60, 1.64)):
+        rings.append([V((0.05 * math.cos(a), 0.016 + (0.05 if math.sin(a) > 0 else 0.046) * math.sin(a) - 0.008 * smooth(1.55, 1.62, z), z)) for a in [TAU * j / 20 for j in range(20)]])
+    def nrule(p):
+        k = smooth(1.52, 1.6, p.z)
+        return [('head', k), ('neck', 1 - k)]
+    new_obj('Neck', loft(rings, True), 'M_Skin', ('func', nrule), [('sub', 1)])
     for s, e in EYE.items():
         c = e + V((0, 0.0085, 0))
         new_obj(f'Eye.{S[s]}', sphere(c, 0.0108, 12, 9), 'M_EyeWhite', ('rigid', 'head'))
@@ -369,8 +414,39 @@ def build_head():
         brow = [e + V((s * -0.016, -0.007, 0.0145)), e + V((s * -0.004, -0.0105, 0.0195)), e + V((s * 0.009, -0.0095, 0.0205)), e + V((s * 0.019, -0.004, 0.0165))]
         new_obj(f'Brow.{S[s]}', tube(brow, [0.0032, 0.0042, 0.0038, 0.0022], n=6, cap0=True, cap1=True, ry_scale=0.55), 'M_Hair', ('rigid', 'head'))
     for s_ in (1, -1):
-        new_obj(f'Ear.{S[s_]}', sphere(V((s_ * 0.071, 0.014, 1.688)), 0.018, 10, 7, (0.4, 0.75, 1.2)), 'M_Skin', ('rigid', 'head'), [('sub', 1)])
-    # hair: shaggy band at the back/sides under the hat brim
+        # an ear: a shell with a rolled rim (helix) round the top and back, a lobe, the bowl in the middle
+        c = V((s_ * 0.0735, 0.014, 1.684)); out = V((s_ * 0.95, 0.3, 0.0)).normalized(); up = V((0, 0.18, 1)).normalized(); fw = up.cross(out).normalized() * s_
+        def ep(a, k):
+            r = (0.0155 if math.sin(a) > -0.2 else 0.0125) * k; h = 0.031 * k
+            return c + fw * (math.cos(a) * r) + up * (math.sin(a) * h)
+        rings = [[ep(TAU * j / 20, k) + out * (0.006 * (1 - k)) for j in range(20)] for k in (1.0, 0.75, 0.45)]
+        bm = loft(rings, True, False, True)
+        new_obj(f'Ear.{S[s_]}', bm, 'M_Skin', ('rigid', 'head'), [('sub', 1), ('solid', 0.004, 1)])
+        rim = [ep(a, 1.0) + out * 0.004 for a in [math.radians(x) for x in range(-160, 100, 20)]]
+        new_obj(f'EarRim.{S[s_]}', tube(rim, [0.0028, 0.0034, 0.004, 0.0042, 0.0042, 0.004, 0.0038, 0.0036, 0.0034, 0.0032, 0.003, 0.0028, 0.0024], n=6, cap0=True, cap1=True), 'M_Skin', ('rigid', 'head'))
+        new_obj(f'EarLobe.{S[s_]}', sphere(c + fw * 0.003 - up * 0.025 + out * 0.003, 0.0065, 8, 6, (1, 1, 1.2)), 'M_Skin', ('rigid', 'head'))
+    # hair over the scalp: back from a hairline over the forehead and temples, down to the nape, clumped
+    def hair_mask(q, dx, dy, dz):
+        front = smooth(-0.2, -0.75, dy)
+        line = 1.772 + 0.04 * abs(dx) - 0.004
+        side_line = 1.665
+        lo = mix(side_line, line, front) if dy < 0.1 else mix(1.6, side_line, smooth(0.7, 0.1, dy))
+        return q.z > lo
+    hr = head_rings(36, 48, off=lambda q, dx, dy, dz: 0.0075 + 0.003 * noise.noise(V((dx * 9, dy * 9, dz * 14))) + 0.002 * math.sin(math.atan2(dy, dx) * 14 + dz * 6))
+    hm = head_rings(36, 48)
+    bmh = bmesh.new(); vs = [[bmh.verts.new(p) for p in r] for r in hr]
+    for i in range(len(hr) - 1):
+        for j in range(48):
+            j2 = (j + 1) % 48
+            lat = math.pi * (0.02 + 0.96 * (i + 0.5) / 36); lon = TAU * (j + 0.5) / 48
+            dx, dy, dz = math.sin(lat) * math.cos(lon), math.sin(lat) * math.sin(lon), math.cos(lat)
+            if hair_mask(hm[i][j], dx, dy, dz): bmh.faces.new((vs[i][j], vs[i][j2], vs[i + 1][j2], vs[i + 1][j]))
+    top = bmh.verts.new(HC + V((0, 0.0, 0.148)))
+    for j in range(48): bmh.faces.new((vs[0][(j + 1) % 48], vs[0][j], top))
+    bmesh.ops.delete(bmh, geom=[v for v in bmh.verts if not v.link_faces], context='VERTS')
+    bmh.normal_update(); bmesh.ops.recalc_face_normals(bmh, faces=bmh.faces)
+    new_obj('HairCap', bmh, 'M_Hair', ('rigid', 'head'), [('sub', 1), ('solid', 0.004, 1)])
+    # shaggy band at the back/sides under the hat brim
     rings = []
     for k, z in enumerate([1.6, 1.64, 1.685, 1.73, 1.765]):
         rx, ryf, ryb = head_rf(z)
@@ -379,7 +455,7 @@ def build_head():
             a = math.radians(-22 + 224 * j / 18)  # sides and back, temples left bare
             ca, sa = math.cos(a), math.sin(a)
             off = 0.009 + 0.005 * noise.noise(V((ca * 4, sa * 4, z * 30))) + 0.004 * max(0.0, -sa)
-            p = V(((rx + off) * ca, (ryb + off) * sa, z))
+            p = V(((rx + off) * ca, HC.y + (ryb + off) * sa, z))
             if k == 0:  # ragged lower edge
                 p.z += 0.012 * noise.noise(V((j * 0.9, 0, 3)))
             pts.append(p)
@@ -438,6 +514,7 @@ def build_hat():
     bm = loft(rings, True)
     new_obj('HatBrim', bm, 'M_Felt', ('rigid', 'head'), [('sub', 1), ('solid', 0.009, 0)])
 build_hat()
+HAT_NAMES = {'HatCrown', 'HatBand', 'HatBrim', 'GoggleRim0', 'GoggleRim1', 'GoggleLens0', 'GoggleLens1', 'GoggleBridge'}
 
 # ---------------------------------------------------------------- scarf (neck wrap + mask)
 def build_scarf():
@@ -450,21 +527,13 @@ def build_scarf():
             a = TAU * j / 32
             ca, sa = math.cos(a), math.sin(a)
             front = max(0.0, -sa) ** 1.4
-            z = mix(1.475, 1.585, t) + 0.104 * t * front - 0.02 * (1 - t) * max(0, sa)
+            z = mix(1.47, 1.545, t) + 0.012 * t * front - 0.02 * (1 - t) * max(0, sa)
             rx = 0.098 + 0.014 * math.sin(t * math.pi) + 0.006 * noise.noise(V((ca * 3, sa * 3, t * 5)))
             ry = 0.104 + 0.016 * math.sin(t * math.pi) + 0.006 * noise.noise(V((ca * 3 + 9, sa * 3, t * 5)))
             # wrap bands
             band = 0.006 * math.sin(t * math.pi * 3.0 + a * 0.5)
             rx += band; ry += band
-            if sa < 0:
-                # upper rows hug the face like a mask and tent out over the nose
-                k = smooth(0.55, 1.0, t) * front ** 0.5
-                hrx, hryf, _ = head_rf(z)
-                tentf = math.exp(-((ca * hrx) / 0.024) ** 2) * front
-                tent = 0.027 * tentf * (1 - smooth(1.655, 1.695, z)) + 0.011 * tentf
-                rx = mix(rx, hrx + 0.01, k)
-                ry = mix(ry, hryf + 0.01 + tent, k)
-                ry = max(ry, 0.096)
+            rx *= 0.86 + 0.06 * t; ry *= 0.84 + 0.06 * t
             pts.append(V(((rx) * ca, 0.002 + ry * sa, z)))
         rings.append(pts)
     bm = loft(rings, True)
@@ -680,6 +749,7 @@ def build_cloak(name, z_hem, mat, band_mat, flare=1.0, wrap=False, hood=False):
             k = smooth(1.30, z_hem, z)
             rx = mix(0.275, (0.32 if wrap else 0.30) + 0.06 * flare, k)
             if wrap: rx = max(rx, 0.345 + 0.03 * smooth(1.2, 0.9, z))   # room for the hands hanging at the sides
+            else: rx = max(rx, (0.335 + 0.03 * smooth(1.15, 0.9, z)) * smooth(1.32, 1.18, z) + rx * (1 - smooth(1.32, 1.18, z)))
             ryb = mix(0.17, 0.19 + 0.06 * flare, k) if z < 0.95 else max(db + 0.045, 0.165)
             ryf = mix(0.17, 0.22 + 0.04 * flare, k) if wrap else 0.12
         row = []
@@ -713,7 +783,8 @@ def build_cloak(name, z_hem, mat, band_mat, flare=1.0, wrap=False, hood=False):
         wc2 = back * smooth(0.74, 0.46, p.z) * 0.9
         # the sides swing on their own; on a wrapping cloak they also ride on the arms higher up
         ws = lat * smooth(1.05, 0.55, p.z) * 0.8
-        warm = (lat * smooth(1.42, 1.3, p.z) * (1 - smooth(0.95, 0.8, p.z)) * 0.55) if wrap else 0.0
+        # the sides ride on the arms (a swinging arm carries the cloth with it instead of going through it)
+        warm = lat * smooth(1.42, 1.3, p.z) * (1 - smooth(0.95, 0.8, p.z)) * (0.55 if wrap else 0.4)
         # the front of a wrapping cloak: over the knees, like the coat skirt
         wf = (front * smooth(1.0, 0.55, p.z) * 0.8) if wrap else 0.0
         wch = top ** 1.5 * (1 - sidek)
@@ -722,17 +793,59 @@ def build_cloak(name, z_hem, mat, band_mat, flare=1.0, wrap=False, hood=False):
                 ('cloak_1', wc1), ('cloak_2', wc2), (f'cloak_S.{side}', ws), (f'skirt_F.{side}', wf)]
     names = [new_obj(name, mesh(0, rows), mat, ('func', rule), [('sub', 1), ('solid', 0.012, 1)]).name,
              new_obj(name + '_Band', mesh(rows - 2, rows, 0.004), band_mat, ('func', rule), [('sub', 1), ('solid', 0.006, 1)]).name]
+    own = list(names)
     if hood:
         # the hood, down: a soft roll behind the neck falling to a point between the shoulder blades
+        HOODS[name] = {'down': [], 'up': build_hood_up(name, mat, band_mat)}
+        names = HOODS[name]['down']
         path = [V((0.13 * math.cos(a), 0.02 + 0.17 * math.sin(a), 1.47 + 0.03 * math.sin(a))) for a in [0.05 + (math.pi - 0.1) * k / 11 for k in range(12)]]
         names.append(new_obj(name + '_HoodRoll', tube(path, [0.035, 0.05, 0.062, 0.07, 0.074, 0.076, 0.076, 0.074, 0.07, 0.062, 0.05, 0.035], n=12), mat, ('rigid', 'chest'), [('sub', 1)]).name)
         tail = [V((0, 0.19, 1.47)), V((0, 0.205, 1.40)), V((0, 0.21, 1.33)), V((0, 0.205, 1.27))]
         names.append(new_obj(name + '_HoodPoint', tube(tail, [0.075, 0.06, 0.035, 0.008], n=12, cap1=True, ry_scale=0.45, hint=V((1, 0, 0))), mat, ('rigid', 'chest'), [('sub', 1)]).name)
+        return own
     return names
+
+HOODS = {}
+def build_hood_up(name, mat, band_mat):
+    """the hood, up: a deep cowl round the head (room for the hair and ears inside), open in front round the
+    face, drawn back to a soft point at the top behind, falling over the shoulders into the collar, with a rolled
+    hem round the opening. The hat comes off when it goes up (the game hides it)."""
+    zs = [1.43, 1.47, 1.51, 1.55, 1.59, 1.63, 1.67, 1.70, 1.73, 1.76, 1.785, 1.81, 1.83, 1.845, 1.856, 1.862]
+    def open_half(z):     # half-angle of the face opening at the front
+        return math.radians(mix(22, 64, smooth(1.5, 1.6, z)) * (1 - smooth(1.72, 1.835, z)) + 1)
+    def dome(z, r):       # rounded over the top of the head
+        return r * math.sqrt(max(0.0, 1 - ((z - 1.70) / 0.163) ** 2)) if z > 1.70 else r
+    def radii(z):
+        rx = dome(z, mix(0.17, 0.114, smooth(1.43, 1.58, z)) + 0.004 * smooth(1.6, 1.7, z)) + 0.004
+        ryb = dome(z, mix(0.16, 0.132, smooth(1.43, 1.58, z))) + 0.004
+        ryf = dome(z, mix(0.15, 0.114, smooth(1.43, 1.58, z))) + 0.004
+        return rx, ryf, ryb
+    rings, nc = [], 40
+    for z in zs:
+        o = open_half(z); rx, ryf, ryb = radii(z)
+        ring = []
+        for j in range(nc + 1):
+            a = -math.pi / 2 + o + (TAU - 2 * o) * j / nc
+            ca, sa = math.cos(a), math.sin(a)
+            ry = ryf if sa < 0 else ryb
+            fold = 1 + 0.025 * math.sin(a * 7 + z * 40) * smooth(1.6, 1.45, z)
+            # the hood's point, falling at the back of the head
+            pk = 0.04 * smooth(1.66, 1.78, z) * (1 - smooth(1.8, 1.86, z)) * max(0.0, sa) ** 6
+            ring.append(V((rx * ca * fold, HC.y + ry * sa * fold + pk, z - 0.03 * max(0.0, sa) ** 6 * smooth(1.76, 1.84, z))))
+        rings.append(ring)
+    bm = loft(rings, False, False, False)
+    def rule(p):
+        k = smooth(1.53, 1.62, p.z)
+        return [('head', k), ('neck', (1 - k) * 0.6), ('chest', (1 - k) * 0.4)]
+    up = [new_obj(name + '_HoodUp', bm, mat, ('func', rule), [('sub', 1), ('solid', 0.012, 1)]).name]
+    edge = [r[0] for r in rings[2:]] [::-1] + [r[-1] for r in rings[2:]]
+    edge = [p + V((0, -0.004, 0)) for p in edge]
+    up.append(new_obj(name + '_HoodHem', tube(edge, 0.011, n=7), band_mat, ('func', rule), [('sub', 1)]).name)
+    return up
 
 CLOAKS = {
     'capelet': ['Cape', 'Collar'],
-    'cloak': build_cloak('Cloak_Long', 0.40, 'M_CloakRed', 'M_CloakBand', 1.0) + ['Collar'],
+    'cloak': build_cloak('Cloak_Long', 0.40, 'M_CloakRed', 'M_CloakBand', 1.0, hood=True) + ['Collar'],
     'mantle': build_cloak('Cloak_Mantle', 0.96, 'M_CloakOchre', 'M_LeatherDk', 0.4) + ['Collar'],
     'grand': build_cloak('Cloak_Grand', 0.34, 'M_CloakGrand', 'M_CloakBand', 1.2, wrap=True, hood=True) + ['Collar'],
 }
@@ -1014,8 +1127,15 @@ for k in CLOAKS:
         src = bpy.data.objects['Collar']; cp = src.copy(); cp.data = src.data.copy(); cp.name = f'Collar_{k}'
         for md in src.modifiers: pass
         bpy.context.collection.objects.link(cp); CLOAKS[k] = [n if n != 'Collar' else cp.name for n in CLOAKS[k]]
-body = join_named([ob for ob, _ in PARTS if ob.name not in cloak_names], 'Traveler')
+hood_names = {n for h in HOODS.values() for n in h['down'] + h['up']}
+body = join_named([ob for ob, _ in PARTS if ob.name not in cloak_names and ob.name not in HAT_NAMES and ob.name not in hood_names], 'Traveler')
 cloak_meshes = {k: join_named([bpy.data.objects[n] for n in v], f'Cloak_{k}') for k, v in CLOAKS.items()}
+cloak_meshes['__hat'] = join_named([bpy.data.objects[n] for n in HAT_NAMES], 'Hat')
+HOOD_KEY = {'Cloak_Long': 'cloak', 'Cloak_Grand': 'grand'}
+for nm, h in HOODS.items():
+    k = HOOD_KEY[nm]
+    cloak_meshes[f'__hd_{k}'] = join_named([bpy.data.objects[n] for n in h['down']], f'HoodDown_{k}')
+    cloak_meshes[f'__hu_{k}'] = join_named([bpy.data.objects[n] for n in h['up']], f'HoodUp_{k}')
 
 # vertex colour: baked ambient occlusion x dust toward the hem / boots
 def bake_vertex_ao(ob, rays=20, dist=0.35):
@@ -1045,11 +1165,31 @@ def bake_vertex_ao(ob, rays=20, dist=0.35):
 
 ao = bake_vertex_ao(body)
 col = body.data.color_attributes.new('Col', 'BYTE_COLOR', 'POINT')
+skin_i = [i for i, m in enumerate(body.data.materials) if m and m.name == 'M_Skin']
+skin_v = set()
+for pg in body.data.polygons:
+    if pg.material_index in skin_i and pg.center.z > 1.45: skin_v.update(pg.vertices)
+def face_tint(p):
+    """the colour in a face: lips, flushed cheeks and nose, shadowed sockets, a day's stubble round the jaw"""
+    t = V((1, 1, 1))
+    def mul(c, k): return V((mix(1, c[0], k), mix(1, c[1], k), mix(1, c[2], k)))
+    front = smooth(-0.02, -0.06, p.y)
+    lips = (gz(p.x, p.z, 0, 1.6195, 0.019, 0.005) + gz(p.x, p.z, 0, 1.6035, 0.017, 0.0055)) * front
+    t = mul((1.18, 0.78, 0.8), min(1, lips))
+    for s_ in (1, -1):
+        t = V((a * b for a, b in zip(t, mul((1.08, 0.92, 0.9), gz(p.x, p.z, s_ * 0.045, 1.655, 0.018, 0.016) * front))))
+        t = V((a * b for a, b in zip(t, mul((0.86, 0.84, 0.88), gz(p.x, p.z, s_ * 0.0315, 1.703, 0.016, 0.012) * front))))
+        t = V((a * b for a, b in zip(t, mul((1.06, 0.95, 0.95), gz(p.y, p.z, 0.014, 1.684, 0.02, 0.03) * smooth(0.068, 0.08, abs(p.x))))))
+    t = V((a * b for a, b in zip(t, mul((1.08, 0.94, 0.93), gz(p.x, p.z, 0, 1.652, 0.011, 0.012) * front))))
+    stub = smooth(1.64, 1.6, p.z) * (1 - min(1, lips * 2)) * smooth(-0.0, -0.05, p.y) * 0.8
+    t = V((a * b for a, b in zip(t, mul((0.84, 0.84, 0.86), stub))))
+    return t
 for v in body.data.vertices:
     z = v.co.z
     dust = smooth(0.75, 0.05, z) * 0.35
     a = ao[v.index]
     c = (a * (1 - dust) + dust * 0.82, a * (1 - dust) + dust * 0.72, a * (1 - dust) + dust * 0.55)
+    if v.index in skin_v: tt = face_tint(v.co); c = (c[0] * tt.x, c[1] * tt.y, c[2] * tt.z)
     col.data[v.index].color = (*c, 1.0)
 body.data.color_attributes.active_color = col
 
@@ -1501,13 +1641,28 @@ print('DONE')
 if 'closeup' in ARGS:
     if not scene.camera: setup_render()
     arm.data.pose_position = 'REST'
+    for o in bpy.data.objects:
+        if o.name.startswith(('HoodUp_', 'HoodDown_', 'Cloak_')) and o.name != 'Cloak_capelet': o.hide_render = True
+    for m in ('M_Skin',):
+        mt = MATS[m]; nt = mt.node_tree; b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+        vc = nt.nodes.new('ShaderNodeVertexColor'); vc.layer_name = 'Col'; mx = nt.nodes.new('ShaderNodeMix'); mx.data_type = 'RGBA'; mx.blend_type = 'MULTIPLY'
+        mx.inputs['Factor'].default_value = 1.0; mx.inputs['A'].default_value = b.inputs['Base Color'].default_value
+        nt.links.new(vc.outputs['Color'], mx.inputs['B']); nt.links.new(mx.outputs['Result'], b.inputs['Base Color'])
     cam = scene.camera
     scene.render.resolution_x = 640; scene.render.resolution_y = 640
     for tag, eye, tgt, lens in [('face', V((0.25, -0.75, 1.72)), V((0, 0, 1.67)), 70),
                                 ('face_side', V((0.75, -0.25, 1.70)), V((0, 0, 1.67)), 70),
                                 ('hand', V((0.75, -0.55, 0.85)), V((0.27, 0, 0.82)), 85),
-                                ('hand_back', V((0.75, 0.45, 0.85)), V((0.27, 0, 0.82)), 85)]:
+                                ('hand_back', V((0.75, 0.45, 0.85)), V((0.27, 0, 0.82)), 85),
+                                ('face_front', V((0.0, -0.8, 1.69)), V((0, 0, 1.675)), 85)]:
         cam.data.lens = lens
         look_at(cam, eye, tgt)
         scene.render.filepath = os.path.join(PREV, f'close_{tag}.png')
         bpy.ops.render.render(write_still=True)
+    # the hood up: the hat off, the grand cloak's hood raised
+    for o in bpy.data.objects:
+        if o.name in ('Hat', 'HoodUp_grand', 'Cloak_grand'): o.hide_render = o.name == 'Hat'
+        if o.name == 'Cloak_capelet': o.hide_render = True
+    for tag, eye in (('hood', V((0.35, -0.8, 1.72))), ('hood_side', V((0.85, -0.1, 1.72)))):
+        cam.data.lens = 60; look_at(cam, eye, V((0, 0.02, 1.68)))
+        scene.render.filepath = os.path.join(PREV, f'close_{tag}.png'); bpy.ops.render.render(write_still=True)

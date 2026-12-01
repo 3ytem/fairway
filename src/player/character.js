@@ -63,6 +63,12 @@ export class Character {
     this.cloakMeshes = {};
     for (const k of ['capelet', 'cloak', 'mantle', 'grand']) { const o = this.model.getObjectByName(`Cloak_${k}`); if (o) this.cloakMeshes[k] = o; }
     this.cloaks = [...Object.keys(this.cloakMeshes), 'none'];
+    // the hat (comes off when a hood goes up) and the hoods, down on the back or up over the head
+    this.hat = this.model.getObjectByName('Hat');
+    this.hoods = {};
+    for (const k of ['cloak', 'grand']) { const d = this.model.getObjectByName(`HoodDown_${k}`), u = this.model.getObjectByName(`HoodUp_${k}`); if (d && u) this.hoods[k] = { d, u }; }
+    this.hood = localStorage.getItem('fairway.hood') === '1';
+    this.hoodAnim = null; this.headHidden = false;
     this.dyes = JSON.parse(localStorage.getItem('fairway.dyes') || '{}');
     this.setCloak(localStorage.getItem('fairway.cloak') || 'capelet');
     for (const k of Object.keys(this.cloakMeshes)) if (this.dyes[k]) this.setDye(this.dyes[k], k);
@@ -117,7 +123,22 @@ export class Character {
     if (!this.cloaks.includes(name)) name = this.cloaks[0];
     this.cloak = name; localStorage.setItem('fairway.cloak', name);
     for (const [k, o] of Object.entries(this.cloakMeshes)) o.visible = k === name;
+    this.showHood();
   }
+  get hasHood() { return !!this.hoods[this.cloak]; }
+  // the hood's state shown: up or down on the worn cloak (none on the others), the hat off while it is up
+  showHood(up = this.hood && this.hasHood) {
+    for (const [k, h] of Object.entries(this.hoods)) { h.d.visible = k === this.cloak && !up; h.u.visible = k === this.cloak && up && !this.headHidden; h.u.scale.setScalar(1); }
+    if (this.hat) this.hat.visible = !up && !this.headHidden;
+  }
+  // H: the hand goes up behind the head, takes the hood and draws it up over (the hat comes off), or pushes it back
+  toggleHood() {
+    if (!this.hasHood || this.hoodAnim) return false;
+    this.hoodAnim = { t: 0, up: !this.hood, swapped: false };
+    return true;
+  }
+  // first-person (the map): the head and whatever is on it go
+  hideHead(on) { if (on !== this.headHidden) { this.headHidden = on; this.showHood(); } }
   // the coat skirt's front panels follow the thighs (fully when the knee comes forward, so the cloth lies over
   // it; partly when the leg swings back), lag a little, and are pushed back out of any obstacle plane
   updateSkirt(dt) {
@@ -335,6 +356,19 @@ export class Character {
     // foot IK: plant feet on slopes and steps
     if (!ctx.force && ctx.world && this.ikEnabled !== false && (ground || ctl.wadeDepth > 0)) this.footIK(ctl, ctx.world, sp, dt);
 
+    // the hood going up or down: the right hand reaches up behind the head, takes it, draws it over (or back)
+    if (this.hoodAnim) {
+      const A = this.hoodAnim; A.t += dt;
+      const sm = THREE.MathUtils.smoothstep, k = sm(A.t, 0, 0.32) * (1 - sm(A.t, 0.55, 0.85));
+      const pull = sm(A.t, 0.3, 0.52);
+      const back = A.up ? [-0.06, 1.8, -0.15] : [-0.05, 1.86, -0.02], over = A.up ? [-0.05, 1.86, -0.0] : [-0.06, 1.78, -0.17];
+      this.handIK.R = { local: back.map((v, i) => v + (over[i] - v) * pull), w: k, poleLocal: [-0.6, 1.4, -0.4] };
+      if (!A.swapped && A.t > 0.38) { A.swapped = true; this.hood = A.up; localStorage.setItem('fairway.hood', A.up ? '1' : '0'); this.showHood(); }
+      // the hood settles onto the head as it comes up (a quick ease rather than a pop)
+      const h = this.hoods[this.cloak];
+      if (h && A.swapped && A.up) h.u.scale.setScalar(0.9 + 0.1 * sm(A.t, 0.38, 0.6));
+      if (A.t > 0.85) { this.hoodAnim = null; this.handIK.R = null; this.showHood(); }
+    }
     // hands onto things (the wheel, the rail posts, the map) with arm IK
     this.root.updateMatrixWorld(true);
     for (const s of ['L', 'R']) {

@@ -344,6 +344,8 @@ async function start() {
     // trying on a cloak: a dip as it comes off the stand and goes round the shoulders, swapped at the bottom of it
     if (input.hit('KeyF') && canDo === 'dye') { hero.playOne('land', 0.5, 0.7); audio.shot('splash', { vol: 0.25, rate: 1.4 }); const dn = stand.name; setTimeout(() => hero.setDye(dn), 300); }
     else if (input.hit('KeyF') && canDo === 'cloak') { hero.playOne('land', 0.7, 0.9); audio.shot('cloth', { vol: 0.7 }); const nm = stand.name; setTimeout(() => hero.setCloak(nm), 260); }
+    // H: hood up / down (on a cloak that has one)
+    if (input.hit('KeyH') && mode === 'walk' && !mapScroll?.busy && !doorT && hero.toggleHood()) audio.shot('cloth', { vol: 0.6, rate: 1.1 });
     else if (input.hit('KeyF') && (canDo === 'enter' || canDo === 'exit')) {
       const go = () => { doorT = { t: 0, kind: canDo === 'enter' ? 'enter' : 'exit', house: door.house }; audio.shot('gear', { vol: 0.35, rate: 0.6 }); };
       if (canDo === 'enter') { const s = door.spot; walkTo = { at: () => s, yaw: () => s.yaw, done: go }; }

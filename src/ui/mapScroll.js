@@ -131,7 +131,7 @@ export class MapScroll {
     this.age = this.open ? (this.age || 0) + dt : 0;
     if (this.t >= T_READ && this.dir > 0) { this.dir = 0; this.open = true; this.onOpen?.(); }
     if (this.t <= 0 && this.dir < 0) {
-      this.dir = 0; this.open = false; this.hero.handIK.L = this.hero.handIK.R = null; this.group.visible = false; cam.manual = null; this.hero.model.visible = true; for (const m of HEAD_MATS) this.hero.fadeMaterial(m, 1); this.hero.drive = null; this.hero.lookEnabled = true; this.domCanvas.style.cursor = ''; return false;
+      this.dir = 0; this.open = false; this.hero.handIK.L = this.hero.handIK.R = null; this.group.visible = false; cam.manual = null; this.hero.model.visible = true; for (const m of HEAD_MATS) this.hero.fadeMaterial(m, 1); this.hero.hideHead?.(false); this.hero.drive = null; this.hero.lookEnabled = true; this.domCanvas.style.cursor = ''; return false;
     }
     if (this.dirty && this.ctl) {
       this.canvas = composeMap(this.base, this.view, this.ctl.pos.x, this.ctl.pos.z, this.ctl.yaw, this.pins, this.canvas, this.hover);
@@ -264,6 +264,7 @@ export class MapScroll {
     // the camera ends inside his head: the head (hat, hair, face, scarf, goggles) goes, his arms and hands stay
     const hd = cam.cam.position.distanceTo(W(0, 1.62, 0)), headA = THREE.MathUtils.clamp((hd - 0.3) / 0.25, 0, 1);
     for (const m of HEAD_MATS) H.fadeMaterial(m, headA);
+    H.hideHead?.(headA < 0.5);
     return true;
   }
 }
