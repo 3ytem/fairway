@@ -17,6 +17,9 @@ export class Input {
       if (!this.locked) return;
       this.mouseDX += e.movementX; this.mouseDY += e.movementY;
     });
+    // mouse buttons, while the mouse is captured: 'Mouse0' (left), 'Mouse2' (right)
+    addEventListener('mousedown', (e) => { if (!this.locked) return; const c = 'Mouse' + e.button; this.keys.add(c); this.pressed.add(c); });
+    addEventListener('mouseup', (e) => this.keys.delete('Mouse' + e.button));
     addEventListener('wheel', (e) => { this.wheel += Math.sign(e.deltaY); }, { passive: true });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas;

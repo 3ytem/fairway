@@ -52,6 +52,21 @@ export async function makeScorpions(asset, scene, world, audio) {
       if (!best) return; const a = Math.random() * 6.28;
       best.pos.set(P.x + Math.cos(a) * 14, 0, P.z + Math.sin(a) * 14); best.pos.y = G(best.pos.x, best.pos.z); best.nest = [best.pos.x, best.pos.z]; best.mode = 'wander';
     },
+    // a blow from the traveler: every scorpion within reach in front of them (within the arc) is knocked back
+    // and stunned; three good blows (fewer with a heavy one) and it is dead, sinking into the sand. Returns hits.
+    strike(P, dir, reach = 2.4, arc = 0.2, power = 1) {
+      let n = 0;
+      for (const s of list) {
+        if (!s.root.visible || s.mode === 'dead') continue;
+        const dx = s.pos.x - P.x, dz = s.pos.z - P.z, d = Math.hypot(dx, dz);
+        if (d > reach + s.scale * 0.8 || (dx * dir.x + dz * dir.z) / Math.max(d, 1e-3) < arc) continue;
+        n++; s.hp = (s.hp ?? 3) - power;
+        s.kb = { x: dx / Math.max(d, 1e-3) * 7 * power, z: dz / Math.max(d, 1e-3) * 7 * power };
+        s.mode = s.hp <= 0 ? 'dead' : 'stunned'; s.t = 0; s.atkT = 0;
+        audio?.shot('scorp_snap', { vol: 0.9, rate: 0.6 }); audio?.shot('scorp_hiss', { vol: 0.8, rate: 1.4 });
+      }
+      return n;
+    },
     update(dt, ctl, onFoot) {
       if (this.paused) return null;
       const P = ctl.pos;
@@ -59,10 +74,20 @@ export async function makeScorpions(asset, scene, world, audio) {
       for (const s of list) {
         const dx = P.x - s.pos.x, dz = P.z - s.pos.z, d = Math.hypot(dx, dz);
         const near = d < 350;
-        s.root.visible = near;
+        s.root.visible = near && !(s.mode === 'dead' && s.t > 3.5);
         if (!near) continue;
         s.t += dt; s.cool -= dt;
         const toP = Math.atan2(dx, dz);
+        // ---- struck: knocked back, stunned a moment, or dying (it sinks into the sand and comes back later)
+        if (s.kb) { s.pos.x += s.kb.x * dt; s.pos.z += s.kb.z * dt; s.kb.x *= Math.exp(-dt * 6); s.kb.z *= Math.exp(-dt * 6); if (Math.hypot(s.kb.x, s.kb.z) < 0.1) s.kb = null; }
+        if (s.mode === 'stunned') { if (s.t > 0.7) { s.mode = 'chase'; s.t = 0; } }
+        else if (s.mode === 'dead') {
+          s.root.rotation.z = Math.min(Math.PI * 0.9, s.t * 4);
+          s.root.position.set(s.pos.x, G(s.pos.x, s.pos.z) - Math.max(0, s.t - 1.2) * 0.8 + 0.3 * Math.min(1, s.t * 3), s.pos.z);
+          if (s.t > 3.5) { s.root.visible = false; }
+          if (s.t > 45) { s.mode = 'wander'; s.hp = 3; s.root.rotation.z = 0; s.pos.set(s.nest[0], 0, s.nest[1]); s.pos.y = G(s.pos.x, s.pos.z); }
+          continue;
+        }
         // ---- mind
         if (s.mode === 'wander') {
           if (!s.target || Math.hypot(s.target[0] - s.pos.x, s.target[1] - s.pos.z) < 2 || s.t > 9) {

@@ -20,6 +20,7 @@ import { MapScroll } from './ui/mapScroll.js';
 import { Ladder } from './player/ladder.js';
 import { Runes } from './player/runes.js';
 import { Tailor } from './ui/tailor.js';
+import { makeWeapons } from './player/weapons.js';
 import { SandKick } from './world/sandkick.js';
 import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
@@ -64,7 +65,7 @@ const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
 let world, post, clouds, reflection, airship;
-let walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0;
+let walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null;
 // inside a room the outside world is not drawn at all (the room is closed, and far away from it)
 const hiddenOut = [];
 function setWorldHidden(on) {
@@ -166,6 +167,7 @@ async function start() {
     const zc = world.meta.zones?.cloaks || [-40, -32], st = world.town.kit('Town_Tailor');
     if (st) { const y = world.groundHeight(zc[0] + 14, zc[1] + 2); st.position.set(zc[0] + 14, y, zc[1] + 2); st.rotation.y = 0; scene.add(st); tailorStall = { x: zc[0] + 14, y, z: zc[1] + 2, hx: 2.0, hz: 1.4 }; }
   }
+  weapons = await makeWeapons(asset, scene, world, hero, audio).catch((e) => { console.warn('weapons', e); return null; });
   reflHidden = [...world.noReflect, world.town?.group, world.town?.inner, world.worms?.body, world.worms?.head, world.worms?.sand].filter(Boolean);
   cam.collideHook = (f, p) => { airship?.cameraClip(f, p); world.town?.cameraClip(f, p); };
   scene.add(hero.root);
@@ -212,7 +214,7 @@ async function start() {
   const wind = new THREE.Vector3(1.4, 0, 0.5);
   const flags = { clouds: true, reflections: true };
   renderer.info.autoReset = false;
-  window.__fw = { ctl, cam, world, hero, get doorT() { return doorT; }, camera, post, clouds, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
+  window.__fw = { ctl, cam, world, hero, get doorT() { return doorT; }, get weapons() { return weapons; }, camera, post, clouds, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
   editor = new TerrainEditor({ world, camera, scene, cam, canvas });
   const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms(), dayNight, editor });
   dbgRef = dbg; window.__fw.editor = editor; window.__fw.dbg = dbg;
@@ -359,6 +361,9 @@ async function start() {
       const T = tailorStall, fz = T.z + T.hz + 0.7;
       if (Math.hypot(ctl.pos.x - T.x, ctl.pos.z - fz) < 2.4) canDo = 'tailor';
     }
+    // the weapon rack: F takes the one in front of you (or puts yours back)
+    const rackAt = !canDo && mode === 'walk' && ctl.grounded && !tailor?.open ? weapons?.near(ctl.pos) : null;
+    if (rackAt) canDo = 'weapon';
     const stand = !canDo && mode === 'walk' && ctl.grounded ? world.cloakStands?.near(ctl.pos) : null;
     if (stand && !stand.dye && stand.name !== hero.cloak) canDo = 'cloak';
     if (stand?.dye && hero.cloak !== 'none' && hero.dyes[hero.cloak] !== stand.name) canDo = 'dye';
@@ -370,8 +375,14 @@ async function start() {
     // trying on a cloak: a dip as it comes off the stand and goes round the shoulders, swapped at the bottom of it
     if (input.hit('KeyF') && canDo === 'dye') { hero.playOne('land', 0.5, 0.7); audio.shot('splash', { vol: 0.25, rate: 1.4 }); const dn = stand.name; setTimeout(() => hero.setDye(dn), 300); }
     else if (input.hit('KeyF') && canDo === 'cloak') { hero.playOne('land', 0.7, 0.9); audio.shot('cloth', { vol: 0.7 }); const nm = stand.name; setTimeout(() => hero.setCloak(nm), 260); }
+    // R draws the weapon or puts it away; the left mouse button strikes
+    if (weapons && mode === 'walk' && !mapScroll?.busy && !doorT && !tailor?.open) {
+      if (input.hit('KeyR')) weapons.toggleDraw();
+      if (input.hit('Mouse0') && input.locked) weapons.attack();
+    }
     // H: hood up / down (on a cloak that has one)
     if (input.hit('KeyH') && mode === 'walk' && !mapScroll?.busy && !doorT && hero.toggleHood()) audio.shot('cloth', { vol: 0.6, rate: 1.1 });
+    else if (input.hit('KeyF') && canDo === 'weapon') { const r = rackAt; walkTo = { at: () => r.spot, yaw: () => Math.PI, done: () => { hero.playOne('land', 0.5, 0.6); weapons.take(r.name); if (weapons.held) showToast(weapons.spec[weapons.held].name + ' - R to draw, click to strike', 4); } }; }
     else if (input.hit('KeyF') && canDo === 'tailor') { const T = tailorStall; walkTo = { at: () => new THREE.Vector3(T.x, T.y, T.z + T.hz + 0.7), yaw: () => Math.PI, done: () => tailor.show() }; }
     else if (input.hit('KeyF') && (canDo === 'enter' || canDo === 'exit')) {
       const go = () => { doorT = { t: 0, kind: canDo === 'enter' ? 'enter' : 'exit', house: door.house }; audio.shot('gear', { vol: 0.35, rate: 0.6 }); };
@@ -457,6 +468,7 @@ async function start() {
       const bx = ctl.pos.x - Math.sin(ctl.yaw) * 0.3, bz = ctl.pos.z - Math.cos(ctl.yaw) * 0.3;
       world.interact.splash(bx, bz, 0.5, 0.018 * Math.min(ctl.speed, 3));
     }
+    weapons?.update(dt, ctl, world.scorpions, (n, heavy) => { if (n) cam.shake = Math.max(cam.shake, heavy ? 0.9 : 0.5); });
     hero.runes?.update(dt, ctl, { hurt: hurtT, inWastes: world.worms?.W && world.worms.W.near < 1200, hunted: world.worms?.W.hunting });
     if (warnToldT > 0) warnToldT -= dt;
     hero.update(dt, ctl, { world: env, camYaw: cam.yaw, camPitch: cam.pitch, wind, force: mode === 'climb' ? ladder.ctx.force : null, forceTime: mode === 'climb' ? ladder.ctx.forceTime : undefined });
