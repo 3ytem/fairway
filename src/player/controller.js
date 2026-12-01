@@ -58,9 +58,11 @@ export class Controller {
     if (this.swimming && !wasSwim) this.events.push('enterSwim');
 
     // target speed
-    let top = this.run ? RUN : THREE.MathUtils.lerp(WALK, CROUCH, this.crouchK);
+    // runes sewn into the cloak change these (src/player/runes.js): speed, jump, swim, glide
+    const md = this.mods || {};
+    let top = (this.run ? RUN * (md.speed || 1) : THREE.MathUtils.lerp(WALK, CROUCH, this.crouchK));
     if (!this.swimming && this.wadeDepth > 0.25) top = Math.min(top, THREE.MathUtils.lerp(top, WADE, THREE.MathUtils.clamp((this.wadeDepth - 0.25) / 0.6, 0, 1)));
-    if (this.swimming) top = this.run ? SWIM * 1.5 : SWIM;
+    if (this.swimming) top = (this.run ? SWIM * 1.5 : SWIM) * (md.swim || 1);
     // uphill is slower, steep slopes refuse you
     const n = world.groundNormal(this.pos.x, this.pos.z, this.groundN);
     this.slope = Math.acos(THREE.MathUtils.clamp(n.y, -1, 1));
@@ -99,7 +101,7 @@ export class Controller {
     this.jumpBuf = input.hit('Space') ? 0.14 : Math.max(0, this.jumpBuf - dt);
     this.coyote = this.grounded ? 0.12 : Math.max(0, this.coyote - dt);
     if (this.jumpBuf > 0 && this.coyote > 0 && !this.swimming && this.wadeDepth < 0.7 && this.crouchK < 0.5) {
-      this.vel.y = JUMP_V; this.grounded = false; this.coyote = 0; this.jumpBuf = 0;
+      this.vel.y = JUMP_V * (md.jump || 1); this.grounded = false; this.coyote = 0; this.jumpBuf = 0;
       this.events.push('jump');
     }
 
@@ -115,6 +117,9 @@ export class Controller {
     } else if (!this.grounded) {
       const drag = this.wadeDepth > 0.2 ? 3.0 : 0.0;
       this.vel.y -= GRAV * dt; this.vel.y -= this.vel.y * drag * dt;
+      // gliding (the wind rune): holding jump while falling, the cloak catches the air
+      this.gliding = !!md.glide && this.vel.y < -1.5 && input.down('Space') && this.airT > 0.25;
+      if (this.gliding) { this.vel.y = Math.max(this.vel.y, -2.4); this.vel.y += (GRAV * 0.55) * dt; }
       this.airT += dt;
     }
     // horizontal move, with steep-slope blocking (the slope pushes you back)

@@ -18,6 +18,8 @@ import { makeWorms } from './world/worm.js';
 import { makeScorpions } from './world/scorpion.js';
 import { MapScroll } from './ui/mapScroll.js';
 import { Ladder } from './player/ladder.js';
+import { Runes } from './player/runes.js';
+import { Tailor } from './ui/tailor.js';
 import { SandKick } from './world/sandkick.js';
 import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
@@ -62,7 +64,7 @@ const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
 let world, post, clouds, reflection, airship;
-let walkTo = null, walkT = 0, doorT = null, reflHidden = [];
+let walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0;
 // inside a room the outside world is not drawn at all (the room is closed, and far away from it)
 const hiddenOut = [];
 function setWorldHidden(on) {
@@ -90,7 +92,8 @@ const env = {
   },
   waterSurface(x, z) { return world.town?.inside ? -1e9 : world.waterSurface(x, z); },
   groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); if (world.town?.floorAt(x, z, ctl.pos.y) != null) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
-  collide(pos, r) { airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r); },
+  collide(pos, r) { airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r);
+    if (tailorStall) { const T = tailorStall, dx = pos.x - T.x, dz = pos.z - T.z, ex = T.hx + r - Math.abs(dx), ez = T.hz + r - Math.abs(dz); if (ex > 0 && ez > 0) { if (ex < ez) pos.x = T.x + Math.sign(dx || 1) * (T.hx + r); else pos.z = T.z + Math.sign(dz || 1) * (T.hz + r); } } },
   surfaceAt(x, z) { if (onTimber() || world.town?.inside) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
 };
@@ -150,7 +153,19 @@ async function start() {
   world.scorpions = await makeScorpions(asset, scene, world, audio).catch((e) => { console.warn('scorpions', e); return null; });
   world.props = await makeProps(asset, scene, world).catch((e) => { console.warn('props', e); return null; });
   world.cloakStands = makeCloakStands(scene, world, hero.cloaks, DYES);
+  // runes sewn into the cloaks (and their gifts); the tailor who sews them
+  hero.runes = new Runes(hero); hero.runes.refresh();
+  hero.runes.onWarn = () => { audio.shot('gear', { vol: 0.35, rate: 0.45 }); if (!warnToldT) { showToast('Your Warning rune burns: something is hunting you.', 4); warnToldT = 20; } };
+  tailor = new Tailor(hero, hero.runes);
+  tailor.onOpen = () => document.exitPointerLock?.();
+  tailor.onClose = () => { input.lock(); tailorShut = performance.now(); };
+  tailor.onSew = (r) => audio.shot('cloth', { vol: 0.6, rate: r ? 1.5 : 0.9 });
+  addEventListener('keydown', (e) => { if ((e.code === 'Escape' || e.code === 'KeyF') && tailor.open) { e.preventDefault(); tailor.close(); } });
   world.town = await makeTown(asset, scene, world).catch((e) => { console.warn('town', e); return null; });
+  if (world.town) {
+    const zc = world.meta.zones?.cloaks || [-40, -32], st = world.town.kit('Town_Tailor');
+    if (st) { const y = world.groundHeight(zc[0] + 14, zc[1] + 2); st.position.set(zc[0] + 14, y, zc[1] + 2); st.rotation.y = 0; scene.add(st); tailorStall = { x: zc[0] + 14, y, z: zc[1] + 2, hx: 2.0, hz: 1.4 }; }
+  }
   reflHidden = [...world.noReflect, world.town?.group, world.town?.inner, world.worms?.body, world.worms?.head, world.worms?.sand].filter(Boolean);
   cam.collideHook = (f, p) => { airship?.cameraClip(f, p); world.town?.cameraClip(f, p); };
   scene.add(hero.root);
@@ -221,14 +236,18 @@ async function start() {
       hero.lampK = 0.15 + 4.0 * glow;
       const lb = hero.bone?.('lantern');
       if (lb) { lb.getWorldPosition(lampLight.position); lampLight.position.y -= 0.12; }
-      lampLight.intensity = 3.2 * glow * (mapScroll?.open ? 0.3 : 1);
+      const ember = hero.runes?.mods.ember;     // the ember rune: a warm glow about you, the lantern brighter
+      lampLight.intensity = (ember ? Math.max(0.9, 4.6 * glow) : 3.2 * glow) * (mapScroll?.open ? 0.3 : 1);
+      if (ember) hero.lampK = Math.max(hero.lampK, 0.15 + 5.5 * glow);
     }
     world.update(dt, camera.position, camera.getWorldDirection(_camDir), ctl.pos, camera);
     world.D.tickDeform?.(dt);      // craters and trenches the worms dig reach the GPU, and slowly fill in
     // ---- the sandworm
     if (world.worms) {
       const W = world.worms.W;
-      world.worms.update(dt, ctl.pos, mode === 'walk' && ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z) < 6);
+      // (the still rune: walking or creeping, the worm does not feel you)
+      const felt = !(hero.runes?.mods.still && !ctl.run && ctl.speed < 3);
+      world.worms.update(dt, ctl.pos, mode === 'walk' && felt && ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z) < 6);
       world.terrain.uniforms.uMound.value.copy(world.worms.mound);
       cam.quake = W.shake;
       if (W.swallowed && !swallow) {
@@ -242,7 +261,8 @@ async function start() {
       const hit = world.scorpions.update(dt, ctl, onFoot);
       if (hit && !dbg.fly) {
         // thrown by a claw or the sting
-        ctl.vel.x += hit.dir.x * 7.5 * hit.force; ctl.vel.z += hit.dir.z * 7.5 * hit.force; ctl.vel.y = 4.2 * hit.force;
+        const sk = 1 - 0.65 * (hero.runes?.mods.stone || 0);   // the stone rune keeps your feet
+        ctl.vel.x += hit.dir.x * 7.5 * hit.force * sk; ctl.vel.z += hit.dir.z * 7.5 * hit.force * sk; ctl.vel.y = 4.2 * hit.force * sk;
         ctl.grounded = false; ctl.airT = 0.2; cam.shake = Math.max(cam.shake, 1.2 * hit.force);
         hurtT = 0.6;
       }
@@ -334,6 +354,11 @@ async function start() {
       else if (onDeck && Math.hypot(hw.x - ctl.pos.x, hw.z - ctl.pos.z) < 1.3) canDo = 'helm';
     } else if (mode === 'pilot') canDo = 'leaveHelm';
     // a cloak stand within reach: F wears that cloak
+    // the tailor's stall: F to sit down at the table and sew runes
+    if (!canDo && mode === 'walk' && ctl.grounded && tailorStall && !tailor?.open && performance.now() - tailorShut > 600) {
+      const T = tailorStall, fz = T.z + T.hz + 0.7;
+      if (Math.hypot(ctl.pos.x - T.x, ctl.pos.z - fz) < 2.4) canDo = 'tailor';
+    }
     const stand = !canDo && mode === 'walk' && ctl.grounded ? world.cloakStands?.near(ctl.pos) : null;
     if (stand && !stand.dye && stand.name !== hero.cloak) canDo = 'cloak';
     if (stand?.dye && hero.cloak !== 'none' && hero.dyes[hero.cloak] !== stand.name) canDo = 'dye';
@@ -347,6 +372,7 @@ async function start() {
     else if (input.hit('KeyF') && canDo === 'cloak') { hero.playOne('land', 0.7, 0.9); audio.shot('cloth', { vol: 0.7 }); const nm = stand.name; setTimeout(() => hero.setCloak(nm), 260); }
     // H: hood up / down (on a cloak that has one)
     if (input.hit('KeyH') && mode === 'walk' && !mapScroll?.busy && !doorT && hero.toggleHood()) audio.shot('cloth', { vol: 0.6, rate: 1.1 });
+    else if (input.hit('KeyF') && canDo === 'tailor') { const T = tailorStall; walkTo = { at: () => new THREE.Vector3(T.x, T.y, T.z + T.hz + 0.7), yaw: () => Math.PI, done: () => tailor.show() }; }
     else if (input.hit('KeyF') && (canDo === 'enter' || canDo === 'exit')) {
       const go = () => { doorT = { t: 0, kind: canDo === 'enter' ? 'enter' : 'exit', house: door.house }; audio.shot('gear', { vol: 0.35, rate: 0.6 }); };
       if (canDo === 'enter') { const s = door.spot; walkTo = { at: () => s, yaw: () => s.yaw, done: go }; }
@@ -414,7 +440,7 @@ async function start() {
       const ax = input.axis();
       if (mapScroll?.open && (Math.abs(ax.x) + Math.abs(ax.y) > 0 || input.hit('Space'))) { mapScroll.close(); input.lock(); }
       if (walkTo || doorT) { if (walkTo) { ctl.pos.y = env.groundHeight(ctl.pos.x, ctl.pos.z); ctl.grounded = true; } }
-      else ctl.update(dt, mapScroll?.busy ? stillInput : input, cam, env);
+      else { ctl.mods = hero.runes?.mods; ctl.update(dt, mapScroll?.busy || tailor?.open ? stillInput : input, cam, env); }
     }
     mapScroll?.update(dt, input, cam);
     for (const e of ctl.events) {
@@ -431,6 +457,8 @@ async function start() {
       const bx = ctl.pos.x - Math.sin(ctl.yaw) * 0.3, bz = ctl.pos.z - Math.cos(ctl.yaw) * 0.3;
       world.interact.splash(bx, bz, 0.5, 0.018 * Math.min(ctl.speed, 3));
     }
+    hero.runes?.update(dt, ctl, { hurt: hurtT, inWastes: world.worms?.W && world.worms.W.near < 1200, hunted: world.worms?.W.hunting });
+    if (warnToldT > 0) warnToldT -= dt;
     hero.update(dt, ctl, { world: env, camYaw: cam.yaw, camPitch: cam.pitch, wind, force: mode === 'climb' ? ladder.ctx.force : null, forceTime: mode === 'climb' ? ladder.ctx.forceTime : undefined });
     // below decks the camera comes in close (the hold is narrow); it goes back out on deck
     if (airship) {
@@ -438,7 +466,7 @@ async function start() {
       if (hold && !cam.holdDist) { cam.holdDist = cam.distT; cam.distT = Math.min(cam.distT, 2.3); }
       else if (!hold && cam.holdDist) { cam.distT = cam.holdDist; cam.holdDist = 0; }
     }
-    cam.update(dt, mapScroll?.busy ? stillInput : input, ctl, env);
+    cam.update(dt, mapScroll?.busy || tailor?.open ? stillInput : input, ctl, env);
     world.interact.update(dt, ctl.pos);
     sandKick.update(dt, (x, z) => world.groundHeight(x, z));
     world.town?.update(dt, ctl.pos, THREE.MathUtils.smoothstep(-dayNight.elev, -0.02, 0.09));

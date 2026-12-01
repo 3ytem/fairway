@@ -324,6 +324,8 @@ export async function makeTown(asset, scene, world) {
 
   return {
     group, inner, houses: things, rooms, INT_Y, center: [cx, cz], y0,
+    // a piece of the kit, to stand somewhere else (the tailor's stall by the cloak stands)
+    kit: (name) => src[name]?.clone(true),
     get inside() { return room; },
     get from() { return from; },
     // while the traveler walks through a doorway the house does not push them back out

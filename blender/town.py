@@ -719,6 +719,42 @@ def stall(name, cloth):
     ps.append(sphere(f'{P}_Sack', (w / 2 + 0.35, 0.2, 0.35), 0.32, M['straw'], (1, 0.9, 1.2)))
     ps.append(box(f'{P}_Crate', (-w / 2 - 0.35, 0.2, 0.3), (0.55, 0.55, 0.55), M['timber_lt'], 0.02))
     ob = join(ps, P); FOOT[P] = {'half': [w / 2 + 0.3, d / 2], 'top': 3}
+def tailor():
+    """the tailor's stall: a green-and-cream awning over a table of cloth bolts, spools, scissors and a
+    pincushion, a dress form wearing a cloak with a glowing rune sewn on, a rail of hanging cloaks, and a
+    hanging sign with a needle and thread"""
+    P = 'Town_Tailor'; w, d = 3.2, 2.0
+    ps = [box(f'{P}_Table', (0, 0, 0.85), (w, d * 0.6, 0.08), M['timber_lt'], 0.01), box(f'{P}_Front', (0, -d * 0.3, 0.45), (w, 0.05, 0.8), M['timber'], 0.0)]
+    for sx in (-1, 1):
+        for sy in (-1, 1): ps.append(box(f'{P}_Post{sx}{sy}', (sx * (w / 2 - 0.05), sy * (d / 2 - 0.05), 1.2 if sy < 0 else 1.45), (0.09, 0.09, 2.4 if sy < 0 else 2.9), M['timber'], 0.0))
+    for k in range(6):
+        x0, x1 = -w / 2 - 0.1 + (w + 0.2) * k / 6, -w / 2 - 0.1 + (w + 0.2) * (k + 1) / 6
+        ps.append(poly(f'{P}_Awn{k}', [V((x0, -d / 2 - 0.3, 2.35)), V((x1, -d / 2 - 0.3, 2.35)), V((x1, d / 2 + 0.1, 2.9)), V((x0, d / 2 + 0.1, 2.9))], M['cloth3'] if k % 2 else M['cloth2'], 0.02, V((0, 0, 1))))
+        ps.append(poly(f'{P}_AwnV{k}', [V((x0, -d / 2 - 0.3, 2.35)), V((x1, -d / 2 - 0.3, 2.35)), V(((x0 + x1) / 2, -d / 2 - 0.3, 2.1))], M['cloth3'] if k % 2 else M['cloth2'], 0.02, V((0, -1, 0))))
+    # bolts of cloth lying on the table, spools, scissors, a pincushion
+    for k, (x, m_) in enumerate(((-1.2, M['cloth']), (-0.85, M['banner']), (-0.5, M['cloth3']), (-0.15, M['sh_blue']), (0.2, M['cloth2']))):
+        ps.append(cyl(f'{P}_Bolt{k}', (x, 0.0, 0.98), 0.12, 0.85, m_, 10, axis='Y'))
+    for k in range(5): ps.append(cyl(f'{P}_Spool{k}', (0.6 + (k % 3) * 0.16, -0.15 + (k // 3) * 0.18, 0.95), 0.04, 0.12, [M['flower'], M['flower2'], M['sh_blue'], M['cloth3'], M['cloth2']][k], 8))
+    for s_ in (-1, 1): ps.append(beam(f'{P}_Scissor{s_}', (1.1, 0.15, 0.9), (1.1 + 0.22, 0.15 + s_ * 0.05, 0.9), 0.025, 0.01, V((0, 0, 1)), M['iron']))
+    ps.append(sphere(f'{P}_Pins', (1.2, -0.15, 0.94), 0.07, M['cloth'], (1, 1, 0.6)))
+    # the dress form, wearing a cloak with a rune on it
+    fx = w / 2 + 0.7
+    ps += [cyl(f'{P}_FormFoot', (fx, -0.2, 0.05), 0.25, 0.08, M['timber'], 10), cyl(f'{P}_FormPole', (fx, -0.2, 0.6), 0.03, 1.1, M['timber'], 6),
+           sphere(f'{P}_FormBody', (fx, -0.2, 1.35), 0.2, M['crock'], (1.0, 0.75, 1.5), 10, 7), cyl(f'{P}_FormNeck', (fx, -0.2, 1.68), 0.05, 0.12, M['timber'], 6)]
+    ps.append(cyl(f'{P}_FormCloak', (fx, -0.2, 1.15), 0.3, 0.9, M['cloth'], 12, r2=0.18))
+    ps.append(cyl(f'{P}_FormRune', (fx, -0.48, 1.2), 0.07, 0.01, M['lampglass'], 10, axis='Y'))
+    # a rail of cloaks behind
+    ps.append(cyl(f'{P}_Rail', (0, d / 2 + 0.25, 1.9), 0.025, w, M['iron'], 6, axis='X'))
+    for k, m_ in enumerate((M['cloth'], M['sh_green'], M['cloth2'], M['banner'], M['sh_blue'])):
+        x = -w / 2 + 0.4 + k * (w - 0.8) / 4
+        ps.append(poly(f'{P}_Hang{k}', [V((x - 0.22, d / 2 + 0.25, 1.88)), V((x + 0.22, d / 2 + 0.25, 1.88)), V((x + 0.3, d / 2 + 0.27, 0.75)), V((x - 0.3, d / 2 + 0.27, 0.75))], m_, 0.02, V((0, 1, 0))))
+    # the sign: a needle and thread on a board
+    sx_ = -w / 2 - 0.05
+    ps.append(beam(f'{P}_SignArm', (sx_, -d / 2 - 0.05, 2.3), (sx_ - 0.9, -d / 2 - 0.05, 2.3), 0.05, 0.05, V((0, 0, 1)), M['iron']))
+    ps.append(box(f'{P}_SignBoard', (sx_ - 0.6, -d / 2 - 0.05, 1.95), (0.6, 0.05, 0.45), M['timber_lt'], 0.0))
+    ps.append(beam(f'{P}_Needle', (sx_ - 0.8, -d / 2 - 0.09, 1.8), (sx_ - 0.4, -d / 2 - 0.09, 2.1), 0.03, 0.01, V((0, -1, 0)), M['iron']))
+    ps.append(tube(f'{P}_Thread', [V((sx_ - 0.42 - 0.1 * math.sin(t * 6), -d / 2 - 0.1, 2.08 - t * 0.3 + 0.06 * math.cos(t * 9))) for t in [k / 10 for k in range(11)]], 0.008, M['flower']))
+    ob = join(ps, P); FOOT[P] = {'half': [w / 2 + 0.2, d / 2 + 0.3], 'top': 3}
 def lamppost():
     P = 'Town_LampPost'
     ps = [cyl(f'{P}_Base', (0, 0, 0.2), 0.22, 0.4, M['iron'], 8, r2=0.14), cyl(f'{P}_Post', (0, 0, 2.0), 0.07, 3.6, M['iron'], 8),
@@ -969,7 +1005,7 @@ townhouse('Town_House_C', M['pl_rose'], M['sh_blue'], 'pretzel', roof=M['slate']
 townhouse('Town_House3', M['pl_white'], M['sh_red'], 'key', storeys=3)
 townhouse('Town_House3_B', M['pl_ochre'], M['sh_green'], 'mug', storeys=3, roof=M['tiles2'])
 townhouse('Town_Bakery', M['pl_cream'], M['sh_blue'], 'pretzel', roof=M['tiles'], bakery=True)
-clocktower(); wall_segment(); wall_tower(); gatehouse(); stall('Town_Stall', M['cloth']); stall('Town_Stall_G', M['cloth3']); lamppost(); cart(); paving()
+clocktower(); wall_segment(); wall_tower(); gatehouse(); stall('Town_Stall', M['cloth']); stall('Town_Stall_G', M['cloth3']); lamppost(); cart(); paving(); tailor()
 tavern('Town_Tavern', M['pl_ochre'], M['sh_red'])
 turret('Town_Turret', M['pl_cream'], M['sh_blue'])
 well(); fountain()

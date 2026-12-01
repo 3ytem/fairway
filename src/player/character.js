@@ -124,6 +124,7 @@ export class Character {
     this.cloak = name; localStorage.setItem('fairway.cloak', name);
     for (const [k, o] of Object.entries(this.cloakMeshes)) o.visible = k === name;
     this.showHood();
+    this.runes?.refresh();
   }
   get hasHood() { return !!this.hoods[this.cloak]; }
   // the hood's state shown: up or down on the worn cloak (none on the others), the hat off while it is up
