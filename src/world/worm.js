@@ -8,7 +8,7 @@ import { TERRAIN_SAMPLE_GLSL } from './waves.js';
 // sand, rears up a hundred metres with its jaws thrown open, and arcs over, three hundred metres of
 // ringed body pouring out of the ground after it, before it dives again.
 //
-// The head is a Blender model (blender/sandworm.py); the body is a ringed tube drawn on the GPU along the
+// The head is a Blender model (blender/sandworm3.py); the body is a ringed tube drawn on the GPU along the
 // path the head has travelled (a 1 m-spaced trail in a data texture).
 const SCALE = 2.3;                                   // the head model is built for an 11 m body: this one is 25 m thick
 const BODY_L = 560, BODY_R = 11 * SCALE, TRAIL_N = 1024, HEAD_BACK = 12 * SCALE;   // body starts 12 m behind the jaw hinge
@@ -79,39 +79,77 @@ void main() {
 }`;
 
 // sand thrown up by the worm: big soft billboards that rise, spread and settle
-// a negative size marks a clump (a lump of wet sand thrown out: small, dense, it does not spread)
+// sand thrown up by the worm, three kinds (iT): 0 dust (soft round puffs that billow, swell and fade, shaded
+// as little volumes lit by the sun and melting into the ground where they touch it), 1 clumps (small dense
+// lumps that fly and burst where they land), 2 streams (falling sand: streaks stretched along their motion)
 const SAND_VS = /* glsl */ `
-attribute vec4 iP; attribute vec4 iV;   // pos, age 0..1 | vel, size
-varying vec2 vUv; varying float vA; varying vec3 vW; varying float vClump; varying float vSeed; varying float vAge;
+${TERRAIN_SAMPLE_GLSL}
+attribute vec4 iP; attribute vec4 iV; attribute float iT;   // pos, age 0..1 | vel, size | kind
+varying vec2 vUv; varying float vA; varying vec3 vW; varying float vKind; varying float vSeed; varying float vAge; varying float vSize; varying float vGround;
 void main() {
-  float age = iP.w; vClump = iV.w < 0.0 ? 1.0 : 0.0;
-  float size = abs(iV.w) * (vClump > 0.5 ? 1.0 : 0.5 + age * 1.6);
+  float age = iP.w; vKind = iT; vAge = age;
+  float size = iV.w * (iT > 0.5 ? 1.0 : 0.45 + age * 1.7);
   vSeed = fract(float(gl_InstanceID) * 0.6180339);
-  float rot = vSeed * 6.2831853 + age * (vSeed - 0.5) * 2.0;
-  vec2 q = mat2(cos(rot), sin(rot), -sin(rot), cos(rot)) * position.xy;
   vec3 r = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), u = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-  vec3 p = iP.xyz + (r * q.x + u * q.y) * size;
-  vUv = position.xy; vAge = age; vA = age < 0.0 ? 0.0 : (1.0 - age) * smoothstep(0.0, 0.05, age); vW = p;
+  vec2 q = position.xy;
+  vec3 ax = r, ay = u;
+  if (iT > 1.5) {
+    // a streak: long along its velocity (as seen), thin across it
+    vec3 v = iV.xyz; vec2 vs = vec2(dot(v, r), dot(v, u)); float sp = length(vs);
+    vec2 dir = sp > 1e-3 ? vs / sp : vec2(0.0, 1.0);
+    ay = r * dir.x + u * dir.y; ax = r * -dir.y + u * dir.x;
+    q = vec2(q.x * 0.5, q.y * (1.0 + sp * 0.16));
+  } else {
+    float rot = vSeed * 6.2831853 + age * (vSeed - 0.5) * 1.5;
+    q = mat2(cos(rot), sin(rot), -sin(rot), cos(rot)) * q;
+  }
+  vec3 p = iP.xyz + (ax * q.x + ay * q.y) * size;
+  vUv = position.xy; vSize = size;
+  vA = age < 0.0 ? 0.0 : (1.0 - age) * smoothstep(0.0, 0.05, age);
+  vW = p; vGround = terrainH(p.xz);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 const SAND_FS = /* glsl */ `
 ${ATM_GLSL}
-varying vec2 vUv; varying float vA; varying vec3 vW; varying float vClump; varying float vSeed; varying float vAge;
+varying vec2 vUv; varying float vA; varying vec3 vW; varying float vKind; varying float vSeed; varying float vAge; varying float vSize; varying float vGround;
 float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
 void main() {
   vec2 uv = vUv;
-  // billowing: the edge of each puff is torn by noise that churns as it ages
-  float n = vn(uv * 2.3 + vSeed * 17.0 + vAge * 0.8) * 0.6 + vn(uv * 5.1 - vSeed * 9.0 - vAge * 1.3) * 0.4;
-  float d = length(uv) + (n - 0.5) * (vClump > 0.5 ? 0.25 : 0.7);
-  float a = vClump > 0.5 ? (1.0 - smoothstep(0.55, 0.75, d)) * vA * 0.95 : (1.0 - smoothstep(0.1, 1.0, d)) * vA * 0.6;
+  float n = vn(uv * 2.1 + vSeed * 17.0 + vAge * 0.9) * 0.55 + vn(uv * 4.7 - vSeed * 9.0 - vAge * 1.4) * 0.3 + vn(uv * 11.0 + vSeed * 3.0) * 0.15;
+  vec3 sunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+  vec3 sandLo = vec3(0.50, 0.34, 0.20), sandHi = vec3(0.86, 0.68, 0.46);
+  sandHi *= 0.92 + 0.16 * vSeed;
+  float a; vec3 c;
+  vec3 sky = skyColor(vec3(0.0, 1.0, 0.0));
+  if (vKind < 0.5) {
+    // a puff: a soft ball with a torn, churning edge, lit as a volume (bright on the sun side, deep in the core)
+    float d = length(uv) + (n - 0.5) * 0.55;
+    a = (1.0 - smoothstep(0.2, 1.0, d)) * vA * 0.62;
+    vec3 N = normalize(vec3(uv * 1.1 + (n - 0.5) * 0.6, sqrt(max(0.0, 1.0 - dot(uv, uv))) + 0.3));
+    float lit = clamp(dot(N, sunV) * 0.5 + 0.5, 0.0, 1.0);
+    float core = 1.0 - smoothstep(0.0, 0.8, length(uv));
+    c = mix(sandLo, sandHi, lit) * (uSunColor * (0.08 + 0.3 * lit) + sky * (0.55 - 0.2 * core));
+    // transmitted sun at the thin edges against the light
+    c += sandHi * uSunColor * 0.12 * (1.0 - core) * pow(max(0.0, -dot(sunV, vec3(0.0, 0.0, 1.0))), 2.0);
+  } else if (vKind < 1.5) {
+    float d = length(uv) + (n - 0.5) * 0.3;
+    a = (1.0 - smoothstep(0.5, 0.72, d)) * vA * 0.97;
+    vec3 N = normalize(vec3(uv, sqrt(max(0.0, 1.0 - dot(uv, uv)))));
+    float lit = clamp(dot(N, sunV), 0.0, 1.0);
+    c = mix(vec3(0.24, 0.16, 0.09), vec3(0.62, 0.46, 0.29), lit * 0.8 + n * 0.2) * (uSunColor * 0.35 * lit + sky * 0.45);
+  } else {
+    // a falling stream: dense down its middle, fraying at the sides, flecked with grains
+    float across = abs(uv.x) + (n - 0.5) * 0.35;
+    float grains = step(0.82, h21(floor(vec2(uv.x * 6.0, uv.y * 22.0 - vAge * 60.0)) + vSeed));
+    a = (1.0 - smoothstep(0.15, 0.75, across)) * (1.0 - smoothstep(0.7, 1.0, abs(uv.y))) * vA * (0.55 + 0.3 * grains);
+    float lit = 0.6 + 0.4 * n;
+    c = mix(sandLo, sandHi, lit) * (uSunColor * 0.28 + sky * 0.5);
+  }
+  // melt into the ground rather than cut a hard line where it meets it
+  a *= smoothstep(0.0, 0.8 + vSize * 0.25, vW.y - vGround + 0.3);
   if (a < 0.004) discard;
-  // lit from above, shadowed beneath; clumps darker and damp
-  float lit = clamp(0.55 + 0.45 * uv.y + (n - 0.5) * 0.5, 0.0, 1.0);
-  vec3 sand = mix(vec3(0.58, 0.40, 0.24), vec3(0.80, 0.61, 0.40), lit);
-  if (vClump > 0.5) sand = mix(vec3(0.33, 0.22, 0.13), vec3(0.55, 0.39, 0.24), lit);
-  vec3 c = sand * (uSunColor * (0.18 + 0.22 * lit) + skyColor(vec3(0.0, 1.0, 0.0)) * 0.7);
   gl_FragColor = vec4(applyAtmos(c, vW) * a, a);
 }`;
 
@@ -119,15 +157,17 @@ export async function makeWorms(asset, scene, world, audio) {
   const grounds = world.meta2?.wormGrounds || [];
   if (!grounds.length) return null;
   const gltf = await new GLTFLoader().loadAsync(asset('models/sandworm_head.glb'));
-  const head = gltf.scene.getObjectByName('Worm_Head');
-  const jawU = gltf.scene.getObjectByName('Worm_Jaw_Upper'), jawL = gltf.scene.getObjectByName('Worm_Jaw_Lower');
+  // one head mesh (blender/sandworm3.py); the mouth opens by two morph targets, Half and Open
+  const morphs = [];
   gltf.scene.traverse((c) => {
     if (!c.isMesh) return;
     c.frustumCulled = false; c.castShadow = true;
+    if (c.morphTargetDictionary) morphs.push(c);
     const m = c.material;
     if (m.isMeshStandardMaterial && !m.userData.fw) {
       m.userData.fw = true; m.side = THREE.DoubleSide;
-      if (/throat|flesh|gum/i.test(m.name)) { m.roughness = 0.85; m.envMapIntensity = 0.15; }
+      m.vertexColors = true; m.envMapIntensity = 0.3;
+      if (/eye/i.test(m.name)) { m.vertexColors = false; m.roughness = 0.1; m.envMapIntensity = 1; }
       patchMaterial(m, world.D.textures.bake, world.D.half, { key: 'worm', aoStrength: '0.0', noBake: true });
     }
   });
@@ -156,13 +196,15 @@ export async function makeWorms(asset, scene, world, audio) {
   for (let i = 0; i < SN; i++) sP[i * 4 + 3] = -1;
   const sPA = new THREE.InstancedBufferAttribute(sP, 4), sVA = new THREE.InstancedBufferAttribute(sV, 4);
   sPA.setUsage(THREE.DynamicDrawUsage); sVA.setUsage(THREE.DynamicDrawUsage);
-  sg.setAttribute('iP', sPA); sg.setAttribute('iV', sVA); sg.instanceCount = SN;
-  const sand = new THREE.Mesh(sg, new THREE.ShaderMaterial({ uniforms: atmUniforms(), vertexShader: SAND_VS, fragmentShader: SAND_FS, transparent: true, depthWrite: false,
+  const sT = new Float32Array(SN), sTA = new THREE.InstancedBufferAttribute(sT, 1); sTA.setUsage(THREE.DynamicDrawUsage);
+  sg.setAttribute('iP', sPA); sg.setAttribute('iV', sVA); sg.setAttribute('iT', sTA); sg.instanceCount = SN;
+  const sand = new THREE.Mesh(sg, new THREE.ShaderMaterial({ uniforms: { ...atmUniforms(), ...world.D.uniforms }, vertexShader: SAND_VS, fragmentShader: SAND_FS, transparent: true, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
   sand.frustumCulled = false; sand.renderOrder = 28; scene.add(sand);
   let sI = 0; const sLife = new Float32Array(SN), sGrav = new Float32Array(SN), sDrag = new Float32Array(SN);
   // g: how much gravity pulls it (dust 0.1, a spray 0.5, clumps and pouring sand 1), drag: how fast the air slows it
-  const emit = (x, y, z, vx, vy, vz, size, life, g = 0.6, drag = 0.6) => { const i = sI; sI = (sI + 1) % SN; sP.set([x, y, z, 0], i * 4); sV.set([vx, vy, vz, size], i * 4); sLife[i] = life; sGrav[i] = g; sDrag[i] = drag; };
+  // size < 0 = a clump; kind 2 = a falling stream
+  const emit = (x, y, z, vx, vy, vz, size, life, g = 0.6, drag = 0.6, kind = 0) => { const i = sI; sI = (sI + 1) % SN; sP.set([x, y, z, 0], i * 4); sV.set([vx, vy, vz, Math.abs(size)], i * 4); sT[i] = size < 0 ? 1 : kind; sLife[i] = life; sGrav[i] = g; sDrag[i] = drag; };
 
   // an eruption of sand at (x, y, z): a wall of dust rolling out along the ground, a column thrown up after the
   // body, sprays, and clumps that arc out and burst where they land
@@ -247,7 +289,7 @@ export async function makeWorms(asset, scene, world, audio) {
       }
       // the head: from the collar to the jaws
       const f = new THREE.Vector3(1, 0, 0).applyQuaternion(headRoot.quaternion);
-      push(trailAt(HEAD_BACK), W.pos.clone().addScaledVector(f, 8 * SCALE), BODY_R * 1.05);
+      push(trailAt(HEAD_BACK), W.pos.clone().addScaledVector(f, 12 * SCALE), BODY_R * 1.05);
       return hit;
     },
     update(dt, player, playerOnFoot) {
@@ -323,8 +365,8 @@ export async function makeWorms(asset, scene, world, audio) {
         if (!W.roared && B.t > r1 - 0.4) { W.roared = true; audio?.shot('worm_roar', { vol: Math.max(0.5, 1.4 - dP / 1200), rate: 0.78 + Math.random() * 0.08 }); }
         // sand pours from its jaws while it hangs there
         if (B.t > r1 * 0.7 && B.t < r2 + 0.5) for (let q = 0; q < 3; q++) {
-          const hp = headRoot.localToWorld(new THREE.Vector3((6 + Math.random() * 6) * SCALE, (Math.random() - 0.6) * 5 * SCALE, (Math.random() - 0.5) * 7 * SCALE));
-          emit(hp.x, hp.y, hp.z, (Math.random() - 0.5) * 2, -2, (Math.random() - 0.5) * 2, 1.5 + Math.random() * 2.5, 4, 1.0, 0.15);
+          const hp = headRoot.localToWorld(new THREE.Vector3((8 + Math.random() * 5) * SCALE, (Math.random() - 0.6) * 5 * SCALE, (Math.random() - 0.5) * 7 * SCALE));
+          emit(hp.x, hp.y, hp.z, (Math.random() - 0.5) * 2, -2, (Math.random() - 0.5) * 2, 1.0 + Math.random() * 1.5, 4, 1.0, 0.15, 2);
         }
         if (B.t >= r3) { W.mode = 'cruise'; W.cool = 22 + Math.random() * 25; W.depth = 60; W.speed = 46; }   // and the rest of it pours back into the ground after the head
       }
@@ -350,8 +392,8 @@ export async function makeWorms(asset, scene, world, audio) {
       const upv = Math.abs(fwd.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
       const zx = new THREE.Vector3().crossVectors(fwd, upv).normalize(), yx = new THREE.Vector3().crossVectors(zx, fwd);
       headRoot.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(fwd, yx, zx));
-      if (jawU) jawU.rotation.z = THREE.MathUtils.degToRad(50) * W.jaw;     // Blender Y hinge -> three -Z
-      if (jawL) jawL.rotation.z = -THREE.MathUtils.degToRad(38) * W.jaw;
+      { const k = W.jaw, half = k <= 0.5 ? 2 * k : 2 - 2 * k, open = Math.max(0, 2 * k - 1);
+        for (const m of morphs) { const D = m.morphTargetDictionary; m.morphTargetInfluences[D.Half] = half; m.morphTargetInfluences[D.Open] = open; } }
       // ---- the mound that rolls over the dunes when it swims shallow
       const gH = G(W.pos.x, W.pos.z), under = gH - W.pos.y;
       W.mound.set(W.pos.x, W.pos.z, W.mode === 'cruise' ? 5 * (1 - THREE.MathUtils.smoothstep(under, 30, 50)) : 0, 42);
@@ -372,7 +414,7 @@ export async function makeWorms(asset, scene, world, audio) {
           const an = (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 1.2), t2 = b.clone().sub(a).normalize();
           const up = Math.abs(t2.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0), bb = new THREE.Vector3().crossVectors(t2, up).normalize(), nn = new THREE.Vector3().crossVectors(bb, t2);
           const p = a.clone().addScaledVector(nn, Math.cos(an) * BODY_R).addScaledVector(bb, Math.sin(an) * BODY_R);
-          emit(p.x, p.y, p.z, bb.x * Math.sin(an) * 3, -1, bb.z * Math.sin(an) * 3, 2 + Math.random() * 3.5, 3.5, 1.0, 0.2);
+          emit(p.x, p.y, p.z, bb.x * Math.sin(an) * 3, -1, bb.z * Math.sin(an) * 3, 1.2 + Math.random() * 1.6, 3.5, 1.0, 0.2, 2);
         }
       }
       if (W.mode === 'cruise' && W.mound.z > 0.5) {
@@ -391,11 +433,11 @@ export async function makeWorms(asset, scene, world, audio) {
         const dr = Math.exp(-dt * sDrag[i]);
         sV[i * 4 + 1] -= 9.81 * dt * sGrav[i]; sV[i * 4] *= dr; sV[i * 4 + 2] *= dr; sV[i * 4 + 1] *= Math.exp(-dt * sDrag[i] * 0.6);
         sP[i * 4] += sV[i * 4] * dt; sP[i * 4 + 2] += sV[i * 4 + 2] * dt;
-        const gy = G(sP[i * 4], sP[i * 4 + 2]) + (sV[i * 4 + 3] < 0 ? 0.3 : 0.5 + 0.2 * Math.abs(sV[i * 4 + 3]) * sP[i * 4 + 3]);
+        const gy = G(sP[i * 4], sP[i * 4 + 2]) + (sT[i] > 0.5 ? 0.3 : 0.3 + 0.15 * sV[i * 4 + 3] * sP[i * 4 + 3]);
         sP[i * 4 + 1] += sV[i * 4 + 1] * dt;
-        if (sP[i * 4 + 1] < gy) { sP[i * 4 + 1] = gy; if (sV[i * 4 + 3] < 0) sP[i * 4 + 3] = Math.max(sP[i * 4 + 3], 0.85); sV[i * 4 + 1] = Math.max(0, sV[i * 4 + 1]); }   // lands (a clump bursts)
+        if (sP[i * 4 + 1] < gy) { sP[i * 4 + 1] = gy; if (sT[i] > 0.5) { sP[i * 4 + 3] = Math.max(sP[i * 4 + 3], 0.9); if (sT[i] === 1 && Math.random() < 0.5) emit(sP[i * 4], gy + 0.5, sP[i * 4 + 2], (Math.random() - 0.5) * 3, 1.5, (Math.random() - 0.5) * 3, 1.5 + sV[i * 4 + 3] * 1.5, 1.6, 0.05, 1.2); } sV[i * 4 + 1] = Math.max(0, sV[i * 4 + 1]); }   // lands (a clump bursts)
       }
-      sPA.needsUpdate = true; sVA.needsUpdate = true;
+      sPA.needsUpdate = true; sVA.needsUpdate = true; sTA.needsUpdate = true;
       // ---- what the traveler feels: the ground shaking, the rumble, the danger of being in its path
       const headD = W.pos.distanceTo(player);
       W.rumble = (W.mode === 'breach' ? 1 : W.hunting ? 0.7 : 0.25) * (1 - THREE.MathUtils.smoothstep(dP, 60, 1100));

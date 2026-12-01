@@ -12,7 +12,11 @@ await wait(1200);
 await p.evaluate((d) => { const f = window.__fw; f.world.worms.breachAt(f.ctl.pos.x, f.ctl.pos.z, d); f.world.worms.W.cool = 999; }, direct);
 let n = 0;
 const shot = async () => { await p.screenshot({ path: `tools/out/worm3_${tag}_${n++}.png` }); console.log(n - 1, await p.evaluate(() => { const W = window.__fw.world.worms.W; return `t=${W.breach?.t?.toFixed(2)} mode=${W.mode} y=${W.pos.y.toFixed(0)}`; })); };
-for (let i = 0; i < 16; i++) { await wait(700); await shot(); }
+for (let i = 0; i < 16; i++) {
+  await wait(700);
+  await p.evaluate(() => { const f = window.__fw, W = f.world.worms.W, B = W.breach, P = B && B.t < 0.3 ? B.E : W.pos; const dx = P.x - f.ctl.pos.x, dz = P.z - f.ctl.pos.z; f.cam.yaw = Math.atan2(-dx, -dz) + 0.25; f.cam.pitch = B && B.t > 0.8 ? -0.3 : 0.05; f.cam.distT = f.cam.dist = 9; });
+  await wait(60); await shot();
+}
 // from above: the craters it left
 await wait(6000);
 for (const [k, pitch] of [['E', 1.15], ['D', 1.15]]) {
