@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { patchMaterial, atmUniforms, ATM_GLSL } from './atmosphere.js';
 
 // The town (blender/town.py -> models/town.glb + town.json): German half-timbered houses round a paved square
@@ -153,7 +154,7 @@ export async function makeTown(asset, scene, world) {
   const [cx, cz] = Z.village || [130, 190];
   const RW = 62;                       // the wall's ring
   const y0 = meanGround(cx, cz, 30, 30);
-  level(cx, cz, 0, RW + 4, RW + 4, y0, 14);
+  level(cx - 8, cz, 0, 60, 40, y0, 14);
   const W = (S) => (H[S]?.half[0] || 3.1);
   // a row of houses side by side along +x (fronts facing +z if yaw 0, -z if yaw PI), or along +z (yaw -PI/2 faces -x, PI/2 faces +x)
   const rowX = (names, x0, zc, yaw) => { let x = x0; for (const nm of names) { const w = W(nm); place(nm, cx + x + w, cz + zc, yaw, y0); x += 2 * w + 0.15; } };
@@ -165,31 +166,21 @@ export async function makeTown(asset, scene, world) {
   rowX(['Town_House3', 'Town_House_C', 'Town_House_B', 'Town_House'], -17.4, 19.1, PI);
   rowZ(['Town_House', 'Town_House_C'], 22.1, -12.6, -PI / 2);
   rowZ(['Town_House_B', 'Town_House3'], 22.1, 3.0, -PI / 2);
-  // the blocks behind: back to back, lanes between
-  rowX(['Town_House3', 'Town_House_C', 'Town_Bakery', 'Town_House', 'Town_House3_B', 'Town_House_B'], -17.4, -27.5, PI);
-  rowX(['Town_House_C', 'Town_House3', 'Town_House_B', 'Town_House', 'Town_House3_B', 'Town_House_C', 'Town_House'], -24, -42.7, 0);
-  rowX(['Town_House_B', 'Town_House3', 'Town_House', 'Town_Bakery', 'Town_House_C', 'Town_House3_B'], -19.5, 27.5, 0);
-  rowX(['Town_House3_B', 'Town_House_C', 'Town_House', 'Town_House_B', 'Town_House3', 'Town_House', 'Town_House_C'], -24, 42.7, PI);
-  rowZ(['Town_House3', 'Town_House_B', 'Town_House', 'Town_House_C', 'Town_Bakery', 'Town_House3_B'], 30.5, -18.9, PI / 2);
-  rowZ(['Town_House_C', 'Town_House3', 'Town_House_B', 'Town_House3_B', 'Town_House', 'Town_House_C'], 45.7, -18.9, -PI / 2);
-  // the main street from the gate to the square
+  // the rest of the kit, set out to look at and try (the real town gets put together on the real map):
+  // the new house kinds on the west side of the square, the clock tower, and a stretch of the wall with the
+  // gatehouse and two towers standing in the field to the west
   place('Town_Clock', cx - 24.5, cz - 10.4, 0, y0);
-  rowX(['Town_House', 'Town_House_C', 'Town_House3', 'Town_House_B'].reverse(), -52.7, -11.1, 0);
-  rowX(['Town_House3_B', 'Town_Bakery', 'Town_House'].reverse(), -46.5, -19.5, PI);
-  rowX(['Town_House_C', 'Town_House', 'Town_House3_B'], -50.0, 11.1, PI); place('Town_Tavern', cx - 27.4, cz + 11.1, PI, y0);
-  rowX(['Town_House_B', 'Town_House3', 'Town_House_C'], -46.5, 19.5, 0);
-  // the square: fountain, well, market stalls, a cart; lamps round it and down the street
+  rowX(['Town_Bakery', 'Town_House3_B'], -40.0, -11.1, 0);
+  rowX(['Town_House3', 'Town_Tavern'], -40.0, 11.1, PI);
   place('Town_Fountain', cx, cz, 0, y0); place('Town_Well', cx - 12, cz + 8, 0.3, y0);
-  for (const [dx, dz, yaw, nm] of [[-6, -8.5, 0, 'Town_Stall'], [6, -8.5, 0, 'Town_Stall_G'], [-6, 9, PI, 'Town_Stall_G'], [8, 9, PI, 'Town_Stall'], [13, 0, -PI / 2, 'Town_Stall']]) place(nm, cx + dx, cz + dz, yaw, y0);
-  place('Town_Cart', cx - 40, cz + 4.5, 0.2, y0);
-  for (const [dx, dz] of [[-16, -13], [16, -13], [-16, 13], [16, 13], [-28, -6.2], [-38, 6.2], [-48, -6.2], [-56, 6.2]]) place('Town_LampPost', cx + dx, cz + dz, dz < 0 ? 0 : PI, y0);
-  // the wall: a ring of stretches with round towers at every fourth joint and either side of the gate (west)
-  const NSEG = 31, step = 2 * PI / NSEG;
-  for (let k = 0; k < NSEG; k++) {
-    const th = PI + k * step, x = cx + Math.cos(th) * RW, z = cz + Math.sin(th) * RW, yaw = Math.atan2(-Math.cos(th), -Math.sin(th));
-    place(k === 0 ? 'Town_Gate' : 'Town_WallSeg', x, z, yaw, y0);
-    const tj = th + step / 2;
-    if (k % 4 === 0 || k === NSEG - 1) place('Town_WallTower', cx + Math.cos(tj) * RW, cz + Math.sin(tj) * RW, 0, y0);
+  for (const [dx, dz, yaw, nm] of [[-6, -8.5, 0, 'Town_Stall'], [6, -8.5, 0, 'Town_Stall_G'], [-6, 9, PI, 'Town_Stall_G'], [8, 9, PI, 'Town_Stall']]) place(nm, cx + dx, cz + dz, yaw, y0);
+  place('Town_Cart', cx - 30, cz + 4.5, 0.2, y0);
+  for (const [dx, dz] of [[-16, -13], [16, -13], [-16, 13], [16, 13]]) place('Town_LampPost', cx + dx, cz + dz, dz < 0 ? 0 : PI, y0);
+  {
+    const wx = cx - RW;
+    place('Town_Gate', wx, cz, PI / 2, y0);
+    for (const dz of [-13.3, 13.3, -25.9, 25.9]) place('Town_WallSeg', wx, cz + dz, PI / 2, y0);
+    for (const dz of [-7.6, 7.6, -32.4, 32.4]) place('Town_WallTower', wx, cz + dz, 0, y0);
   }
   // the desert outpost: two houses and a well, each on its own levelled ground
   const o = Z.outpost || [160, -170];
@@ -204,8 +195,10 @@ export async function makeTown(asset, scene, world) {
   // no grass inside the walls, on the road, or under the outpost's houses
   D.blockGrass = (x, z) => {
     const dx = x - cx, dz = z - cz;
-    if (dx * dx + dz * dz < (RW + 2.5) ** 2) return true;
+    if (dx * dx + dz * dz < 60.5 * 60.5) return true;
+    if (Math.abs(dx + RW) < 8 && Math.abs(dz) < 36) return true;       // the wall stretch
     if (dx < -RW && dx > -RW - 42 && Math.abs(dz) < 3.5) return true;
+    if (Math.abs(x - o[0]) > 40 || Math.abs(z - o[1]) > 40) return false;   // (only the outpost's houses are left to check)
     for (const t of things) {
       if (t.S.flat || Math.abs(x - t.x) > 9 || Math.abs(z - t.z) > 9) continue;
       const ex = x - t.x, ez = z - t.z;
@@ -230,7 +223,37 @@ export async function makeTown(asset, scene, world) {
     });
     return out;
   };
-  for (const [name, list] of kinds) instance(src[name], list, (t) => t.m);
+  // the buildings do not move: everything but the windows (whose shader works in each house's own frame) is
+  // baked into one mesh per material for each cluster (the town, the outpost) - a few dozen draws in all
+  const merged = new Map();     // cluster:material -> geometries
+  const clusterOf = (t) => (Math.hypot(t.x - cx, t.z - cz) < 150 ? 'town' : 'outpost');
+  const winKinds = new Map();
+  for (const [name, list] of kinds) {
+    src[name].traverse((c) => {
+      if (!c.isMesh) return;
+      if (c.material === winMat) { if (!winKinds.has(name)) winKinds.set(name, true); return; }
+      for (const t of list) {
+        const g = c.geometry.clone().applyMatrix4(t.m.clone().multiply(c.matrixWorld));
+        for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+        if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+        if (!g.index) { const ix = new Uint32Array(g.attributes.position.count); for (let i = 0; i < ix.length; i++) ix[i] = i; g.setIndex(new THREE.BufferAttribute(ix, 1)); }
+        g.morphAttributes = {};
+        const key = clusterOf(t) + ':' + c.material.uuid;
+        if (!merged.has(key)) merged.set(key, { mat: c.material, geos: [] });
+        merged.get(key).geos.push(g);
+      }
+    });
+  }
+  for (const { mat, geos } of merged.values()) {
+    const g = mergeGeometries(geos, false); if (!g) continue;
+    for (const x of geos) x.dispose();
+    const m = new THREE.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; group.add(m);
+  }
+  // the windows, instanced per kind (just their glass)
+  for (const [name, list] of kinds) {
+    if (!winKinds.has(name)) continue;
+    instance({ traverse: (f) => { src[name].traverse((o) => { if (o.isMesh && o.material === winMat) f(o); }); } }, list, (t) => t.m);
+  }
   const doors = new Map();       // leaf name -> { parts, list }
   for (const t of things) if (t.S.leaf && src[t.S.leaf]) {
     if (!doors.has(t.S.leaf)) doors.set(t.S.leaf, { list: [] });
@@ -247,7 +270,6 @@ export async function makeTown(asset, scene, world) {
   // ---- bunting strung across the main street and the square
   {
     const strings = [];
-    for (const x of [-30, -40, -50]) strings.push([new THREE.Vector3(cx + x, y0 + 7.6, cz - 7.1), new THREE.Vector3(cx + x + 1.5, y0 + 7.4, cz + 7.1)]);
     strings.push([new THREE.Vector3(cx - 15, y0 + 8.5, cz - 15.3), new THREE.Vector3(cx + 15, y0 + 8.5, cz + 15.3)]);
     strings.push([new THREE.Vector3(cx + 15, y0 + 8.2, cz - 15.3), new THREE.Vector3(cx - 15, y0 + 8.2, cz + 15.3)]);
     const flags = [], ropes = [];
@@ -395,6 +417,9 @@ export async function makeTown(asset, scene, world) {
       }
     },
     update(dt, player, glow = 0) {
+      // out of sight of the town and the outpost: none of it is drawn
+      const near = (x, z, r) => (player.x - x) ** 2 + (player.z - z) ** 2 < r * r;
+      group.visible = !room && (near(cx, cz, 420) || near(o[0], o[1], 300));
       const t = performance.now() * 0.001;
       const fl = 0.8 + 0.2 * Math.sin(t * 9.1) * Math.sin(t * 4.3) + 0.08 * Math.sin(t * 17);
       for (const m of fireMats) m.emissiveIntensity = 3.2 * fl;

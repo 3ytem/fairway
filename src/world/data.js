@@ -72,19 +72,22 @@ export function buildWorldData(map) {
   // send the changes to the GPU (a few times a second at most) and let the scars heal, very slowly
   D.tickDeform = (dt) => {
     flushT -= dt; healT += dt;
-    if (healT > 3 && scarBox) {
+    if (healT > 8 && scarBox) {
       healT = 0;
       const [i0, j0, i1, j1] = scarBox; let any = false;
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const k = j * N + i, v = scar[k]; if (v === 0) continue;
-        const e = Math.abs(v) < 0.02 ? v : v * 0.006; H[k] -= e; scar[k] -= e; any = true;
+        const e = Math.abs(v) < 0.03 ? v : v * 0.016; H[k] -= e; scar[k] -= e; any = true;
       }
       if (any) dirty = grow(dirty, i0, j0, i1, j1); else scarBox = null;
     }
     if (dirty && flushT <= 0) {
       flushT = 0.12;
       const R = 7, [i0, j0, i1, j1] = dirty;
-      bakeMap(meta, H, bake, [Math.max(0, i0 - R), Math.max(0, j0 - R), Math.min(N - 1, i1 + R), Math.min(N - 1, j1 + R)]);
+      const ja = Math.max(0, j0 - R), jb = Math.min(N - 1, j1 + R);
+      bakeMap(meta, H, bake, [Math.max(0, i0 - R), ja, Math.min(N - 1, i1 + R), jb]);
+      // only the rows that changed go to the GPU
+      for (let j = ja; j <= jb; j++) { textures.height.addUpdateRange(j * N, N); textures.bake.addUpdateRange(j * N * 4, N * 4); }
       textures.height.needsUpdate = true; textures.bake.needsUpdate = true; dirty = null;
     }
   };

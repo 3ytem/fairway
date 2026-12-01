@@ -88,7 +88,8 @@ def cube_uv(ob, s):
 def box(name, c, size, m, bevel=0.015, rot=0.0, uv=0.5):
     bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
     for v in bm.verts: v.co = V((v.co.x * size[0], v.co.y * size[1], v.co.z * size[2]))
-    if bevel > 0: bmesh.ops.bevel(bm, geom=list(bm.edges), offset=min(bevel, min(size) * 0.45), segments=1, affect='EDGES')
+    # (small parts stay plain boxes: cheaper)
+    if bevel > 0 and min(size) > 0.35 and max(size) > 1.0: bmesh.ops.bevel(bm, geom=list(bm.edges), offset=min(bevel, min(size) * 0.45), segments=1, affect='EDGES')
     if rot: bmesh.ops.rotate(bm, verts=bm.verts, cent=(0, 0, 0), matrix=Matrix.Rotation(rot, 3, 'Z'))
     for v in bm.verts: v.co += V(c)
     return new_obj(name, bm, m, uv)
@@ -112,7 +113,7 @@ def cyl(name, c, r, h, m, segs=14, r2=None, axis='Z', smooth=True):
     ob = new_obj(name, bm, m)
     for p in ob.data.polygons: p.use_smooth = smooth
     return ob
-def sphere(name, c, r, m, scale=(1, 1, 1), segs=10, rings=7):
+def sphere(name, c, r, m, scale=(1, 1, 1), segs=7, rings=5):
     bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=segs, v_segments=rings, radius=r)
     for v in bm.verts: v.co = V((v.co.x * scale[0], v.co.y * scale[1], v.co.z * scale[2])) + V(c)
     ob = new_obj(name, bm, m)
@@ -181,9 +182,9 @@ def window(P, F, a, z, w, h, sh_mat, boxes=False, arch=False, frame=None, mull=T
                 ps.append(beam(f'{P}_ShB{s}_{a:.2f}_{z:.2f}_{zz:.2f}', F.p(a + s * (w / 2 + 0.1), zz, 0.085), F.p(a + s * (w + 0.02), zz, 0.085), 0.05, 0.02, F.n, M['timber']))
     if boxes:
         ps.append(box(f'{P}_FBox_{a:.2f}_{z:.2f}', F.p(a, z - 0.12, 0.17), (abs(F.a.x) * (w + 0.1) + abs(F.n.x) * 0.24, abs(F.a.y) * (w + 0.1) + abs(F.n.y) * 0.24, 0.22), M['timber_lt'], 0.01))
-        for k in range(6):
-            ps.append(sphere(f'{P}_Fl_{a:.2f}_{z:.2f}_{k}', F.p(a - w / 2 + 0.1 + k * (w - 0.2) / 5, z + 0.02, 0.2), 0.08, [M['flower'], M['leaf'], M['flower2']][k % 3]))
-        for k in range(4): ps.append(sphere(f'{P}_Ivy_{a:.2f}_{z:.2f}_{k}', F.p(a - w / 2 + 0.15 + k * (w - 0.3) / 3, z - 0.22 - (k % 2) * 0.08, 0.28), 0.07, M['leaf'], (1, 1, 1.6), 6, 5))
+        for k in range(4):
+            ps.append(sphere(f'{P}_Fl_{a:.2f}_{z:.2f}_{k}', F.p(a - w / 2 + 0.14 + k * (w - 0.28) / 3, z + 0.02, 0.2), 0.1, [M['flower'], M['leaf'], M['flower2']][k % 3], segs=5, rings=4))
+        for k in range(2): ps.append(sphere(f'{P}_Ivy_{a:.2f}_{z:.2f}_{k}', F.p(a - w / 2 + 0.2 + k * (w - 0.4), z - 0.24, 0.28), 0.08, M['leaf'], (1, 1, 1.6), 5, 4))
     return ps
 
 def fachwerk(P, F, L, z0, H, wins, sh_mat, plaster, depth=0.2, boxes=False, braces=True):
@@ -255,7 +256,7 @@ def arch(P, F, a, z, w, h, door=False, glass=False, depth=0.14, leaf=None):
         for k in range(3):   # strap hinges and studs
             zz = z + 0.35 + k * (h - 0.2) / 2.4
             L.append(beam(f'{P}_DoorStrap_{a:.2f}_{k}', F.p(a - w / 2 + 0.05, zz, dd + 0.01), F.p(a + w * 0.3, zz, dd + 0.01), 0.06, 0.02, F.n, M['iron']))
-        for k in range(10): L.append(sphere(f'{P}_Stud_{a:.2f}_{k}', F.p(a - w / 2 + 0.15 + (k % 5) * (w - 0.3) / 4, z + 0.6 + (k // 5) * 0.9, dd + 0.02), 0.022, M['iron'], segs=6, rings=4))
+        for k in range(10): L.append(sphere(f'{P}_Stud_{a:.2f}_{k}', F.p(a - w / 2 + 0.15 + (k % 5) * (w - 0.3) / 4, z + 0.6 + (k // 5) * 0.9, dd + 0.02), 0.022, M['iron'], segs=4, rings=3))
         L.append(beam(f'{P}_DoorMid_{a:.2f}', F.p(a, z, dd), F.p(a, z + h + w / 2 - 0.05, dd), 0.04, 0.02, F.n, M['timber']))
         L.append(tube(f'{P}_DoorRing_{a:.2f}', [F.p(a + w * 0.28 + 0.06 * math.cos(t), z + 1.05 + 0.06 * math.sin(t), dd + 0.04) for t in [q / 10 * TAU for q in range(11)]], 0.012, M['iron']))
         ps.append(box(f'{P}_Step_{a:.2f}', F.p(a, z - 0.04, 0.35), (abs(F.a.x) * (w + 0.6) + abs(F.n.x) * 0.7, abs(F.a.y) * (w + 0.6) + abs(F.n.y) * 0.7, 0.14), M['ashlar'], 0.02))
@@ -311,9 +312,9 @@ def gable_wall(P, F, L, zb, hgt, plaster, win=True):
         # the bargeboard, with a scalloped lower edge
         p0, p1 = F.p(L / 2, zb + hgt + 0.25, 0.25), F.p(L / 2 + s * (L / 2 + 0.55), zb - 0.25, 0.25)
         ps.append(beam(f'{P}_Barge{s}_{F.o.x:.1f}', p0, p1, 0.26, 0.06, F.n, M['timber_lt']))
-        for k in range(1, 8):
-            q = p0.lerp(p1, k / 8) + V((0, 0, -0.17))
-            ps.append(sphere(f'{P}_Scallop{s}_{F.o.x:.1f}_{k}', q + F.n * 0.03, 0.06, M['timber_lt'], (1, 1, 1)))
+        for k in range(1, 6):
+            q = p0.lerp(p1, k / 6) + V((0, 0, -0.17))
+            ps.append(sphere(f'{P}_Scallop{s}_{F.o.x:.1f}_{k}', q + F.n * 0.03, 0.065, M['timber_lt'], (1, 1, 1), 5, 3))
     ps.append(cyl(f'{P}_Finial_{F.o.x:.1f}', F.p(L / 2, zb + hgt + 0.55, 0.28), 0.05, 0.6, M['timber_lt'], 8))
     if win: ps += window(f'{P}_G_{F.o.x:.1f}', F, L / 2, zb + hgt * 0.22, 0.6, 0.75, None, False)
     return ps

@@ -6,7 +6,7 @@ import { makeSimplex } from './noise.js';
 // the CPU from the baked masks and only rebuilt as you move, so the GPU draws just what exists and the
 // vertex shader stays cheap (no texture lookups except the trample map).
 
-function tuftGeometry(blades = 16, segs = 2) {
+function tuftGeometry(blades = 16, segs = 2, wide = 1) {
   const pos = [], uv = [], seed = [], idx = [];
   let v = 0;
   for (let b = 0; b < blades; b++) {
@@ -14,7 +14,7 @@ function tuftGeometry(blades = 16, segs = 2) {
     const ox = Math.cos(a) * r, oz = Math.sin(a) * r;
     const h = 0.55 + 0.45 * ((b * 0.618) % 1);
     for (let s = 0; s <= segs; s++) {
-      const t = s / segs, w = 0.75 * (1 - t * 0.85);
+      const t = s / segs, w = 0.75 * wide * (1 - t * 0.85);
       for (const side of [-1, 1]) { if (s === segs && side === 1) continue; pos.push(ox, t, oz); uv.push(side * w, t); seed.push(a * 1.3, h, (b % 7) / 7); v++; }
     }
     const base = v - (segs * 2 + 1);
@@ -34,19 +34,19 @@ function cloverGeometry() {
   let seedR = 3;
   const rnd = () => ((seedR = (seedR * 16807) % 2147483647) / 2147483647);
   const leaf = (cx, cy, cz, ang, size, tilt, shade) => {
-    // heart-ish leaflet: a fan of 6 triangles
+    // heart-ish leaflet: a fan of 3 triangles
     const base = pos.length / 3;
     pos.push(cx, cy, cz); nrm.push(0, 1, 0); col.push(shade * 0.8, shade * 0.8, shade * 0.8);
-    for (let k = 0; k <= 6; k++) {
-      const t = (k / 6) * Math.PI * 1.25 - Math.PI * 0.625;
-      const r = size * (0.75 + 0.35 * Math.cos(t * 2.2)) * (k === 3 ? 0.82 : 1);
+    for (let k = 0; k <= 3; k++) {
+      const t = (k / 3) * Math.PI * 1.25 - Math.PI * 0.625;
+      const r = size * (0.75 + 0.35 * Math.cos(t * 2.2));
       const lx = Math.cos(ang + t) * r, lz = Math.sin(ang + t) * r;
       pos.push(cx + lx, cy + tilt * r, cz + lz); nrm.push(-lx * 0.4, 1, -lz * 0.4); col.push(shade, shade, shade);
     }
-    for (let k = 0; k < 6; k++) idx.push(base, base + k + 2, base + k + 1);
+    for (let k = 0; k < 3; k++) idx.push(base, base + k + 2, base + k + 1);
   };
-  for (let c = 0; c < 7; c++) {
-    const a = c * 2.4, r = 0.04 + 0.14 * Math.sqrt((c + 0.5) / 7);
+  for (let c = 0; c < 5; c++) {
+    const a = c * 2.4, r = 0.04 + 0.14 * Math.sqrt((c + 0.5) / 5);
     const cx = Math.cos(a) * r, cz = Math.sin(a) * r, cy = 0.04 + rnd() * 0.05;
     const rot = rnd() * 6.28, size = 0.022 + rnd() * 0.012, shade = 0.75 + rnd() * 0.35;
     for (let l = 0; l < 3; l++) leaf(cx, cy, cz, rot + (l / 3) * Math.PI * 2, size, 0.25 + rnd() * 0.3, shade);
@@ -184,21 +184,24 @@ export function makeFlora(D, extra, quality = 1) {
     const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false;
     return { mesh, attrs, cap, geo, range };
   };
-  const tufts = mk(tuftGeometry(12, 3), TUFT_VS, 110, 1.4, 16000);
-  const clover = mk(cloverGeometry(), CLOVER_VS, 17, 0.4, 9000);
-  const group = new THREE.Group(); group.add(tufts.mesh, clover.mesh);
+  // two rings of tufts: full ones (12 blades, 3 segments) near the traveler, and out past 30 m cheap ones (5 blades,
+  // one segment) - from there you cannot tell, and it is a fifth of the triangles
+  const tufts = mk(tuftGeometry(12, 3), TUFT_VS, 110, 1.4, 6000); tufts.fillR = 32;
+  const tuftsFar = mk(tuftGeometry(5, 1, 1.7), TUFT_VS, 110, 1.4, 11000); tuftsFar.minD = 29;
+  const clover = mk(cloverGeometry(), CLOVER_VS, 17, 0.4, 4500);
+  const group = new THREE.Group(); group.add(tufts.mesh, tuftsFar.mesh, clover.mesh);
   const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
   const slope = (x, z) => { const e = 1.0; const dx = D.h(x + e, z) - D.h(x - e, z), dz = D.h(x, z + e) - D.h(x, z - e); return [dx / (2 * e), dz / (2 * e)]; };
   // density(d): 1 near the traveler, thinning with distance (fewer but fuller tufts far off, so the meadow
   // still reads as one field and never ends at a hard edge)
   const fill = (L, cell, center, pick, near = Infinity) => {
-    const r = L.range, n0 = Math.floor((center.x - r) / cell), n1 = Math.ceil((center.x + r) / cell);
+    const r = L.fillR || L.range, n0 = Math.floor((center.x - r) / cell), n1 = Math.ceil((center.x + r) / cell);
     const m0 = Math.floor((center.z - r) / cell), m1 = Math.ceil((center.z + r) / cell);
     let k = 0; const P = L.attrs.iPos.array, I = L.attrs.iInfo.array;
     for (let j = m0; j <= m1 && k < L.cap; j++) for (let i = n0; i <= n1 && k < L.cap; i++) {
       const x = (i + hash(i, j)) * cell, z = (j + hash(j + 7.7, i)) * cell;
       const dd = Math.hypot(x - center.x, z - center.z);
-      if (dd > r) continue;
+      if (dd > r || dd < (L.minD || 0)) continue;
       const keep = dd < near ? 1 : Math.pow(near / dd, 1.6);
       if (keep < 1 && hash(i * 1.7 + 0.3, j * 2.9 + 0.7) > keep) continue;
       const res = pick(x, z, i, j); if (!res) continue;
@@ -240,11 +243,12 @@ export function makeFlora(D, extra, quality = 1) {
     group, shared,
     update(player) {
       shared.uPlayer.value.copy(player);
-      if (!tufts.center || tufts.center.distanceTo(player) > 8) fill(tufts, 0.72 / q, player, pickTuft, 18);
+      if (!tufts.center || tufts.center.distanceTo(player) > 3) fill(tufts, 0.72 / q, player, pickTuft, 18);
+      if (!tuftsFar.center || tuftsFar.center.distanceTo(player) > 9) fill(tuftsFar, 0.72 / q, player, pickTuft, 18);
       if (!clover.center || clover.center.distanceTo(player) > 3) fill(clover, 0.3 / q, player, pickClover);
     },
-    stats() { return { tufts: tufts.count, clover: clover.count }; },
+    stats() { return { tufts: tufts.count + tuftsFar.count, clover: clover.count }; },
     // after the ground is edited: re-place everything
-    refresh() { tufts.center = null; clover.center = null; },
+    refresh() { tufts.center = null; tuftsFar.center = null; clover.center = null; },
   };
 }

@@ -34,6 +34,7 @@ await p.keyboard.down('KeyW'); await wait(1500); await p.keyboard.up('KeyW'); aw
 await p.evaluate(() => { const f = window.__fw, r = f.world.town.inside, e = r.R.exit; f.ctl.pos.set(r.x + e[0], r.y, r.z + e[2] - 0.5); f.cam.focus.copy(f.ctl.pos); });
 await wait(500); await p.keyboard.press('KeyF'); await wait(1300); await shot('stepping out'); await wait(1600); await shot('door shut behind');
 // a house
+await wait(1500);
 await p.evaluate(() => { const f = window.__fw, t = f.world.town, h = t.houses.find((h) => h.name === 'Town_House'); const d = h.S.door; const x = h.x + d[0] * h.cos + (d[1] + 1.0) * h.sin, z = h.z - d[0] * h.sin + (d[1] + 1.0) * h.cos; f.ctl.spawn(x, z, f.world, h.yaw + Math.PI); f.cam.yaw = h.yaw; f.cam.focus.copy(f.ctl.pos); });
 await wait(800); await p.keyboard.press('KeyF'); await wait(3500); await shot('inside a house');
 await p.evaluate(() => { const f = window.__fw; f.cam.yaw += 2.8; f.cam.pitch = 0.2; }); await wait(1200); await shot('house, the other way');

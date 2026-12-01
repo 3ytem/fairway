@@ -155,8 +155,12 @@ export class OceanFFT {
     if (!this.probeRT) this.initProbe();
     points.forEach((p, i) => this.probeMat.uniforms.uPts.value[i].set(p[0], p[1]));
     const r = this.r, prev = r.getRenderTarget(), ac = r.autoClear; r.autoClear = false;
-    this.pass(this.probeMat, this.probeRT);
-    r.readRenderTargetPixels(this.probeRT, 0, 0, 4, 1, this.probeOut);
+    // read back without stalling the GPU: the answer arrives a frame or two later (the waves barely move in that time)
+    if (!this.probePending) {
+      this.pass(this.probeMat, this.probeRT);
+      const buf = new Float32Array(16);
+      this.probePending = r.readRenderTargetPixelsAsync(this.probeRT, 0, 0, 4, 1, buf).then(() => { this.probeOut.set(buf); this.probePending = null; }).catch(() => { this.probePending = null; });
+    }
     r.setRenderTarget(prev); r.autoClear = ac;
     return [0, 1, 2, 3].map((i) => this.probeOut[i * 4 + 1]);
   }

@@ -62,7 +62,7 @@ const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
 let world, post, clouds, reflection, airship;
-let walkTo = null, walkT = 0, doorT = null;
+let walkTo = null, walkT = 0, doorT = null, reflHidden = [];
 // inside a room the outside world is not drawn at all (the room is closed, and far away from it)
 const hiddenOut = [];
 function setWorldHidden(on) {
@@ -151,6 +151,7 @@ async function start() {
   world.props = await makeProps(asset, scene, world).catch((e) => { console.warn('props', e); return null; });
   world.cloakStands = makeCloakStands(scene, world, hero.cloaks, DYES);
   world.town = await makeTown(asset, scene, world).catch((e) => { console.warn('town', e); return null; });
+  reflHidden = [...world.noReflect, world.town?.group, world.town?.inner, world.worms?.body, world.worms?.head, world.worms?.sand].filter(Boolean);
   cam.collideHook = (f, p) => { airship?.cameraClip(f, p); world.town?.cameraClip(f, p); };
   scene.add(hero.root);
   mapScroll = new MapScroll(hero, world, camera, canvas);
@@ -449,7 +450,10 @@ async function start() {
     sun.target.position.set(fx, ctl.pos.y, fz);
     sun.position.set(fx + sd.x * 120, ctl.pos.y + sd.y * 120, fz + sd.z * 120);
     world.syncCamera(camera);
-    if (flags.reflections && !world.town?.inside) reflection.render(scene, camera, post.W, post.H, world.noReflect); else reflection.uniforms.uReflOn.value = 0;
+    // the sea's reflection: only drawn when the sea is near enough to see it (far inland it is a line on the
+    // horizon and the pass would redraw the whole land for nothing); the town and the worms are left out of it
+    const seaNear = !world.D.sd || world.D.sd(camera.position.x, camera.position.z) > -150;
+    if (flags.reflections && seaNear && !world.town?.inside) reflection.render(scene, camera, post.W, post.H, reflHidden); else reflection.uniforms.uReflOn.value = 0;
     input.endFrame();
     post.waterScene = world.town?.inside ? null : world.waterScene;
     post.render(scene, camera, now / 1000, (rt) => { if (window.__fw.flags.clouds && !world.town?.inside) clouds.render(rt, camera); });

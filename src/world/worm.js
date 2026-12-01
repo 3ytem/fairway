@@ -161,7 +161,9 @@ export async function makeWorms(asset, scene, world, audio) {
   const morphs = [];
   gltf.scene.traverse((c) => {
     if (!c.isMesh) return;
-    c.frustumCulled = false; c.castShadow = true;
+    c.castShadow = true;
+    // culled by a sphere roomy enough for the open jaws
+    c.geometry.computeBoundingSphere(); c.geometry.boundingSphere.radius *= 1.6;
     if (c.morphTargetDictionary) morphs.push(c);
     const m = c.material;
     if (m.isMeshStandardMaterial && !m.userData.fw) {
@@ -228,7 +230,7 @@ export async function makeWorms(asset, scene, world, audio) {
     home: grounds[0], pos: new THREE.Vector3(), dir: new THREE.Vector3(1, 0, 0), speed: 16,
     mode: 'cruise', depth: 60, breach: null, cool: 12, t: 0, jaw: 0, roared: false,
     trailIdx: 0, lastStored: new THREE.Vector3(), heading: Math.random() * 6.28, mound: new THREE.Vector4(0, 0, 0, 1),
-    shake: 0, rumble: 0, swallowed: false, hunting: false, near: 9999,
+    shake: 0, rumble: 0, swallowed: false, hunting: false, near: 9999, after: 999,
   };
   const resetAt = (x, z) => {
     W.pos.set(x, G(x, z) - 70, z); W.lastStored.copy(W.pos);
@@ -271,7 +273,8 @@ export async function makeWorms(asset, scene, world, audio) {
     // nothing walks through it: the traveler is pushed out of the body and the head (out sideways, the way a
     // wall of moving flesh would shove you)
     collide(pos, r) {
-      if (!body.visible || W.near > BODY_L + 300) return false;
+      // (nothing to bump into while it swims deep: only during a breach and while the body pours back in)
+      if (!body.visible || W.near > BODY_L + 300 || (W.mode !== 'breach' && W.after > 18)) return false;
       const c = new THREE.Vector3(pos.x, pos.y + 0.9, pos.z);
       let hit = false;
       const push = (a, b, rad) => {
@@ -294,7 +297,7 @@ export async function makeWorms(asset, scene, world, audio) {
     },
     update(dt, player, playerOnFoot) {
       if (this.paused) return;
-      W.t += dt; W.cool -= dt;
+      W.t += dt; W.cool -= dt; W.after = W.mode === 'breach' ? 0 : W.after + dt;
       const px = player.x, pz = player.z;
       // which worm ground is closest to the traveler: the worm lives there
       let best = grounds[0], bd = 1e18;
@@ -399,7 +402,7 @@ export async function makeWorms(asset, scene, world, audio) {
       W.mound.set(W.pos.x, W.pos.z, W.mode === 'cruise' ? 5 * (1 - THREE.MathUtils.smoothstep(under, 30, 50)) : 0, 42);
       // ---- sand: where the body breaks the surface (a churning collar), pouring off its back in streams,
       // and the trench it ploughs when it swims shallow
-      for (let s2 = 0; s2 < BODY_L + HEAD_BACK; s2 += 3) {
+      if (W.mode === 'breach' || W.after < 18) for (let s2 = 0; s2 < BODY_L + HEAD_BACK; s2 += 3) {
         const a = trailAt(s2), b = trailAt(s2 + 3);
         const fa = a.y - G(a.x, a.z), fb = b.y - G(b.x, b.z);
         if ((fa > 0) !== (fb > 0) && W.mode === 'breach') {
@@ -426,8 +429,10 @@ export async function makeWorms(asset, scene, world, audio) {
           if (world.D.m(W.pos.x, W.pos.z, 0) > 0.4) world.D.dig?.(W.pos.x, W.pos.z, 30, (d) => k * (-0.55 * Math.max(0, 1 - (d / 15) ** 2) ** 2 + 0.28 * Math.exp(-((((d / 15) - 1.15) / 0.3) ** 2))));
         }
       }
+      let alive = 0;
       for (let i = 0; i < SN; i++) {
         if (sP[i * 4 + 3] < 0) continue;
+        alive++;
         sP[i * 4 + 3] += dt / sLife[i];
         if (sP[i * 4 + 3] >= 1) { sP[i * 4 + 3] = -1; continue; }
         const dr = Math.exp(-dt * sDrag[i]);
@@ -437,14 +442,16 @@ export async function makeWorms(asset, scene, world, audio) {
         sP[i * 4 + 1] += sV[i * 4 + 1] * dt;
         if (sP[i * 4 + 1] < gy) { sP[i * 4 + 1] = gy; if (sT[i] > 0.5) { sP[i * 4 + 3] = Math.max(sP[i * 4 + 3], 0.9); if (sT[i] === 1 && Math.random() < 0.5) emit(sP[i * 4], gy + 0.5, sP[i * 4 + 2], (Math.random() - 0.5) * 3, 1.5, (Math.random() - 0.5) * 3, 1.5 + sV[i * 4 + 3] * 1.5, 1.6, 0.05, 1.2); } sV[i * 4 + 1] = Math.max(0, sV[i * 4 + 1]); }   // lands (a clump bursts)
       }
-      sPA.needsUpdate = true; sVA.needsUpdate = true; sTA.needsUpdate = true;
+      if (alive || W.anyAlive) { sPA.needsUpdate = true; sVA.needsUpdate = true; sTA.needsUpdate = true; }
+      W.anyAlive = alive > 0; sand.visible = alive > 0;
       // ---- what the traveler feels: the ground shaking, the rumble, the danger of being in its path
       const headD = W.pos.distanceTo(player);
       W.rumble = (W.mode === 'breach' ? 1 : W.hunting ? 0.7 : 0.25) * (1 - THREE.MathUtils.smoothstep(dP, 60, 1100));
       const pre = W.mode === 'breach' && W.breach.t < 0 ? THREE.MathUtils.smoothstep(W.breach.t, -PRE, 0) : 0;
       W.shake = W.mode === 'breach' ? Math.max(pre * 0.8, (W.breach.t >= 0 ? 1 : 0) * (1 - THREE.MathUtils.smoothstep(headD, 50, 700)) * 1.4) * (1 - THREE.MathUtils.smoothstep(dP, 150, 900)) : W.rumble * 0.25 * (1 - THREE.MathUtils.smoothstep(dP, 30, 300));
       if (W.mode === 'breach' && W.breach.direct && W.breach.t > W.breach.rise + W.breach.loom && headD < 26) W.swallowed = true;
-      const vis = dP < 3800;
+      // only drawn while some of it is above the sand (a breach, and its body pouring back in after)
+      const vis = dP < 3000 && (W.mode === 'breach' || W.after < 18 || W.pos.y > G(W.pos.x, W.pos.z) - BODY_R * 1.2);
       body.visible = vis; headRoot.visible = vis;
     },
   };

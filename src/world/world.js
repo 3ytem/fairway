@@ -74,7 +74,9 @@ export class World {
     u.uTime.value = this.time;
     this.fft.update(this.time);
     // exact wave heights where it matters: under the traveler and under the camera
-    if (player && this.camera) {
+    // (only near the sea: inland there are no waves to stand in, and the read-back costs)
+    const nearSea = (x, z) => !this.D.sd || this.D.sd(x, z) > -60;
+    if (player && this.camera && (nearSea(player.x, player.z) || nearSea(this.camera.position.x, this.camera.position.z))) {
       const pts = [[player.x, player.z], [this.camera.position.x, this.camera.position.z], [player.x + 1.5, player.z], [player.x, player.z + 1.5]];
       const hs = this.fft.probe(pts);
       this.probes = pts.map((p, i) => ({ x: p[0], z: p[1], h: hs[i] }));
