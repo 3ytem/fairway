@@ -12,7 +12,7 @@ import { paintMap, composeMap, clampView, uvToMap, mapToWorld, toMap, MAP_W, MAP
 const T_REACH = 0.55, T_DRAW = 1.25, T_FRONT = 1.85, T_GRIP = 2.05, T_OPEN = 2.75, T_READ = 3.3;
 const SHEET_W = 0.8, SHEET_H = 0.45, ROD = 0.52, ROLL_R = 0.026;
 const PINS_KEY = 'fairway.pins.v1';
-const HEAD_MATS = ['M_Felt', 'M_Lens', 'M_Hair', 'M_Skin', 'M_Scarf', 'M_Eye', 'M_EyeWhite', 'M_Pupil', 'M_Brass', 'M_Cape', 'M_Mask', 'M_MaskPaint', 'M_EyeGlow'];
+const HEAD_MATS = ['M_Felt', 'M_Lens', 'M_Hair', 'M_Skin', 'M_Scarf', 'M_Eye', 'M_EyeWhite', 'M_Pupil', 'M_Brass', 'M_Cape', 'M_Mask', 'M_MaskPaint', 'M_EyeGlow', 'M_MaskGold', 'M_MaskGem', 'M_MaskGlyph'];
 const sm = (a, b, x) => THREE.MathUtils.smootherstep(x, a, b);
 const V3 = THREE.Vector3;
 

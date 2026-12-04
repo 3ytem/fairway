@@ -78,6 +78,9 @@ mat('M_Mask',      srgb('#e8dcc2'), 0.55)    # the mask: carved bone-white wood
 mat('M_MaskPaint', srgb('#7a1c14'), 0.7)     # red marks painted on it
 mat('M_EyeGlow',   srgb('#fff2cc'), 0.4, 0.0, emit=srgb('#ffe9b0'))   # eyes glowing behind the slits
 mat('M_RobeBand',  srgb('#d7a646'), 0.55)    # the woven gold band round the robe's hem
+mat('M_MaskGold',  srgb('#e0b04a'), 0.28, 1.0)  # gilt on the mask: border, filigree, the crown, the mended crack
+mat('M_MaskGem',   srgb('#7fe7ff'), 0.1, 0.0, emit=srgb('#4fd8ff'))   # the gem in the crown, beads
+mat('M_MaskGlyph', srgb('#ffd38a'), 0.4, 0.0, emit=srgb('#ffb85a'))   # glyphs carved on the cheeks, glowing
 
 # ---------------------------------------------------------------- skeleton (rest pose)
 S = {+1: 'L', -1: 'R'}
@@ -469,21 +472,31 @@ def build_head():
 build_head()
 
 # ---------------------------------------------------------------- the mask
+# A carved mask of bone-white wood, sculpted (a brow ridge, cheekbones, a nose, a chin), bordered in gold, gold
+# filigree curling over the cheeks, gold rims round the eye slits with eyes glowing within, a sun-crown of gold
+# rays above the brow round a glowing gem, a crack mended in gold (kintsugi) running across one side, red marks,
+# grooves across the jaw, faint glowing glyphs carved on the cheeks, beaded cords at the temples.
+MZC, MHZ, MW = 1.672, 0.09, 0.08
+def mask_relief(x, z):
+    """how far the carving stands out from the plain shell (outward = toward -y)"""
+    ax = abs(x)
+    r = 0.0
+    r += 0.0055 * math.exp(-((z - 1.73) / 0.009) ** 2) * smooth(0.075, 0.04, ax)                   # the brow ridge
+    r += 0.0045 * math.exp(-((ax - 0.046) / 0.017) ** 2 - ((z - 1.672) / 0.016) ** 2)             # cheekbones
+    r += 0.010 * math.exp(-(x / 0.011) ** 2) * smooth(1.635, 1.66, z) * smooth(1.715, 1.69, z)   # the nose
+    r += 0.004 * math.exp(-(x / 0.03) ** 2 - ((z - 1.6) / 0.012) ** 2)                            # the chin
+    r -= 0.003 * math.exp(-((ax - 0.031) / 0.02) ** 2 - ((z - 1.699) / 0.012) ** 2)               # sunken round the eyes
+    return r
+def mask_y(x, z):
+    """the front surface of the mask at (x, z)"""
+    return -(front_at(z) + 0.016) + 0.045 * (x / MW) ** 2 - mask_relief(x, z)
 def build_mask():
-    rows, cols = 16, 18
-    zc, hz, W = 1.672, 0.09, 0.08
+    rows, cols = 30, 30
     grid = []
     for i in range(rows + 1):
-        z = zc - hz + 2 * hz * i / rows
-        k = math.sqrt(max(0.04, 1 - ((z - zc) / hz) ** 2))
-        row = []
-        for j in range(cols + 1):
-            u = -1 + 2 * j / cols
-            x = u * W * k
-            # follows the face: proud of the head's front, curving back round the cheeks, a low ridge for the nose
-            y = -(front_at(z) + 0.016) + 0.045 * (u * k) ** 2 - 0.010 * math.exp(-(u / 0.22) ** 2) * smooth(1.60, 1.66, z) * smooth(1.71, 1.665, z)
-            row.append(V((x, y, z)))
-        grid.append(row)
+        z = MZC - MHZ + 2 * MHZ * i / rows
+        k = math.sqrt(max(0.04, 1 - ((z - MZC) / MHZ) ** 2))
+        grid.append([V((u * MW * k, mask_y(u * MW * k, z), z)) for u in [-1 + 2 * j / cols for j in range(cols + 1)]])
     bm = bmesh.new(); vs = [[bm.verts.new(p) for p in r] for r in grid]
     for i in range(rows):
         for j in range(cols):
@@ -491,18 +504,64 @@ def build_mask():
     bm.normal_update()
     if sum(f.normal.y for f in bm.faces) > 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
     new_obj('Mask', bm, 'M_Mask', ('rigid', 'head'), [('sub', 1), ('solid', 0.007, 1)])
-    fy = lambda x, z: -(front_at(z) + 0.016) + 0.045 * (x / W) ** 2 - 0.0215
+    H = ('rigid', 'head')
+    on = lambda x, z, d=0.0025: V((x, mask_y(x, z) - 0.007 - d * 0.6, z))   # a point just proud of the front face (the shell is thickened outward 7 mm)
+    def line(pts, r, m, n=6):
+        new_obj(f'MaskLine{len(PARTS)}', tube([on(x, z) for x, z in pts], r, n=n, hint=V((0, -1, 0))), m, H)
+    # the gold border round the edge
+    edge = []
+    for k in range(65):
+        t = k / 64 * TAU
+        z = MZC + math.sin(t) * MHZ * 0.975; x = math.cos(t) * MW * 0.965
+        edge.append((x, z))
+    line(edge, 0.0028, 'M_MaskGold', 6)
     for s_ in (1, -1):
+        # eyes: a dark almond hole, a gold rim, the glow within
         e = V((s_ * 0.031, 0, 1.699))
-        # the eye slit glowing (a narrow almond, tilted up at the outer corner)
-        new_obj(f'MaskHole.{S[s_]}', sphere(V((e.x, fy(e.x, e.z) + 0.0062, e.z)), 0.02, 12, 6, (1.0, 0.22, 0.42)), 'M_Pupil', ('rigid', 'head'))
-        new_obj(f'MaskEye.{S[s_]}', sphere(V((e.x, fy(e.x, e.z) + 0.0052, e.z + 0.001)), 0.0125, 12, 6, (1.0, 0.25, 0.3)), 'M_EyeGlow', ('rigid', 'head'))
-        # a painted red stroke falling from each eye, and one down the brow
-        mk = [V((s_ * 0.033, 0, 1.684)), V((s_ * 0.036, 0, 1.655)), V((s_ * 0.034, 0, 1.632))]
-        mk = [V((p.x, fy(p.x, p.z) + 0.0018, p.z)) for p in mk]
-        new_obj(f'MaskMark.{S[s_]}', tube(mk, [0.004, 0.0032, 0.0012], n=6, ry_scale=0.35, hint=V((0, -1, 0))), 'M_MaskPaint', ('rigid', 'head'))
-    br = [V((0, 0, z)) for z in (1.752, 1.735, 1.716)]
-    new_obj('MaskBrow', tube([V((p.x, fy(p.x, p.z) + 0.0018, p.z)) for p in br], [0.0035, 0.003, 0.001], n=6, ry_scale=0.35, hint=V((0, -1, 0))), 'M_MaskPaint', ('rigid', 'head'))
+        new_obj(f'MaskHole.{S[s_]}', sphere(on(e.x, e.z, 0.004), 0.02, 12, 6, (1.0, 0.22, 0.42)), 'M_Pupil', H)
+        new_obj(f'MaskEye.{S[s_]}', sphere(on(e.x, e.z + 0.001, 0.0032), 0.0125, 12, 6, (1.0, 0.25, 0.3)), 'M_EyeGlow', H)
+        rim = [(e.x + 0.021 * math.cos(a) * (1 if math.cos(a) * s_ > 0 else 0.95), e.z + 0.0085 * math.sin(a) + 0.003 * s_ * math.cos(a)) for a in [q / 20 * TAU for q in range(21)]]
+        line(rim, 0.0016, 'M_MaskGold', 5)
+        # filigree: a spiral curling out over each cheek, a tendril running down to the jaw
+        sp = [(s_ * (0.05 + 0.014 * math.cos(a) * (1 - a / 12)), 1.665 + 0.014 * math.sin(a) * (1 - a / 12)) for a in [q / 30 * 12 for q in range(31)]]
+        line(sp, 0.0012, 'M_MaskGold', 4)
+        line([(s_ * 0.064, 1.66), (s_ * 0.066, 1.64), (s_ * 0.058, 1.62), (s_ * 0.045, 1.605)], 0.0012, 'M_MaskGold', 4)
+        line([(s_ * 0.04, 1.722), (s_ * 0.055, 1.73), (s_ * 0.068, 1.722), (s_ * 0.072, 1.705)], 0.0013, 'M_MaskGold', 4)
+        # the painted red stroke falling from each eye
+        mk = [(s_ * 0.033, 1.684), (s_ * 0.036, 1.655), (s_ * 0.034, 1.632)]
+        new_obj(f'MaskMark.{S[s_]}', tube([on(x, z, 0.0018) for x, z in mk], [0.004, 0.0032, 0.0012], n=6, ry_scale=0.35, hint=V((0, -1, 0))), 'M_MaskPaint', H)
+        # carved glyphs on the cheeks that glow faintly (a small rune of three strokes)
+        gx, gz = s_ * 0.052, 1.642
+        for (a0, a1) in (((0, 0.008), (0, -0.008)), ((-0.005, 0.004), (0.005, 0.004)), ((-0.004, -0.004), (0.004, -0.0065))):
+            line([(gx + a0[0], gz + a0[1]), (gx + a1[0], gz + a1[1])], 0.0009, 'M_MaskGlyph', 4)
+        # beaded cords at the temples
+        top = V((s_ * 0.078, mask_y(s_ * 0.075, 1.7) - 0.01, 1.705))
+        cord = [top, top + V((s_ * 0.008, 0.004, -0.03)), top + V((s_ * 0.01, 0.006, -0.065))]
+        new_obj(f'MaskCord.{S[s_]}', tube(cord, 0.0016, n=4), 'M_MaskPaint', H)
+        for q, dz in enumerate((-0.022, -0.04, -0.058, -0.074)):
+            new_obj(f'MaskBead{q}.{S[s_]}', sphere(top + V((s_ * (0.008 + 0.002 * q), 0.005, dz)), 0.0045 if q != 3 else 0.006, 8, 6), 'M_MaskGold' if q % 2 else 'M_MaskGem', H)
+    # the sun-crown: gold rays fanning up from the brow round a glowing gem in a gold setting
+    gem = on(0, 1.746, 0.004)
+    new_obj('MaskGemSet', sphere(gem, 0.0095, 12, 8, (1.0, 0.45, 1.3)), 'M_MaskGold', H)
+    new_obj('MaskGem', sphere(gem + V((0, -0.003, 0)), 0.0065, 12, 8, (1.0, 0.5, 1.4)), 'M_MaskGem', H)
+    for k in range(9):
+        a = math.radians(-60 + k * 15)
+        base = (math.sin(a) * 0.014, 1.746 + math.cos(a) * 0.012)
+        L = 0.022 if k % 2 == 0 else 0.014
+        tip = (base[0] + math.sin(a) * L, base[1] + math.cos(a) * L)
+        new_obj(f'MaskRay{k}', tube([on(*base, 0.003), on(*tip, 0.006)], [0.0026, 0.0006], n=4), 'M_MaskGold', H)
+    # the brow band: a gold line across the brow ridge with dots
+    line([(x, 1.731) for x in [-0.05 + 0.1 * q / 10 for q in range(11)]], 0.0011, 'M_MaskGold', 4)
+    for q in range(5): new_obj(f'MaskDot{q}', sphere(on(-0.04 + q * 0.02, 1.736, 0.003), 0.0018, 6, 4), 'M_MaskGold', H)
+    # grooves across the jaw (where a mouth would be), and three dots on the chin
+    for k, z in enumerate((1.618, 1.611, 1.604)):
+        w = 0.022 - k * 0.004
+        line([(x, z + 0.003 * (1 - (x / w) ** 2)) for x in [-w + 2 * w * q / 8 for q in range(9)]], 0.0011, 'M_MaskPaint', 4)
+    for q in range(3): new_obj(f'MaskChin{q}', sphere(on(-0.008 + q * 0.008, 1.592, 0.002), 0.0016, 6, 4), 'M_MaskGold', H)
+    # a crack mended in gold: from the brow on the left down across the cheek
+    crack = [(0.018, 1.75), (0.024, 1.735), (0.02, 1.722), (0.029, 1.712), (0.047, 1.69), (0.044, 1.676), (0.058, 1.662), (0.062, 1.64)]
+    line(crack, 0.0011, 'M_MaskGold', 4)
+    line([(0.047, 1.69), (0.06, 1.694), (0.068, 1.688)], 0.0008, 'M_MaskGold', 4)
 build_mask()
 # under the mask the face is not seen: its eyes, lids and brows would only poke through
 for ob, _ in list(PARTS):
@@ -1687,7 +1746,7 @@ if 'render' in ARGS:
         if o.name.startswith(('Cloak_', 'HoodUp_', 'HoodDown_')) or o.name == 'Hat': o.hide_render = True
     render_views('rest')
     cam = scene.camera; cam.data.lens = 70
-    for tag, eye, tgt in (('mask', V((0.18, -0.85, 1.72)), V((0, 0, 1.68))), ('mask_side', V((0.8, -0.35, 1.72)), V((0, 0, 1.68)))):
+    for tag, eye, tgt in (('mask', V((0.18, -0.85, 1.72)), V((0, 0, 1.68))), ('mask_side', V((0.8, -0.35, 1.72)), V((0, 0, 1.68))), ('mask_front', V((0.0, -0.55, 1.68)), V((0, 0, 1.675))), ('mask_profile', V((0.55, -0.02, 1.68)), V((0, -0.05, 1.675)))):
         look_at(cam, eye, tgt); scene.render.filepath = os.path.join(PREV, f'close_{tag}.png'); bpy.ops.render.render(write_still=True)
 if 'poses' in ARGS:
     if not scene.camera: setup_render()

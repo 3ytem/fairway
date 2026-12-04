@@ -408,7 +408,7 @@ export function makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audi
       }
       const w = M.charging || M.channel ? 1 : M.castT > 0 ? Math.min(1, M.castT / 0.15) : 0;
       if (weapons) weapons.castPose = w > 0 ? { R, dir, w } : null;
-      M.handW = w;
+      M.handW = w; hero.magicGlow = w;       // the mask's gem and glyphs flare while a spell is gathered
     }
     if (M.handW > 0.2) { const want = Math.atan2(M.aimDir.x, M.aimDir.z); let d = want - ctl.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); ctl.yaw += d * Math.min(1, dt * 12); }
     // projectiles
