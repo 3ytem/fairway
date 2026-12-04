@@ -5,7 +5,7 @@ import * as THREE from 'three';
 // The tailor does it (the "colours" side of the table). Plain and bands are free; the other patterns are unlocked
 // once, for threads earned delivering parcels.
 export const PALETTE = {
-  crimson: '#8a2a1e', ember: '#b5552a', rust: '#8e4426', saffron: '#d69a2c', ochre: '#b78a42', sand: '#d8c08e',
+  crimson: '#8a2a1e', slate: '#34505a', ember: '#b5552a', rust: '#8e4426', saffron: '#d69a2c', ochre: '#b78a42', sand: '#d8c08e',
   bone: '#e8e0cc', snow: '#e6e1d6', moss: '#5a6a34', forest: '#2f5a34', teal: '#2c5f63', sky: '#5d8fb0',
   indigo: '#2e3a6e', plum: '#5a2e4f', rose: '#b06a72', ash: '#6b6a66', midnight: '#1d2230', gold: '#d6a446',
 };
@@ -19,11 +19,11 @@ export const PATTERNS = [
 const CLOAK_MAT = { capelet: 'M_Cape', cloak: 'M_CloakRed', mantle: 'M_CloakOchre', grand: 'M_CloakGrand' };
 const TRIM_MAT = { cloak: 'M_CloakBand', mantle: 'M_LeatherDk', grand: 'M_CloakBand' };
 const DEFAULTS = {
-  capelet: { color: 'sand', trim: 'gold', pattern: 'plain', patCol: 'gold', scale: 0.12 },
+  capelet: { color: 'slate', trim: 'gold', pattern: 'plain', patCol: 'gold', scale: 0.12 },
   cloak: { color: 'crimson', trim: 'gold', pattern: 'plain', patCol: 'gold', scale: 0.12 },
   mantle: { color: 'ochre', trim: 'midnight', pattern: 'plain', patCol: 'bone', scale: 0.12 },
-  grand: { color: 'bone', trim: 'gold', pattern: 'plain', patCol: 'gold', scale: 0.12 },
-  robe: { color: 'crimson', trim: 'gold' },
+  grand: { color: 'snow', trim: 'gold', pattern: 'plain', patCol: 'gold', scale: 0.12 },
+  robe: { color: 'slate', trim: 'gold' },
 };
 
 export class Wardrobe {

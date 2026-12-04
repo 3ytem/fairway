@@ -51,14 +51,14 @@ def srgb(h):
     c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     return tuple(((x + 0.055) / 1.055) ** 2.4 if x > 0.04045 else x / 12.92 for x in c)
 
-mat('M_Coat',      srgb('#9a2b1f'), 0.9)    # the robe: deep crimson wool
-mat('M_Cape',      srgb('#d8c08e'), 0.92)   # the capelet: pale sand
-mat('M_Scarf',     srgb('#c9973c'), 0.75)   # the long scarf: old gold
+mat('M_Coat',      srgb('#34505a'), 0.92)   # deep teal-indigo wool
+mat('M_Cape',      srgb('#3b5a63'), 0.92)
+mat('M_Scarf',     srgb('#8e3a25'), 0.95)   # madder red
 mat('M_Leather',   srgb('#6a442a'), 0.62)
 mat('M_LeatherDk', srgb('#3a271a'), 0.55)
-mat('M_Trousers',  srgb('#2a2420'), 0.95)   # dark wrapped legs
+mat('M_Trousers',  srgb('#4b4838'), 0.95)
 mat('M_Felt',      srgb('#6f604c'), 0.95)
-mat('M_Skin',      srgb('#3a2a22'), 0.7)    # the face in the hood's shadow, round the mask
+mat('M_Skin',      srgb('#b07c5c'), 0.62)
 mat('M_Eye',       srgb('#4a3624'), 0.2)
 mat('M_EyeWhite',  srgb('#d9d0c2'), 0.25)
 mat('M_Pupil',     srgb('#0b0806'), 0.1)
@@ -74,13 +74,6 @@ mat('M_CloakRed',  srgb('#8a2a1e'), 0.95)   # the long traveller's cloak
 mat('M_CloakOchre', srgb('#b78a42'), 0.95)  # the mantle
 mat('M_CloakBand', srgb('#d6a446'), 0.6)    # woven band along a hem
 mat('M_CloakGrand', srgb('#e9e2d6'), 0.95)  # the grand cloak: pale undyed wool (the game dyes it)
-mat('M_Mask',      srgb('#e8dcc2'), 0.55)    # the mask: carved bone-white wood
-mat('M_MaskPaint', srgb('#7a1c14'), 0.7)     # red marks painted on it
-mat('M_EyeGlow',   srgb('#fff2cc'), 0.4, 0.0, emit=srgb('#ffe9b0'))   # eyes glowing behind the slits
-mat('M_RobeBand',  srgb('#d7a646'), 0.55)    # the woven gold band round the robe's hem
-mat('M_MaskGold',  srgb('#e0b04a'), 0.28, 1.0)  # gilt on the mask: border, filigree, the crown, the mended crack
-mat('M_MaskGem',   srgb('#7fe7ff'), 0.1, 0.0, emit=srgb('#4fd8ff'))   # the gem in the crown, beads
-mat('M_MaskGlyph', srgb('#ffd38a'), 0.4, 0.0, emit=srgb('#ffb85a'))   # glyphs carved on the cheeks, glowing
 
 # ---------------------------------------------------------------- skeleton (rest pose)
 S = {+1: 'L', -1: 'R'}
@@ -116,8 +109,8 @@ bone('pack', (0, 0.27, 1.12), (0, 0.27, 1.42), 'chest')
 bone('lantern', (0.232, 0.265, 1.335), (0.232, 0.265, 1.215), 'pack')
 # scarf tail chain: from the back of the neck, over the pack top, down behind it
 SCARF_PATH = [V((0.0, 0.085, 1.555)), V((0.0, 0.22, 1.565)), V((0.0, 0.40, 1.52)),
-              V((0.0, 0.455, 1.36)), V((0.0, 0.465, 1.16)), V((0.0, 0.47, 0.94)), V((0.0, 0.47, 0.70))]
-for i in range(len(SCARF_PATH) - 1):
+              V((0.0, 0.455, 1.36)), V((0.0, 0.465, 1.16))]
+for i in range(4):
     bone(f'scarf_{i + 1}', SCARF_PATH[i], SCARF_PATH[i + 1], 'neck' if i == 0 else f'scarf_{i}')
 
 def bhead(n): return B[n][0]
@@ -471,103 +464,6 @@ def build_head():
     new_obj('Hair', bm, 'M_Hair', ('rigid', 'head'), [('sub', 1), ('solid', 0.006, 1)])
 build_head()
 
-# ---------------------------------------------------------------- the mask
-# A carved mask of bone-white wood, sculpted (a brow ridge, cheekbones, a nose, a chin), bordered in gold, gold
-# filigree curling over the cheeks, gold rims round the eye slits with eyes glowing within, a sun-crown of gold
-# rays above the brow round a glowing gem, a crack mended in gold (kintsugi) running across one side, red marks,
-# grooves across the jaw, faint glowing glyphs carved on the cheeks, beaded cords at the temples.
-MZC, MHZ, MW = 1.672, 0.09, 0.08
-def mask_relief(x, z):
-    """how far the carving stands out from the plain shell (outward = toward -y)"""
-    ax = abs(x)
-    r = 0.0
-    r += 0.0055 * math.exp(-((z - 1.73) / 0.009) ** 2) * smooth(0.075, 0.04, ax)                   # the brow ridge
-    r += 0.0045 * math.exp(-((ax - 0.046) / 0.017) ** 2 - ((z - 1.672) / 0.016) ** 2)             # cheekbones
-    r += 0.010 * math.exp(-(x / 0.011) ** 2) * smooth(1.635, 1.66, z) * smooth(1.715, 1.69, z)   # the nose
-    r += 0.004 * math.exp(-(x / 0.03) ** 2 - ((z - 1.6) / 0.012) ** 2)                            # the chin
-    r -= 0.003 * math.exp(-((ax - 0.031) / 0.02) ** 2 - ((z - 1.699) / 0.012) ** 2)               # sunken round the eyes
-    return r
-def mask_y(x, z):
-    """the front surface of the mask at (x, z)"""
-    return -(front_at(z) + 0.016) + 0.045 * (x / MW) ** 2 - mask_relief(x, z)
-def build_mask():
-    rows, cols = 30, 30
-    grid = []
-    for i in range(rows + 1):
-        z = MZC - MHZ + 2 * MHZ * i / rows
-        k = math.sqrt(max(0.04, 1 - ((z - MZC) / MHZ) ** 2))
-        grid.append([V((u * MW * k, mask_y(u * MW * k, z), z)) for u in [-1 + 2 * j / cols for j in range(cols + 1)]])
-    bm = bmesh.new(); vs = [[bm.verts.new(p) for p in r] for r in grid]
-    for i in range(rows):
-        for j in range(cols):
-            bm.faces.new((vs[i][j], vs[i][j + 1], vs[i + 1][j + 1], vs[i + 1][j]))
-    bm.normal_update()
-    if sum(f.normal.y for f in bm.faces) > 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
-    new_obj('Mask', bm, 'M_Mask', ('rigid', 'head'), [('sub', 1), ('solid', 0.007, 1)])
-    H = ('rigid', 'head')
-    on = lambda x, z, d=0.0025: V((x, mask_y(x, z) - 0.007 - d * 0.6, z))   # a point just proud of the front face (the shell is thickened outward 7 mm)
-    def line(pts, r, m, n=6):
-        new_obj(f'MaskLine{len(PARTS)}', tube([on(x, z) for x, z in pts], r, n=n, hint=V((0, -1, 0))), m, H)
-    # the gold border round the edge
-    edge = []
-    for k in range(65):
-        t = k / 64 * TAU
-        z = MZC + math.sin(t) * MHZ * 0.975; x = math.cos(t) * MW * 0.965
-        edge.append((x, z))
-    line(edge, 0.0028, 'M_MaskGold', 6)
-    for s_ in (1, -1):
-        # eyes: a dark almond hole, a gold rim, the glow within
-        e = V((s_ * 0.031, 0, 1.699))
-        new_obj(f'MaskHole.{S[s_]}', sphere(on(e.x, e.z, 0.004), 0.02, 12, 6, (1.0, 0.22, 0.42)), 'M_Pupil', H)
-        new_obj(f'MaskEye.{S[s_]}', sphere(on(e.x, e.z + 0.001, 0.0032), 0.0125, 12, 6, (1.0, 0.25, 0.3)), 'M_EyeGlow', H)
-        rim = [(e.x + 0.021 * math.cos(a) * (1 if math.cos(a) * s_ > 0 else 0.95), e.z + 0.0085 * math.sin(a) + 0.003 * s_ * math.cos(a)) for a in [q / 20 * TAU for q in range(21)]]
-        line(rim, 0.0016, 'M_MaskGold', 5)
-        # filigree: a spiral curling out over each cheek, a tendril running down to the jaw
-        sp = [(s_ * (0.05 + 0.014 * math.cos(a) * (1 - a / 12)), 1.665 + 0.014 * math.sin(a) * (1 - a / 12)) for a in [q / 30 * 12 for q in range(31)]]
-        line(sp, 0.0012, 'M_MaskGold', 4)
-        line([(s_ * 0.064, 1.66), (s_ * 0.066, 1.64), (s_ * 0.058, 1.62), (s_ * 0.045, 1.605)], 0.0012, 'M_MaskGold', 4)
-        line([(s_ * 0.04, 1.722), (s_ * 0.055, 1.73), (s_ * 0.068, 1.722), (s_ * 0.072, 1.705)], 0.0013, 'M_MaskGold', 4)
-        # the painted red stroke falling from each eye
-        mk = [(s_ * 0.033, 1.684), (s_ * 0.036, 1.655), (s_ * 0.034, 1.632)]
-        new_obj(f'MaskMark.{S[s_]}', tube([on(x, z, 0.0018) for x, z in mk], [0.004, 0.0032, 0.0012], n=6, ry_scale=0.35, hint=V((0, -1, 0))), 'M_MaskPaint', H)
-        # carved glyphs on the cheeks that glow faintly (a small rune of three strokes)
-        gx, gz = s_ * 0.052, 1.642
-        for (a0, a1) in (((0, 0.008), (0, -0.008)), ((-0.005, 0.004), (0.005, 0.004)), ((-0.004, -0.004), (0.004, -0.0065))):
-            line([(gx + a0[0], gz + a0[1]), (gx + a1[0], gz + a1[1])], 0.0009, 'M_MaskGlyph', 4)
-        # beaded cords at the temples
-        top = V((s_ * 0.078, mask_y(s_ * 0.075, 1.7) - 0.01, 1.705))
-        cord = [top, top + V((s_ * 0.008, 0.004, -0.03)), top + V((s_ * 0.01, 0.006, -0.065))]
-        new_obj(f'MaskCord.{S[s_]}', tube(cord, 0.0016, n=4), 'M_MaskPaint', H)
-        for q, dz in enumerate((-0.022, -0.04, -0.058, -0.074)):
-            new_obj(f'MaskBead{q}.{S[s_]}', sphere(top + V((s_ * (0.008 + 0.002 * q), 0.005, dz)), 0.0045 if q != 3 else 0.006, 8, 6), 'M_MaskGold' if q % 2 else 'M_MaskGem', H)
-    # the sun-crown: gold rays fanning up from the brow round a glowing gem in a gold setting
-    gem = on(0, 1.746, 0.004)
-    new_obj('MaskGemSet', sphere(gem, 0.0095, 12, 8, (1.0, 0.45, 1.3)), 'M_MaskGold', H)
-    new_obj('MaskGem', sphere(gem + V((0, -0.003, 0)), 0.0065, 12, 8, (1.0, 0.5, 1.4)), 'M_MaskGem', H)
-    for k in range(9):
-        a = math.radians(-60 + k * 15)
-        base = (math.sin(a) * 0.014, 1.746 + math.cos(a) * 0.012)
-        L = 0.022 if k % 2 == 0 else 0.014
-        tip = (base[0] + math.sin(a) * L, base[1] + math.cos(a) * L)
-        new_obj(f'MaskRay{k}', tube([on(*base, 0.003), on(*tip, 0.006)], [0.0026, 0.0006], n=4), 'M_MaskGold', H)
-    # the brow band: a gold line across the brow ridge with dots
-    line([(x, 1.731) for x in [-0.05 + 0.1 * q / 10 for q in range(11)]], 0.0011, 'M_MaskGold', 4)
-    for q in range(5): new_obj(f'MaskDot{q}', sphere(on(-0.04 + q * 0.02, 1.736, 0.003), 0.0018, 6, 4), 'M_MaskGold', H)
-    # grooves across the jaw (where a mouth would be), and three dots on the chin
-    for k, z in enumerate((1.618, 1.611, 1.604)):
-        w = 0.022 - k * 0.004
-        line([(x, z + 0.003 * (1 - (x / w) ** 2)) for x in [-w + 2 * w * q / 8 for q in range(9)]], 0.0011, 'M_MaskPaint', 4)
-    for q in range(3): new_obj(f'MaskChin{q}', sphere(on(-0.008 + q * 0.008, 1.592, 0.002), 0.0016, 6, 4), 'M_MaskGold', H)
-    # a crack mended in gold: from the brow on the left down across the cheek
-    crack = [(0.018, 1.75), (0.024, 1.735), (0.02, 1.722), (0.029, 1.712), (0.047, 1.69), (0.044, 1.676), (0.058, 1.662), (0.062, 1.64)]
-    line(crack, 0.0011, 'M_MaskGold', 4)
-    line([(0.047, 1.69), (0.06, 1.694), (0.068, 1.688)], 0.0008, 'M_MaskGold', 4)
-build_mask()
-# under the mask the face is not seen: its eyes, lids and brows would only poke through
-for ob, _ in list(PARTS):
-    if ob.name.split('.')[0] in ('Eye', 'Iris', 'Pupil', 'Lid', 'LowLid', 'Brow', 'Ear', 'EarRim', 'EarLobe'):
-        PARTS.remove((ob, _)); bpy.data.objects.remove(ob)
-
 # ---------------------------------------------------------------- hat
 def build_hat():
     base_z = 1.748
@@ -675,14 +571,20 @@ def build_scarf():
             pr.append(q)
         rings.append(pr)
     bm = loft(rings, False)
-    new_obj('ScarfTail', bm, 'M_Scarf', ('chain', ['neck'] + [f'scarf_{i + 1}' for i in range(len(SCARF_PATH) - 1)]), [('sub', 1), ('solid', 0.012, 0)])
+    new_obj('ScarfTail', bm, 'M_Scarf', ('chain', ['neck', 'scarf_1', 'scarf_2', 'scarf_3', 'scarf_4']), [('sub', 1), ('solid', 0.012, 0)])
 build_scarf()
+# no head: he is an empty coat with a mask where the face would be (the game builds the mask, src/player/mask.js);
+# the hat rides above where the head was. The skull, face, ears, hair and neck are not built.
+_HEADLESS = ('Head', 'Neck', 'Eye', 'Iris', 'Pupil', 'Lid', 'LowLid', 'Brow', 'Ear', 'EarRim', 'EarLobe', 'HairCap', 'Hair')
+for ob, _r in list(PARTS):
+    if ob.name.split('.')[0] in _HEADLESS:
+        PARTS.remove((ob, _r)); bpy.data.objects.remove(ob)
 
 # ---------------------------------------------------------------- coat body + skirt
 def coat_dims(z):
     table = [(1.43, .178, .118, .122), (1.36, .182, .122, .128), (1.28, .176, .126, .126), (1.17, .164, .118, .118),
              (1.06, .152, .112, .114), (0.97, .168, .118, .122), (0.86, .192, .132, .142), (0.72, .222, .152, .168),
-             (0.58, .262, .182, .202), (0.45, .300, .206, .232), (0.32, .336, .232, .262), (0.22, .362, .252, .284)]
+             (0.58, .252, .172, .192), (0.47, .275, .186, .212)]
     for i in range(len(table) - 1):
         z0, z1 = table[i][0], table[i + 1][0]
         if z1 <= z <= z0:
@@ -690,7 +592,7 @@ def coat_dims(z):
             return [mix(table[i][k], table[i + 1][k], t) for k in (1, 2, 3)]
     return table[0][1:] if z > table[0][0] else table[-1][1:]
 
-COAT_TOP, WAIST, HEM = 1.43, 0.985, 0.22
+COAT_TOP, WAIST, HEM = 1.43, 0.985, 0.47
 def build_coat():
     # upper body (closed tube)
     zs = [COAT_TOP - (COAT_TOP - WAIST) * i / 8 for i in range(9)]
@@ -715,8 +617,8 @@ def build_coat():
     new_obj('CoatUpper', bm, 'M_Coat', ('func', upper_rule), [('sub', 1)])
 
     # skirt: open at the front (gap widens toward hem), back vent splits below VENT
-    VENT = 0.36            # a short vent at the back, so the stride does not pull the hem
-    rows = 14
+    VENT = 0.63
+    rows = 10
     cols = 34  # even: column cols//2 is the back centre
     bm = bmesh.new(); uvl = bm.loops.layers.uv.new('UVMap')
     grid = []
@@ -724,7 +626,7 @@ def build_coat():
         z = WAIST + 0.015 - (WAIST + 0.015 - HEM) * i / rows
         t = clamp((WAIST - z) / (WAIST - HEM))
         w, df, db = coat_dims(z)
-        gapF = math.radians(0.6 + 3.5 * clamp(t) ** 2)
+        gapF = math.radians(2 + 16 * clamp(t) ** 1.2)
         gapB = math.radians(4.0 * smooth(VENT, VENT - 0.08, z))
         row = []
         for j in range(cols + 1):
@@ -783,20 +685,15 @@ def build_coat():
         wh = max(0.0, 1 - wl - wr - wb)
         return [('hips', wh), ('skirt_F.L', wl), ('skirt_F.R', wr), ('skirt_B', wb)]
     new_obj('CoatSkirt', bm, 'M_Coat', ('func', skirt_rule), [('sub', 1), ('solid', 0.011, 1)])
-    # the woven bands round the hem: a broad one and a narrow one above it (rings just proud of the robe)
-    for z0, z1, off in ((HEM + 0.012, HEM + 0.085, 0.014), (HEM + 0.115, HEM + 0.135, 0.014)):
-        rings = []
-        for z in (z0, (z0 + z1) / 2, z1):
-            w, df, db = coat_dims(z); t = clamp((WAIST - z) / (WAIST - HEM))
-            pts = []
-            for j in range(64):
-                a = -math.pi / 2 + math.radians(0.6 + 3.5 * t ** 2) + (TAU - 2 * math.radians(0.6 + 3.5 * t ** 2)) * j / 63
-                ca, sa = math.cos(a), math.sin(a)
-                d = df if sa < 0 else db
-                folds = 1.0 + (0.035 * math.sin(a * 9 + 0.7) + 0.02 * math.sin(a * 17 + 2.1)) * t ** 1.3
-                pts.append(V(((w * folds + off) * ca, 0.004 + (d * folds + off) * sa, z)))
-            rings.append(pts)
-        new_obj(f'RobeBand{z0:.2f}', loft(rings, False), 'M_RobeBand', ('func', skirt_rule), [('solid', 0.004, 1)])
+    # front facing strip (lapels / button placket on the upper body)
+    for s in (1, -1):
+        pts = [V((s * 0.012, -0.124, 1.40)), V((s * 0.014, -0.128, 1.26)), V((s * 0.012, -0.118, 1.10)), V((s * 0.01, -0.114, 1.0))]
+        bm = tube(pts, 0.0035, n=6, cap0=True, cap1=True)
+        new_obj(f'Placket.{S[s]}', bm, 'M_LeatherDk', ('func', upper_rule))
+    # buttons
+    for k, z in enumerate((1.36, 1.27, 1.18, 1.09)):
+        w, df, db = coat_dims(z)
+        new_obj(f'Button{k}', sphere(V((-0.035, -df - 0.006, z)), 0.009, 8, 6, (1, 0.5, 1)), 'M_Brass', ('func', upper_rule))
 build_coat()
 
 # ---------------------------------------------------------------- cape (shoulder capelet)
@@ -915,7 +812,7 @@ def build_cloak(name, z_hem, mat, band_mat, flare=1.0, wrap=False, hood=False):
     return names
 
 HOODS = {}
-def build_hood_up(name, mat, band_mat, point=0.04, grow=0.0):
+def build_hood_up(name, mat, band_mat):
     """the hood, up: a deep cowl round the head (room for the hair and ears inside), open in front round the
     face, drawn back to a soft point at the top behind, falling over the shoulders into the collar, with a rolled
     hem round the opening. The hat comes off when it goes up (the game hides it)."""
@@ -928,7 +825,7 @@ def build_hood_up(name, mat, band_mat, point=0.04, grow=0.0):
         rx = dome(z, mix(0.17, 0.114, smooth(1.43, 1.58, z)) + 0.004 * smooth(1.6, 1.7, z)) + 0.004
         ryb = dome(z, mix(0.16, 0.132, smooth(1.43, 1.58, z))) + 0.004
         ryf = dome(z, mix(0.15, 0.114, smooth(1.43, 1.58, z))) + 0.004
-        return rx + grow, ryf + grow, ryb + grow
+        return rx, ryf, ryb
     rings, nc = [], 40
     for z in zs:
         o = open_half(z); rx, ryf, ryb = radii(z)
@@ -939,7 +836,7 @@ def build_hood_up(name, mat, band_mat, point=0.04, grow=0.0):
             ry = ryf if sa < 0 else ryb
             fold = 1 + 0.025 * math.sin(a * 7 + z * 40) * smooth(1.6, 1.45, z)
             # the hood's point, falling at the back of the head
-            pk = point * smooth(1.66, 1.78, z) * (1 - smooth(1.8, 1.86, z)) * max(0.0, sa) ** 6
+            pk = 0.04 * smooth(1.66, 1.78, z) * (1 - smooth(1.8, 1.86, z)) * max(0.0, sa) ** 6
             ring.append(V((rx * ca * fold, HC.y + ry * sa * fold + pk, z - 0.03 * max(0.0, sa) ** 6 * smooth(1.76, 1.84, z))))
         rings.append(ring)
     bm = loft(rings, False, False, False)
@@ -952,7 +849,6 @@ def build_hood_up(name, mat, band_mat, point=0.04, grow=0.0):
     up.append(new_obj(name + '_HoodHem', tube(edge, 0.011, n=7), band_mat, ('func', rule), [('sub', 1)]).name)
     return up
 
-ROBE_HOOD = build_hood_up('Robe', 'M_Coat', 'M_RobeBand', point=0.11, grow=0.002)
 CLOAKS = {
     'capelet': ['Cape', 'Collar'],
     'cloak': build_cloak('Cloak_Long', 0.40, 'M_CloakRed', 'M_CloakBand', 1.0, hood=True) + ['Collar'],
@@ -1082,7 +978,7 @@ def build_belt():
         w, df, db = coat_dims(1.0)
         pts.append(V((w * 1.3 * math.cos(a), (df if math.sin(a) < 0 else db) * 1.3 * math.sin(a), 1.0)))
     bm = ribbon_on(bvh, pts, 0.045, 0.008, 0.002)
-    new_obj('Belt', bm, 'M_Scarf', ('func', lambda p: [('hips', 0.6), ('spine', 0.4)]))
+    new_obj('Belt', bm, 'M_Leather', ('func', lambda p: [('hips', 0.6), ('spine', 0.4)]))
     w, df, db = coat_dims(1.0)
     bk = bmesh.new()
     new_obj('Buckle', rbox(V((0.0, -df - 0.016, 1.0)), (0.026, 0.006, 0.03)), 'M_Brass', ('rigid', 'hips'), [('bevel', 0.003, 1)])
@@ -1237,11 +1133,10 @@ for k in CLOAKS:
         src = bpy.data.objects['Collar']; cp = src.copy(); cp.data = src.data.copy(); cp.name = f'Collar_{k}'
         for md in src.modifiers: pass
         bpy.context.collection.objects.link(cp); CLOAKS[k] = [n if n != 'Collar' else cp.name for n in CLOAKS[k]]
-hood_names = {n for h in HOODS.values() for n in h['down'] + h['up']} | set(ROBE_HOOD)
+hood_names = {n for h in HOODS.values() for n in h['down'] + h['up']}
 body = join_named([ob for ob, _ in PARTS if ob.name not in cloak_names and ob.name not in HAT_NAMES and ob.name not in hood_names], 'Traveler')
 cloak_meshes = {k: join_named([bpy.data.objects[n] for n in v], f'Cloak_{k}') for k, v in CLOAKS.items()}
 cloak_meshes['__hat'] = join_named([bpy.data.objects[n] for n in HAT_NAMES], 'Hat')
-cloak_meshes['__robehood'] = join_named([bpy.data.objects[n] for n in ROBE_HOOD], 'HoodRobe')
 HOOD_KEY = {'Cloak_Long': 'cloak', 'Cloak_Grand': 'grand'}
 for nm, h in HOODS.items():
     k = HOOD_KEY[nm]
@@ -1340,7 +1235,7 @@ WALK = dict(
     TH=[(0, 24), (0.15, 17), (0.35, 3), (0.55, -12), (0.62, -14), (0.75, 1), (0.88, 25), (1.0, 24)],
     KN=[(0, -4), (0.1, -15), (0.3, -6), (0.5, -12), (0.62, -36), (0.72, -58), (0.85, -26), (0.95, -5), (1.0, -4)],
     GR=[(0, 17), (0.08, 0), (0.45, 0), (0.58, -24), (0.66, -42), (0.78, -12), (0.9, 8), (1.0, 17)])
-RUN = dict(   # a long, light, gliding stride (Journey): less heel kick, the knee carried forward
+RUN = dict(   # a long, light stride: less heel kick, the knee carried forward
     TH=[(0, 30), (0.18, 8), (0.34, -20), (0.48, -12), (0.65, 22), (0.8, 42), (0.92, 36), (1.0, 30)],
     KN=[(0, -14), (0.12, -30), (0.28, -16), (0.4, -30), (0.54, -70), (0.68, -84), (0.82, -56), (0.94, -20), (1.0, -14)],
     GR=[(0, 6), (0.07, 0), (0.24, 0), (0.37, -38), (0.5, -48), (0.7, -18), (0.88, 8), (1.0, 6)])
@@ -1360,27 +1255,27 @@ def pose_walk(t, T, P=WALK, run=False):
     c = math.cos(TAU * p); sn = math.sin(TAU * p); c2 = math.cos(2 * TAU * p)
     if not run:
         bob = -0.021 * c2 - 0.014
-        # upright and unhurried: the hips sway, the chest counters, the arms swing softly at the sides
+        # upright and unhurried: the hips sway, the chest counters, the arms swing at the sides
         out['hips'] = (1.0, -6.0 * c, 3.2 * sn)
         out['spine'] = (1.5, 3.2 * c, -1.8 * sn)
         out['chest'] = (0.5 + 0.8 * c2, 4.5 * math.cos(TAU * (p - 0.03)), -1.2 * sn)
         out['neck'] = (-0.5 + 0.5 * c2, -2.0 * c, 0.6 * sn)
         out['head'] = (-1.0 - 0.8 * c2, -1.5 * c, 0.8 * sn)
-        AMP, FA0, FAK, LAG = 13, 11, 12, 0.08
+        AMP, FA0, FAK, LAG = 15, 12, 14, 0.08
     else:
         bob = -0.034 * math.cos(2 * TAU * (p - 0.12)) - 0.05
-        # a run that glides: a small lean, the chest open, the arms carried a little back and out, not pumping
-        out['hips'] = (4, -8 * c, 3.5 * sn)
-        out['spine'] = (3, 5.0 * c, -2.0 * sn)
-        out['chest'] = (1.5 + 1.8 * math.cos(2 * TAU * (p - 0.05)), 8 * math.cos(TAU * (p - 0.03)), -1.6 * sn)
+        # a run with a small lean, the chest open, the arms swinging freely
+        out['hips'] = (5, -8 * c, 3.5 * sn)
+        out['spine'] = (3.5, 5.0 * c, -2.0 * sn)
+        out['chest'] = (2 + 1.8 * math.cos(2 * TAU * (p - 0.05)), 8 * math.cos(TAU * (p - 0.03)), -1.6 * sn)
         out['neck'] = (-3 + 1.2 * c2, -3.0 * c, 0)
         out['head'] = (-4 - 1.2 * c2, -2.5 * c, 0)
-        AMP, FA0, FAK, LAG = 22, 34, 18, 0.06
+        AMP, FA0, FAK, LAG = 30, 52, 20, 0.05
     for s, L in S.items():
         swing = -s * math.cos(TAU * (p - LAG))                 # +1 = arm forward
         swing2 = -s * math.cos(TAU * (p - LAG - 0.08))         # forearm follows a beat later
         out[f'shoulder.{L}'] = (swing * (3 if not run else 6), 0, s * (-1.5 if run else 0) + s * 1.0 * c2)
-        out[f'upper_arm.{L}'] = (AMP * swing + (2 if not run else -6), -s * 4 * swing, s * (-5 if not run else -16))
+        out[f'upper_arm.{L}'] = (AMP * swing + (2 if not run else 8), -s * 4 * swing, s * (-5 if not run else -9))
         out[f'forearm.{L}'] = (FA0 + FAK * max(0.0, swing2) - (4 if run else 2) * max(0.0, -swing2), 0, 0)
         out[f'hand.{L}'] = (5 + 6 * swing2 * (0.5 if not run else 0.3), 0, s * 3)
     out['_loc'] = V((0, bob, 0))
@@ -1741,13 +1636,7 @@ if 'export' in ARGS:
     export_glb()
 if 'render' in ARGS:
     setup_render()
-    # the traveler as the game shows him by default: no cloak over the robe, no hat, the robe's hood up
-    for o in bpy.data.objects:
-        if o.name.startswith(('Cloak_', 'HoodUp_', 'HoodDown_')) or o.name == 'Hat': o.hide_render = True
     render_views('rest')
-    cam = scene.camera; cam.data.lens = 70
-    for tag, eye, tgt in (('mask', V((0.18, -0.85, 1.72)), V((0, 0, 1.68))), ('mask_side', V((0.8, -0.35, 1.72)), V((0, 0, 1.68))), ('mask_front', V((0.0, -0.55, 1.68)), V((0, 0, 1.675))), ('mask_profile', V((0.55, -0.02, 1.68)), V((0, -0.05, 1.675)))):
-        look_at(cam, eye, tgt); scene.render.filepath = os.path.join(PREV, f'close_{tag}.png'); bpy.ops.render.render(write_still=True)
 if 'poses' in ARGS:
     if not scene.camera: setup_render()
     for name, act, nf in ACTIONS:

@@ -26,6 +26,8 @@ import { makeMagic } from './magic/magic.js';
 import { Spellbook } from './ui/spellbook.js';
 import { makeDelivery } from './world/delivery.js';
 import { Counter } from './ui/counter.js';
+import { Mask } from './player/mask.js';
+import { MaskCarver } from './ui/maskCarver.js';
 import { SandKick } from './world/sandkick.js';
 import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
@@ -70,7 +72,7 @@ const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
 let world, post, clouds, reflection, airship;
-let walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null, magic = null, book = null, delivery = null, counter = null;
+let walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null, magic = null, book = null, delivery = null, counter = null, carver = null;
 // inside a room the outside world is not drawn at all (the room is closed, and far away from it)
 const hiddenOut = [];
 function setWorldHidden(on) {
@@ -147,6 +149,16 @@ async function start() {
   status.textContent = 'Waking the traveler…';
   hero.onMaterial = (m) => { m.envMapIntensity = 1.0; patchMaterial(m, world.D.textures.bake, world.D.half, { key: 'hero', aoStrength: '0.0' }); };
   await hero.load(asset('models/traveler.glb'));
+  // no head: a mask, carved as you like (K)
+  hero.mask = new Mask(hero);
+  carver = new MaskCarver(hero.mask);
+  carver.onOpen = () => { document.exitPointerLock?.(); hero.lookEnabled = false; };
+  carver.onClose = () => { cam.manual = null; hero.lookEnabled = true; input.lock(); };
+  carver.onPick = () => audio.shot('cloth', { vol: 0.3, rate: 1.7 });
+  addEventListener('keydown', (e) => {
+    if (e.code === 'KeyK' && started && !tailor?.open && !book?.open && !mapScroll?.busy && !counter?.open) { e.preventDefault(); carver.toggle(); }
+    else if (e.code === 'Escape' && carver.open) { e.preventDefault(); carver.close(); }
+  });
   status.textContent = 'Watching the sky…';
   airship = await makeAirship(asset, scene, world, audio).catch((e) => { console.warn('airship', e); return null; });
   world.airship = airship;
@@ -269,7 +281,7 @@ async function start() {
   const wind = new THREE.Vector3(1.4, 0, 0.5);
   const flags = { clouds: true, reflections: true };
   renderer.info.autoReset = false;
-  window.__fw = { ctl, cam, world, hero, get doorT() { return doorT; }, get weapons() { return weapons; }, get magic() { return magic; }, get book() { return book; }, get delivery() { return delivery; }, audio, camera, post, clouds, reflection, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
+  window.__fw = { ctl, cam, world, hero, get doorT() { return doorT; }, get weapons() { return weapons; }, get magic() { return magic; }, get book() { return book; }, get delivery() { return delivery; }, get carver() { return carver; }, audio, camera, post, clouds, reflection, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
   editor = new TerrainEditor({ world, camera, scene, cam, canvas });
   const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms(), dayNight, editor });
   dbgRef = dbg; window.__fw.editor = editor; window.__fw.dbg = dbg;
@@ -513,7 +525,7 @@ async function start() {
       const ax = input.axis();
       if (mapScroll?.open && (Math.abs(ax.x) + Math.abs(ax.y) > 0 || input.hit('Space'))) { mapScroll.close(); input.lock(); }
       if (walkTo || doorT) { if (walkTo) { ctl.pos.y = env.groundHeight(ctl.pos.x, ctl.pos.z); ctl.grounded = true; } }
-      else { const cm = delivery?.carryMods(); ctl.mods = cm ? { ...(hero.runes?.mods || {}), ...cm } : hero.runes?.mods; ctl.update(dt, mapScroll?.busy || tailor?.open || counter?.open ? stillInput : input, cam, env); }
+      else { const cm = delivery?.carryMods(); ctl.mods = cm ? { ...(hero.runes?.mods || {}), ...cm } : hero.runes?.mods; ctl.update(dt, mapScroll?.busy || tailor?.open || counter?.open || carver?.open ? stillInput : input, cam, env); }
     }
     mapScroll?.update(dt, input, cam);
     for (const e of ctl.events) {
@@ -536,6 +548,13 @@ async function start() {
     magic?.update(dt, input, mode === 'walk' && input.locked && !mapScroll?.busy && !tailor?.open && !book?.open && !doorT && !world.town?.inside && !delivery?.carrying);
     delivery?.update(dt, ctl);
     book?.update();
+    hero.mask?.update(dt);
+    if (carver?.open) {
+      // the view close on the mask, a little to one side, while it is carved
+      const f = new THREE.Vector3(); hero.mask.root.getWorldPosition(f);
+      const fw = new THREE.Vector3(Math.sin(ctl.yaw), 0, Math.cos(ctl.yaw)), side = new THREE.Vector3(Math.cos(ctl.yaw), 0, -Math.sin(ctl.yaw));
+      cam.manual = { pos: f.clone().addScaledVector(fw, 0.62).addScaledVector(side, -0.08).add(new THREE.Vector3(0, 0.02, 0)), look: f.clone().add(new THREE.Vector3(0, -0.005, 0)), k: 1, fov: 40 };
+    }
     // the score: where you are and what is happening
     if (audio.score) {
       const zs = world.meta.zones || {}, P = ctl.pos, dz = (z) => z ? Math.hypot(P.x - z[0], P.z - z[1]) : 1e9;

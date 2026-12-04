@@ -108,7 +108,7 @@ export class Tailor {
     const who = this.who, S = W.style[who];
     const row = (label) => { const r = document.createElement('div'); r.className = 'tl-wrow'; const l = document.createElement('span'); l.className = 'lab'; l.textContent = label; r.appendChild(l); box.appendChild(r); return r; };
     const whoRow = document.createElement('div'); whoRow.className = 'tl-who';
-    for (const k of [hasCloak ? cloak : null, 'robe'].filter(Boolean)) { const sp = document.createElement('span'); sp.textContent = k === 'robe' ? 'the robe' : `the ${({ capelet: 'capelet', cloak: 'long cloak', mantle: 'mantle', grand: 'grand cloak' })[k]}`; sp.className = k === who ? 'on' : ''; sp.onclick = () => { this.who = k; this.render(); }; whoRow.appendChild(sp); }
+    for (const k of [hasCloak ? cloak : null, 'robe'].filter(Boolean)) { const sp = document.createElement('span'); sp.textContent = k === 'robe' ? 'the coat' : `the ${({ capelet: 'capelet', cloak: 'long cloak', mantle: 'mantle', grand: 'grand cloak' })[k]}`; sp.className = k === who ? 'on' : ''; sp.onclick = () => { this.who = k; this.render(); }; whoRow.appendChild(sp); }
     box.appendChild(whoRow);
     const dots = (r, key) => { for (const [name, hex] of Object.entries(PALETTE)) { const d = document.createElement('div'); d.className = 'tl-dot' + (S[key] === name ? ' on' : ''); d.style.background = hex; d.onmouseenter = () => this.msg(name); d.onclick = () => { W.set(who, key, name); this.onSew?.(); this.render(); }; r.appendChild(d); } };
     dots(row('colour'), 'color');

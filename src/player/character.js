@@ -1,3 +1,4 @@
+import { clothDetail } from './clothTextures.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -64,14 +65,13 @@ export class Character {
     this.cloaks = [...Object.keys(this.cloakMeshes), 'none'];
     // the hat (comes off when a hood goes up) and the hoods, down on the back or up over the head
     this.hat = this.model.getObjectByName('Hat');
-    if (this.hat) this.hat.visible = false;            // (the robe's hood is always up now; the hat is no longer worn)
     this.robeHood = this.model.getObjectByName('HoodRobe');
     this.hoods = {};
     for (const k of ['cloak', 'grand']) { const d = this.model.getObjectByName(`HoodDown_${k}`), u = this.model.getObjectByName(`HoodUp_${k}`); if (d && u) this.hoods[k] = { d, u }; }
     this.hood = localStorage.getItem('fairway.hood') === '1';
     this.hoodAnim = null; this.headHidden = false;
     this.dyes = JSON.parse(localStorage.getItem('fairway.dyes') || '{}');
-    this.setCloak(localStorage.getItem('fairway.cloak') || 'none');
+    this.setCloak(localStorage.getItem('fairway.cloak') || 'capelet');
     for (const k of Object.keys(this.cloakMeshes)) if (this.dyes[k]) this.setDye(this.dyes[k], k);
     // the coat skirt's front panels: rest direction in the hips' frame, length
     this.skirtF = {};
@@ -132,9 +132,9 @@ export class Character {
   // the hood's state shown: up or down on the worn cloak (none on the others), the hat off while it is up
   showHood(up = this.hood && this.hasHood) {
     for (const [k, h] of Object.entries(this.hoods)) { h.d.visible = k === this.cloak && !up; h.u.visible = k === this.cloak && up && !this.headHidden; h.u.scale.setScalar(1); }
-    if (this.hat) this.hat.visible = false;
-    // the robe's own pointed hood is always up, unless a cloak's hood is drawn up over it
+    if (this.hat) this.hat.visible = !up && !this.headHidden;
     if (this.robeHood) this.robeHood.visible = !up && !this.headHidden;
+    this.mask?.setHidden?.(this.headHidden);
   }
   // H: the hand goes up behind the head, takes the hood and draws it up over (the hat comes off), or pushes it back
   toggleHood() {
@@ -187,9 +187,8 @@ export class Character {
     const cloth = { M_Coat: 'wool', M_Cape: 'wool', M_Scarf: 'knit', M_Trousers: 'wool', M_Felt: 'felt', M_Canvas: 'canvas', M_Blanket: 'knit' };
     const leather = ['M_Leather', 'M_LeatherDk', 'M_Sole'];
     const nm = new THREE.MeshStandardMaterial({ name, color: m.color.clone(), roughness: m.roughness ?? 0.8, metalness: m.metalness ?? 0, vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
-    // (the look is painted and simple: cloth and leather are flat colour, no woven or grained detail maps)
-    if (cloth[name]) nm.roughness = 0.95;
-    if (leather.includes(name)) nm.roughness = 0.8;
+    if (cloth[name]) { const t = clothDetail(cloth[name]); nm.normalMap = t.normal; nm.normalScale.set(0.6, 0.6); nm.roughnessMap = t.rough; nm.roughness = 1; }
+    if (leather.includes(name)) { const t = clothDetail('leather'); nm.normalMap = t.normal; nm.normalScale.set(0.45, 0.45); nm.roughnessMap = t.rough; nm.roughness = 0.95; }
     if (name === 'M_EyeGlow') { nm.emissive = new THREE.Color(1.0, 0.9, 0.68); nm.emissiveIntensity = 3.0; nm.toneMapped = false; this.eyeMat = nm; }
     if (name === 'M_RobeBand' || name === 'M_Scarf') nm.roughness = 0.6;
     if (name === 'M_MaskGold') { nm.metalness = 1; nm.roughness = 0.28; }

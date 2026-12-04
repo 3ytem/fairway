@@ -20,7 +20,7 @@ export const RUNES = {
   warn:  { name: 'Warning', color: '#ff6a5a', desc: 'Burns and hums when a sandworm is hunting you.' },
 };
 // strokes of each glyph in a unit square (y down), drawn as glowing lines
-const GLYPH = {
+export const GLYPH = {
   wind: [[[0.5, 0.1], [0.5, 0.9]], [[0.5, 0.3], [0.78, 0.12]], [[0.5, 0.5], [0.78, 0.32]], [[0.5, 0.72], [0.28, 0.9]]],
   swift: [[[0.62, 0.08], [0.32, 0.5], [0.62, 0.5], [0.36, 0.92]], [[0.36, 0.92], [0.34, 0.74]], [[0.36, 0.92], [0.52, 0.82]]],
   stone: [[[0.5, 0.1], [0.86, 0.5], [0.5, 0.9], [0.14, 0.5], [0.5, 0.1]], [[0.5, 0.1], [0.5, 0.9]], [[0.32, 0.5], [0.68, 0.5]]],
