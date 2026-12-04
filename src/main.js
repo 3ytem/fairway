@@ -81,7 +81,7 @@ const stillInput = { down: () => false, hit: () => false, axis: () => ({ x: 0, y
 const fadeEl = document.createElement('div');
 fadeEl.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:40;transition:none';
 document.body.appendChild(fadeEl);
-let hurtT = 0;
+let hurtT = 0, scoreTension = 0;
 const hurtEl = document.createElement('div');
 hurtEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:39;opacity:0;background:radial-gradient(ellipse at center, rgba(120,0,0,0) 45%, rgba(140,10,0,0.9) 100%)';
 document.body.appendChild(hurtEl);     // walk | climb (rope ladder) | pilot (at the airship's wheel)
@@ -250,7 +250,7 @@ async function start() {
   const wind = new THREE.Vector3(1.4, 0, 0.5);
   const flags = { clouds: true, reflections: true };
   renderer.info.autoReset = false;
-  window.__fw = { ctl, cam, world, hero, get doorT() { return doorT; }, get weapons() { return weapons; }, get magic() { return magic; }, get book() { return book; }, camera, post, clouds, reflection, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
+  window.__fw = { ctl, cam, world, hero, get doorT() { return doorT; }, get weapons() { return weapons; }, get magic() { return magic; }, get book() { return book; }, audio, camera, post, clouds, reflection, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
   editor = new TerrainEditor({ world, camera, scene, cam, canvas });
   const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms(), dayNight, editor });
   dbgRef = dbg; window.__fw.editor = editor; window.__fw.dbg = dbg;
@@ -506,6 +506,17 @@ async function start() {
     weapons?.update(dt, ctl, world.scorpions, (n, heavy) => { if (n) cam.shake = Math.max(cam.shake, heavy ? 0.9 : 0.5); });
     magic?.update(dt, input, mode === 'walk' && input.locked && !mapScroll?.busy && !tailor?.open && !book?.open && !doorT && !world.town?.inside);
     book?.update();
+    // the score: where you are and what is happening
+    if (audio.score) {
+      const zs = world.meta.zones || {}, P = ctl.pos, dz = (z) => z ? Math.hypot(P.x - z[0], P.z - z[1]) : 1e9;
+      const Wm = world.worms?.W;
+      const scorpNear = (world.scorpions?.list || []).some((s) => s.root.visible && (s.mode === 'chase' || s.mode === 'attack') && Math.hypot(s.pos.x - P.x, s.pos.z - P.z) < 30);
+      const want = Math.max(Wm?.mode === 'breach' ? 1 : Wm?.hunting ? 0.55 : 0, scorpNear ? 0.7 : 0, magic && (magic.channel || magic.castT > 0) ? 0.35 : 0);
+      scoreTension += (want - scoreTension) * Math.min(1, dt * (want > scoreTension ? 1.5 : 0.25));
+      const region = world.town?.inside ? 'interior' : (world.D.sd && world.D.sd(P.x, P.z) > -25) || ctl.swimming ? 'sea'
+        : world.D.m(P.x, P.z, 0) > 0.5 && dz(zs.dunes) < 450 ? 'desert' : dz(zs.village) < 160 ? 'town' : 'land';
+      audio.score.update(dt, { region, night: dayNight.night, tension: scoreTension, breach: Wm?.mode === 'breach' && Wm.breach?.t > -0.4, height: P.y - world.groundHeight(P.x, P.z), townDist: dz(zs.village) });
+    }
     hero.runes?.update(dt, ctl, { hurt: hurtT, inWastes: world.worms?.W && world.worms.W.near < 1200, hunted: world.worms?.W.hunting });
     if (warnToldT > 0) warnToldT -= dt;
     hero.update(dt, ctl, { world: env, camYaw: cam.yaw, camPitch: cam.pitch, wind, force: mode === 'climb' ? ladder.ctx.force : null, forceTime: mode === 'climb' ? ladder.ctx.forceTime : undefined });

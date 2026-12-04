@@ -120,7 +120,7 @@ export function makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audi
         for (let i = 0; i < 40; i++) fx.glowP({ p: gp.clone().add(new V3(rnd(-R, R) * 0.6, 0, rnd(-R, R) * 0.6)), v: new V3(rnd(-0.5, 0.5), rnd(0.5, 2.5), rnd(-0.5, 0.5)), life: rnd(1.5, 4), size: [0.12, 0.02], col: [...E.spark, 1], col1: [1, 0.2, 0, 0], drag: 0.8, kind: 1 });   // embers
         smoke(26, E.smoke, 5);
         fx.ring(gp, R * 1.6, [3, 1.1, 0.3], 0.6); fx.flash(p, E.light, 80 * k, 0.5); fx.wave(p, 0.035 * k); fx.quake(0.5 * k);
-        sfx.boom(0.9, 50, 1.6);
+        sfx.boom(0.6, 50, 1.6); audio?.shot('m_fire', { vol: 0.9 }); audio?.shot('m_impact', { vol: 0.6, rate: 0.8 });
         if (onGround && k >= 1.4) world.D.dig?.(p.x, p.z, 4 * k, (d) => -0.9 * k * Math.max(0, 1 - (d / (2.4 * k)) ** 2) ** 2, 0.5);
         hitArea(p, R, 1.6 * k); break;
       }
@@ -129,7 +129,7 @@ export function makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audi
         smoke(30, E.smoke, 1.5, [1.5, 3.2]);
         if (onGround) fx.spikesAt(gp, Math.round(16 * k), 3.6 * k, 2.6 * k, G);
         fx.ring(gp, R * 1.5, [0.8, 2, 3.5], 0.8); fx.flash(p, E.light, 50 * k, 0.4); fx.wave(p, 0.025 * k); fx.quake(0.3 * k);
-        sfx.shimmer(0.4, 1320); sfx.boom(0.4, 90, 0.6);
+        sfx.shimmer(0.25, 1320); audio?.shot('m_frost', { vol: 0.9 }); audio?.shot('m_ice', { vol: 0.7, delay: 0.1 });
         hitArea(p, R, 1.3 * k); break;
       }
       case 'storm': {
@@ -140,7 +140,7 @@ export function makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audi
         for (let i = 0; i < 6; i++) { const a = rnd(0, 6.283), r = rnd(3, 8) * k, e = new V3(p.x + Math.cos(a) * r, 0, p.z + Math.sin(a) * r); e.y = G(e.x, e.z) + 0.2; fx.bolt(gp, e, { col: E.spark, width: 0.18 * k, life: rnd(0.2, 0.5), jag: 1.4, forks: 1, flicker: 0.03 }); }
         burst(120, 26, 1, E.spark, [0.2, 0.7], 0.3);
         fx.ring(gp, R * 1.7, [2, 2, 5], 0.5); fx.flash(p, E.light, 220 * k, 0.3); fx.wave(p, 0.04 * k, 1.6); fx.quake(0.7 * k);
-        sfx.crack(0.9);
+        sfx.crack(0.6); audio?.shot('m_storm', { vol: 1.0 });
         hitArea(p, R, 1.8 * k); break;
       }
       case 'sand': {
@@ -150,7 +150,7 @@ export function makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audi
         smoke(30, E.smoke, 1, [2, 4], [2, 6]);
         burst(50, 12, 1, E.spark, [0.4, 1], 0.6);
         fx.ring(gp, R * 1.8, [1.6, 1.1, 0.5], 0.9); fx.flash(p, E.light, 30 * k, 0.4); fx.wave(p, 0.03 * k, 1.0); fx.quake(0.8 * k);
-        sfx.boom(1.0, 38, 2.0); audio?.shot('sand_burst', { vol: 0.8, rate: 1.1 });
+        sfx.boom(0.7, 38, 2.0); audio?.shot('sand_burst', { vol: 0.8, rate: 1.1 }); audio?.shot('m_sand', { vol: 0.9 });
         hitArea(p, R * 1.1, 1.5 * k); break;
       }
       case 'void': {
@@ -160,7 +160,7 @@ export function makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audi
         for (let i = 0; i < 26; i++) fx.smoke({ p: c.clone().add(new V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(0.6 * k)), v: new V3(), life: 0.8, size: [1.5 * k, 0.2], col: [...E.smoke, 1], col1: [0, 0, 0, 0.6], drag: 1, spin: rnd(-4, 4) });
         const O = fx.orb({ p: c, r: 1.6 * k, col: E.glow, core: [0.2, 0.0, 0.5] });
         if (O) anims.push({ t: 0, life: 0.75, f: (u) => { O.m.scale.setScalar(1.6 * k * (1 - u * 0.85)); }, end: () => { O.free(); later(0, () => {
-          burst(220, 30, 1, E.spark, [0.4, 1.2], 0); fx.ring(gp, R * 2.2, [1.6, 0.3, 3.2], 0.7); fx.flash(c, E.light, 150 * k, 0.4); fx.wave(c, -0.05 * k, 1.4); fx.quake(0.8 * k); sfx.boom(1.0, 30, 2.2); hitArea(p, R * 1.3, 2.2 * k);
+          burst(220, 30, 1, E.spark, [0.4, 1.2], 0); fx.ring(gp, R * 2.2, [1.6, 0.3, 3.2], 0.7); fx.flash(c, E.light, 150 * k, 0.4); fx.wave(c, -0.05 * k, 1.4); fx.quake(0.8 * k); sfx.boom(0.7, 30, 2.2); audio?.shot('m_void', { vol: 1.0, rate: 0.7 }); audio?.shot('m_impact', { vol: 0.7, rate: 0.6 }); hitArea(p, R * 1.3, 2.2 * k);
         }); } });
         hitArea(p, R * 2, 0.2, true); sfx.hum(0.4, 45, 0.7); break;
       }
@@ -172,7 +172,7 @@ export function makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audi
         burst(140, 18, 1, E.spark, [0.6, 1.5], -0.15);
         for (let i = 0; i < 60; i++) fx.glowP({ p: gp.clone().add(new V3(rnd(-R, R), rnd(0, 2), rnd(-R, R))), v: new V3(0, rnd(1, 4), 0), life: rnd(1.5, 3), size: [0.1, 0.02], col: [...E.spark, 1], col1: [...E.glow, 0], drag: 0.5 });
         fx.ring(gp, R * 1.6, [3, 2.6, 1.2], 0.7); fx.flash(p, E.light, 180 * k, 0.5); fx.wave(p, 0.03 * k); fx.quake(0.4 * k);
-        sfx.shimmer(0.5, 660); sfx.boom(0.6, 70, 1.2);
+        sfx.shimmer(0.3, 660); audio?.shot('m_light', { vol: 0.9 }); audio?.shot('m_impact', { vol: 0.5, rate: 1.2 });
         hitArea(p, R, 1.6 * k); break;
       }
     }
@@ -206,7 +206,7 @@ export function makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audi
           const orb = fx.orb({ p: from.clone(), r: 0.28 * big, col: E.glow, core: E.core });
           M.projectiles.push({ el: spell.element, p: from.clone(), v: d.multiplyScalar(40 * fast), t: 0, k: big, orb, seek: has('seeking'), chain: has('chain') });
         }
-        sfx.whoosh(0.5, 300, 2600, 0.45); break;
+        audio?.shot('m_rush', { vol: 0.6, rate: 0.8 }); break;
       }
       case 'nova': {
         const rings = has('split') ? 3 : 1;
@@ -234,7 +234,7 @@ export function makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audi
         fx.bolt(a.clone().add(new V3(0, 1, 0)), b.clone().add(new V3(0, 1, 0)), { col: E.core, width: 0.6, life: 0.25, jag: spell.element === 'storm' ? 0.6 : 0 });
         impact(spell.element, a.clone().add(new V3(0, 0.3, 0)), 0.35 * big, {}); later(0.05, () => impact(spell.element, b.clone().add(new V3(0, 0.3, 0)), 0.5 * big, { chain: has('chain') }));
         ctl.pos.copy(b); ctl.vel.set(0, 0, 0); cam.focus.lerp(ctl.pos, 0.5);
-        sfx.whoosh(0.6, 2000, 200, 0.3); break;
+        audio?.shot('m_rush', { vol: 0.9, rate: 1.1 }); break;
       }
     }
   }
@@ -356,7 +356,7 @@ export function makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audi
         const mods = sp.mods || [];
         M.mana -= cost; M.cd[M.slot] = F.cd * (mods.includes('swift') ? 0.6 : 1); M.showT = 3;
         M.charging = { t: 0, dur: 0.2 * (mods.includes('greater') ? 1.7 : 1) * (mods.includes('swift') ? 0.5 : 1), spell: JSON.parse(JSON.stringify(sp)) };
-        sfx.hum(0.25, 90, M.charging.dur + 0.1);
+        audio?.shot('m_cast', { vol: 0.45, rate: 1.0 + Math.random() * 0.2 });
       }
     }
     if (M.charging) {

@@ -1,5 +1,6 @@
 // Fairway audio: real field recordings (Sonniss GDC bundle, CC0/CC BY-SA, see docs/AUDIO_CREDITS.md),
 // mixed by where the traveler is, plus a sparse music director playing public-domain recordings.
+import { Score } from './score.js';
 const BASE = import.meta.env.BASE_URL + 'audio/';
 
 export class AudioEngine {
@@ -30,7 +31,8 @@ export class AudioEngine {
     }));
     await Promise.all(Object.values(this.manifest.shots).flat().map((u) => this.load(u)));
     this.ready = true;
-    this.startMusicDirector();
+    // the score (Sonniss beds and stingers, src/audio/score.js); the old classical director only if it is missing
+    if (this.manifest.score) { this.score = new Score(this); this.score.init(); } else this.startMusicDirector();
   }
 
   async load(url) {

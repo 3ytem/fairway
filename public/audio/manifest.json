@@ -83,6 +83,39 @@
   ],
   "scorp_snap": [
    "sfx/scorp_snap_1.m4a"
+  ],
+  "m_fire": [
+   "sfx/m_fire.m4a"
+  ],
+  "m_frost": [
+   "sfx/m_frost.m4a"
+  ],
+  "m_ice": [
+   "sfx/m_ice.m4a"
+  ],
+  "m_icebreak": [
+   "sfx/m_icebreak.m4a"
+  ],
+  "m_storm": [
+   "sfx/m_storm.m4a"
+  ],
+  "m_void": [
+   "sfx/m_void.m4a"
+  ],
+  "m_light": [
+   "sfx/m_light.m4a"
+  ],
+  "m_sand": [
+   "sfx/m_sand.m4a"
+  ],
+  "m_impact": [
+   "sfx/m_impact.m4a"
+  ],
+  "m_rush": [
+   "sfx/m_rush.m4a"
+  ],
+  "m_cast": [
+   "sfx/m_cast.m4a"
   ]
  },
  "music": [
@@ -116,5 +149,20 @@
    "title": "Felix Mendelssohn \u2014 Symphony No. 3 \"Scottish\", III. Adagio",
    "performer": "Musopen Symphony Orchestra"
   }
- ]
+ ],
+ "score": {
+  "bed_land": "score/bed_land.m4a",
+  "bed_shimmer": "score/bed_shimmer.m4a",
+  "bed_desert": "score/bed_desert.m4a",
+  "bed_tension": "score/bed_tension.m4a",
+  "bed_night": "score/bed_night.m4a",
+  "stinger_braam": "score/stinger_braam.m4a",
+  "stinger_wonder": "score/stinger_wonder.m4a",
+  "bells_far": "score/bells_far.m4a",
+  "musicbox": [
+   "score/musicbox_1.m4a",
+   "score/musicbox_2.m4a",
+   "score/musicbox_3.m4a"
+  ]
+ }
 }

@@ -44,3 +44,7 @@ Recordings by the **Musopen Symphony Orchestra**, released into the public domai
 
 ## Textures (not audio, listed for completeness)
 Poly Haven (CC0): aerial_beach_01, damp_beach_sand, cliff_side, rock_face_03, forrest_ground_01, ganges_river_pebbles, mossy_rock, leafy_grass, dense_sand, snow_02; wood: weathered_brown_planks, planks_brown_10, wood_planks_dirt.
+
+
+## Score and magic (2026-12-04)
+From the Sonniss GDC 2026 Game Audio Bundle (royalty-free, games OK, no attribution required): Epic Stock Media (Strange Game Ambient Loops 3, Elemental Mutation Whooshes and Impacts, Fantasy Game 2), Alexander Kopeikin (Emotion and Magic, 100 kHz Designed Ice), Sonic Bat (Music Boxes), Ivo Vicic (Church Bells), Jake Fielding (Cinematic Horn Braams), Cinematic Sound Design (Colossal Impacts), 344 Audio (Elemental Palette Designed Vol. 1). Built by tools/build_score.py.
