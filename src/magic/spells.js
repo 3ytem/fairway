@@ -62,3 +62,20 @@ export function drawSpellIcon(s, size = 64) {
   (s.mods || []).forEach((m, i) => { const a = -Math.PI / 2 + (i ? 0.5 : -0.5); g.beginPath(); g.arc(Math.cos(a) * S * 0.43, Math.sin(a) * S * 0.43, S * 0.045, 0, 7); g.fill(); });
   return c;
 }
+
+// small glyphs for the modifiers (the spellbook shows marks, not words)
+export function drawModIcon(id, size = 48, col = '#efe6d4') {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d'), S = size; g.translate(S / 2, S / 2);
+  g.strokeStyle = col; g.fillStyle = col; g.lineWidth = S * 0.06; g.lineCap = 'round'; g.lineJoin = 'round'; g.shadowColor = col; g.shadowBlur = S * 0.12;
+  const L = (pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x * S, y * S) : g.moveTo(x * S, y * S))); g.stroke(); };
+  switch (id) {
+    case 'split': L([[0, 0.3], [0, -0.3]]); L([[0, 0.3], [-0.25, -0.22]]); L([[0, 0.3], [0.25, -0.22]]); break;
+    case 'greater': g.beginPath(); g.arc(0, 0, S * 0.3, 0, 7); g.stroke(); g.beginPath(); g.arc(0, 0, S * 0.1, 0, 7); g.fill(); break;
+    case 'swift': L([[-0.28, -0.22], [-0.06, 0], [-0.28, 0.22]]); L([[0.0, -0.22], [0.22, 0], [0.0, 0.22]]); break;
+    case 'seeking': g.beginPath(); for (let a = 0; a < 9; a += 0.2) { const r = 0.03 + a * 0.032; const x = Math.cos(a) * r * S, y = Math.sin(a) * r * S; a ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); break;
+    case 'echo': for (const r of [0.1, 0.2, 0.3]) { g.beginPath(); g.arc(-S * 0.12, 0, S * r, -0.9, 0.9); g.stroke(); } break;
+    case 'chain': L([[-0.3, 0.1], [-0.12, -0.18], [0.0, 0.12], [0.14, -0.16], [0.3, 0.06]]); break;
+  }
+  return c;
+}

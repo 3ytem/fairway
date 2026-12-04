@@ -4,24 +4,24 @@ import { RUNES, drawGlyph, slotsFor } from '../player/runes.js';
 // slots on it, and the runes on the right. Pick a rune, then a slot, and it is sewn in; click a sewn slot to
 // unpick it. F, Escape or "Done" puts it away.
 const CSS = `
-.tl{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(20,14,8,.55),rgba(10,7,4,.85));font-family:Georgia,serif;color:#f1e6cf}
-.tl.on{display:flex}
-.tl-box{width:min(980px,94vw);background:linear-gradient(#3a2a1b,#2a1d12);border:1px solid #8a6a3e;border-radius:10px;box-shadow:0 10px 40px rgba(0,0,0,.6);padding:22px 26px;display:grid;grid-template-columns:330px 1fr;gap:26px}
-.tl h2{margin:0 0 4px;font-weight:normal;letter-spacing:.06em;color:#e8c98a}
-.tl .sub{font-size:13px;opacity:.75;margin-bottom:14px}
-.tl-cloak{position:relative;width:330px;height:380px}
-.tl-slot{position:absolute;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;border:2px dashed #c9a463;background:rgba(0,0,0,.25);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .15s,box-shadow .15s}
-.tl-slot:hover{transform:scale(1.08);box-shadow:0 0 14px rgba(255,210,140,.45)}
-.tl-slot.full{border-style:solid}
-.tl-slot span{position:absolute;top:68px;font-size:11px;white-space:nowrap;opacity:.8}
-.tl-runes{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;align-content:start}
-.tl-rune{display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid rgba(201,164,99,.35);border-radius:8px;cursor:pointer;background:rgba(0,0,0,.18)}
-.tl-rune:hover{background:rgba(255,220,160,.08)}
-.tl-rune.held{border-color:#ffd38a;box-shadow:0 0 12px rgba(255,200,120,.35);background:rgba(255,220,160,.12)}
-.tl-rune b{display:block;font-weight:normal;color:#ffe2a8}
-.tl-rune small{font-size:12px;opacity:.8;line-height:1.3}
-.tl-foot{grid-column:1/3;display:flex;justify-content:space-between;align-items:center;font-size:13px;opacity:.9}
-.tl button{font-family:inherit;font-size:15px;background:#8a6a3e;color:#fff6e4;border:0;border-radius:6px;padding:8px 18px;cursor:pointer}
+.tl{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(14,10,6,.35),rgba(6,4,2,.82) 75%);font-family:Georgia,serif;color:#f1e6cf;user-select:none}
+.tl.on{display:flex;animation:tlIn .5s ease}
+@keyframes tlIn{from{opacity:0}to{opacity:1}}
+.tl-box{display:grid;grid-template-columns:330px 300px;gap:40px;align-items:center}
+.tl h2{display:none}
+.tl .sub{font-size:12px;letter-spacing:.25em;opacity:.45;text-align:center;margin-bottom:6px;text-transform:lowercase}
+.tl-cloak{position:relative;width:330px;height:380px;opacity:.95}
+.tl-slot{position:absolute;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;border:1px solid rgba(241,230,207,.35);background:rgba(0,0,0,.18);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .2s,box-shadow .2s,border-color .2s}
+.tl-slot:hover{transform:scale(1.1);box-shadow:0 0 16px rgba(255,220,160,.35);border-color:rgba(241,230,207,.8)}
+.tl-slot.full{border-color:rgba(241,230,207,.7)}
+.tl-slot span{display:none}
+.tl-runes{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;align-content:center;justify-items:center}
+.tl-rune{opacity:.45;cursor:pointer;transition:opacity .25s,transform .25s}
+.tl-rune:hover{opacity:.85;transform:translateY(-2px)}
+.tl-rune.held{opacity:1;filter:drop-shadow(0 0 8px rgba(255,220,160,.6))}
+.tl-rune div{display:none}
+.tl-foot{grid-column:1/3;display:flex;justify-content:center;align-items:center;font-size:13px;font-style:italic;letter-spacing:.05em;opacity:.7;min-height:18px}
+.tl button{display:none}
 `;
 export class Tailor {
   constructor(hero, runes) {
@@ -40,6 +40,7 @@ export class Tailor {
       const c = drawGlyph(id, 44, r.color); c.style.flex = '0 0 44px';
       const t = document.createElement('div'); t.innerHTML = `<b>${r.name}</b><small>${r.desc}</small>`;
       d.append(c, t); d.onclick = () => { this.held = this.held === id ? null : id; this.render(); };
+      d.onmouseenter = () => this.msg(`${r.name} — ${r.desc}`);
       list.appendChild(d);
     }
   }
@@ -67,6 +68,7 @@ export class Tailor {
       const el = document.createElement('div'); el.className = 'tl-slot' + (on[s.id] ? ' full' : ''); el.style.left = x + 'px'; el.style.top = y + 'px';
       if (on[s.id]) el.appendChild(drawGlyph(on[s.id], 52, RUNES[on[s.id]].color));
       const lab = document.createElement('span'); lab.textContent = s.label + (on[s.id] ? ' - ' + RUNES[on[s.id]].name : ''); el.appendChild(lab);
+      el.onmouseenter = () => this.msg(s.label.toLowerCase() + (on[s.id] ? ' — ' + RUNES[on[s.id]].name + ' (click to unpick)' : this.held ? ' — sew ' + RUNES[this.held].name + ' here' : ''));
       el.onclick = () => {
         if (this.held) { this.runes.sew(s.id, this.held); this.onSew?.(this.held); this.msg(`${RUNES[this.held].name} sewn into the ${s.label.toLowerCase()}.`); this.held = null; }
         else if (on[s.id]) { this.msg(`${RUNES[on[s.id]].name} unpicked.`); this.runes.sew(s.id, null); this.onSew?.(null); }
