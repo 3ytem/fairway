@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { clothDetail } from './clothTextures.js';
 
 // The traveler: Blender-built skinned mesh (public/models/traveler.glb) with authored clips, driven by
 //  1. a locomotion base layer (idle / walk / run / wade / swim / air) synced to ground speed,
@@ -65,12 +64,14 @@ export class Character {
     this.cloaks = [...Object.keys(this.cloakMeshes), 'none'];
     // the hat (comes off when a hood goes up) and the hoods, down on the back or up over the head
     this.hat = this.model.getObjectByName('Hat');
+    if (this.hat) this.hat.visible = false;            // (the robe's hood is always up now; the hat is no longer worn)
+    this.robeHood = this.model.getObjectByName('HoodRobe');
     this.hoods = {};
     for (const k of ['cloak', 'grand']) { const d = this.model.getObjectByName(`HoodDown_${k}`), u = this.model.getObjectByName(`HoodUp_${k}`); if (d && u) this.hoods[k] = { d, u }; }
     this.hood = localStorage.getItem('fairway.hood') === '1';
     this.hoodAnim = null; this.headHidden = false;
     this.dyes = JSON.parse(localStorage.getItem('fairway.dyes') || '{}');
-    this.setCloak(localStorage.getItem('fairway.cloak') || 'capelet');
+    this.setCloak(localStorage.getItem('fairway.cloak') || 'none');
     for (const k of Object.keys(this.cloakMeshes)) if (this.dyes[k]) this.setDye(this.dyes[k], k);
     // the coat skirt's front panels: rest direction in the hips' frame, length
     this.skirtF = {};
@@ -130,7 +131,9 @@ export class Character {
   // the hood's state shown: up or down on the worn cloak (none on the others), the hat off while it is up
   showHood(up = this.hood && this.hasHood) {
     for (const [k, h] of Object.entries(this.hoods)) { h.d.visible = k === this.cloak && !up; h.u.visible = k === this.cloak && up && !this.headHidden; h.u.scale.setScalar(1); }
-    if (this.hat) this.hat.visible = !up && !this.headHidden;
+    if (this.hat) this.hat.visible = false;
+    // the robe's own pointed hood is always up, unless a cloak's hood is drawn up over it
+    if (this.robeHood) this.robeHood.visible = !up && !this.headHidden;
   }
   // H: the hand goes up behind the head, takes the hood and draws it up over (the hat comes off), or pushes it back
   toggleHood() {
@@ -183,8 +186,11 @@ export class Character {
     const cloth = { M_Coat: 'wool', M_Cape: 'wool', M_Scarf: 'knit', M_Trousers: 'wool', M_Felt: 'felt', M_Canvas: 'canvas', M_Blanket: 'knit' };
     const leather = ['M_Leather', 'M_LeatherDk', 'M_Sole'];
     const nm = new THREE.MeshStandardMaterial({ name, color: m.color.clone(), roughness: m.roughness ?? 0.8, metalness: m.metalness ?? 0, vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
-    if (cloth[name]) { const t = clothDetail(cloth[name]); nm.normalMap = t.normal; nm.normalScale.set(0.6, 0.6); nm.roughnessMap = t.rough; nm.roughness = 1; }
-    if (leather.includes(name)) { const t = clothDetail('leather'); nm.normalMap = t.normal; nm.normalScale.set(0.45, 0.45); nm.roughnessMap = t.rough; nm.roughness = 0.95; }
+    // (the look is painted and simple: cloth and leather are flat colour, no woven or grained detail maps)
+    if (cloth[name]) nm.roughness = 0.95;
+    if (leather.includes(name)) nm.roughness = 0.8;
+    if (name === 'M_EyeGlow') { nm.emissive = new THREE.Color(1.0, 0.9, 0.68); nm.emissiveIntensity = 3.0; nm.toneMapped = false; this.eyeMat = nm; }
+    if (name === 'M_RobeBand' || name === 'M_Scarf') nm.roughness = 0.6;
     if (name === 'M_Skin') nm.roughness = 0.62;
     if (name === 'M_Brass') { nm.metalness = 1; nm.roughness = 0.38; }
     if (name === 'M_Glass') { nm.emissive = new THREE.Color(1.0, 0.62, 0.28); nm.emissiveIntensity = 0.6; nm.roughness = 0.1; this.lanternMat = nm; }
@@ -204,6 +210,8 @@ export class Character {
     add('scarf_2', 28, 4.0, 0.18, { behindPack: true });
     add('scarf_3', 18, 3.2, 0.17, { behindPack: true });
     add('scarf_4', 12, 2.6, 0.2, { behindPack: true });
+    add('scarf_5', 8, 2.1, 0.22, { behindPack: true });
+    add('scarf_6', 6, 1.9, 0.24, { behindPack: true });
     add('lantern', 22, 2.2, 0.12, {});
     add('skirt_B', 70, 9, 0.5, { limit: 0.55 });
     // the cloak: a chain down the back and a panel at each side, kept out of the legs and the body
@@ -311,7 +319,8 @@ export class Character {
     const right = _v3.set(Math.cos(ctl.yaw), 0, -Math.sin(ctl.yaw));
     const aF = this.acc.dot(fwd), aR = this.acc.dot(right);
     const ground = ctl.grounded && !ctl.swimming;
-    const pitchT = ground ? THREE.MathUtils.clamp(aF * 0.03 + sp * 0.012, -0.28, 0.32) : air ? 0.06 : 0;
+    // (upright, like a traveller in Journey: speed barely tips him; a hard start or stop does)
+    const pitchT = ground ? THREE.MathUtils.clamp(aF * 0.018 + sp * 0.004, -0.2, 0.16) : air ? 0.04 : 0;
     const rollT = ground ? THREE.MathUtils.clamp(-aR * 0.028, -0.22, 0.22) : 0;
     const pitch = this.lean.pitch.step(pitchT, dt);
     const roll = this.lean.roll.step(rollT, dt);
@@ -584,7 +593,17 @@ export class Character {
       const animTip = new V3(0, s.len, 0).applyMatrix4(b.matrixWorld);
       if (!s.tip) { s.tip = animTip.clone(); continue; }
       const f = animTip.clone().sub(s.tip).multiplyScalar(s.stiff);
-      if (wind && b.name.startsWith('scarf')) f.addScaledVector(wind, 1.0);
+      if (b.name.startsWith('scarf')) {
+        // the scarf rides the air: the wind and the air of his own going, and a ripple running down its length
+        // (stronger the faster he goes), so it streams and flutters instead of swinging like a rod
+        const k = +b.name.slice(6), sp = Math.hypot(ctl.vel.x, ctl.vel.z), t = performance.now() * 0.001;
+        if (wind) f.addScaledVector(wind, 1.0);
+        f.x -= ctl.vel.x * 0.9; f.z -= ctl.vel.z * 0.9; f.y -= Math.min(0, ctl.vel.y) * 0.5;
+        const side = new V3(Math.cos(ctl.yaw), 0, -Math.sin(ctl.yaw));
+        const wave = Math.sin(t * (5 + sp * 0.9) - k * 1.15), wave2 = Math.sin(t * (3.1 + sp * 0.5) - k * 0.8 + 1.3);
+        f.addScaledVector(side, wave * (0.8 + sp * 1.1) * k * 0.35);
+        f.y += wave2 * (0.5 + sp * 0.7) * k * 0.25;
+      }
       f.y -= b.name === 'lantern' ? 3 : 1.5;
       s.vel.addScaledVector(f, sdt);
       s.vel.multiplyScalar(Math.exp(-s.damp * sdt));
