@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { TERRAIN_SAMPLE_GLSL, WAVES_GLSL } from './waves.js';
 import { atmUniforms, ATM_GLSL } from './atmosphere.js';
+import { STYLE_GLSL } from './style.js';
+import { WORM_GROUND_GLSL } from './wormGround.js';
 
 // GPU clipmap terrain: concentric grids around the camera that double in spacing, morph into each
 // other (no cracks, no popping) and read heights straight from the baked heightmap.
@@ -74,8 +76,9 @@ vec3 placeholder(vec3 base, vec2 p, float camD) {
 export async function makeTerrain(D, asset, extraUniforms) {
   const u = atmUniforms();
   const shared = {
-    ...D.uniforms, uMound: { value: new THREE.Vector4(0, 0, 0, 1) },
-    uMatBlend: { value: 0.22 }, uMatGrid: { value: 1 }, uSnowLine: { value: 55 }, uRockSlope: { value: 0.32 }, uSandLook: { value: 1 },
+    ...D.uniforms, uMound: { value: new THREE.Vector4(0, 0, 0, 1) }, uMoundDir: { value: new THREE.Vector4(1, 0, 0, 0) },
+    uWormRim: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 1, 0)) },
+    uMatBlend: { value: 0.22 }, uMatGrid: { value: 0 }, uSnowLine: { value: 55 }, uRockSlope: { value: 0.27 }, uSandLook: { value: 1 },
     ...extraUniforms,
   };
   const group = new THREE.Group();
@@ -94,6 +97,9 @@ export async function makeTerrain(D, asset, extraUniforms) {
           uniform vec3 uCamPos;
           uniform vec2 uLevelCenter; uniform float uLevelS; uniform float uLevelHalf;
           uniform vec4 uMound;   // a sandworm swimming shallow: x, z, height, radius
+          uniform vec4 uMoundDir;   // its heading (x, z) and the length of the ridge it pushes up behind its head
+          uniform vec4 uWormRim[4]; // where its body goes in or out of the ground: x, z, body radius, strength
+          ${WORM_GROUND_GLSL}
           varying vec3 vFwWorld; varying vec3 vTerrN;`)
         .replace('#include <beginnormal_vertex>', `
           vec2 wp = position.xz * uLevelS + uLevelCenter;
@@ -102,11 +108,10 @@ export async function makeTerrain(D, asset, extraUniforms) {
           float morph = smoothstep(uLevelHalf * 0.55, uLevelHalf - 3.0 * uLevelS, rr);
           vec2 gg = wp / uLevelS;
           wp -= (fract(gg * 0.5) * 2.0) * uLevelS * morph;
-          float th = terrainH(wp);
-          { float md = length(wp - uMound.xy) / uMound.w; th += uMound.z * exp(-md * md * 2.0) * (1.0 - 0.35 * exp(-pow((md - 1.1) * 3.0, 2.0))); }
+          float th = terrainH(wp) + wormGround(wp);
           float e = max(uLevelS, 1.6);
-          vec3 objectNormal = normalize(vec3(terrainH(wp - vec2(e, 0.0)) - terrainH(wp + vec2(e, 0.0)), 2.0 * e,
-                                             terrainH(wp - vec2(0.0, e)) - terrainH(wp + vec2(0.0, e))));
+          vec3 objectNormal = normalize(vec3(terrainH(wp - vec2(e, 0.0)) + wormGround(wp - vec2(e, 0.0)) - terrainH(wp + vec2(e, 0.0)) - wormGround(wp + vec2(e, 0.0)), 2.0 * e,
+                                             terrainH(wp - vec2(0.0, e)) + wormGround(wp - vec2(0.0, e)) - terrainH(wp + vec2(0.0, e)) - wormGround(wp + vec2(0.0, e))));
           vTerrN = objectNormal;`)
         .replace('#include <begin_vertex>', `vec3 transformed = vec3(wp.x, th, wp.y); vFwWorld = transformed;`);
       sh.fragmentShader = sh.fragmentShader
@@ -114,6 +119,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           ${TERRAIN_SAMPLE_GLSL}
           ${ATM_GLSL}
           ${WAVES_GLSL}
+          ${STYLE_GLSL}
           ${TERRAIN_FRAG_GLSL}
           uniform vec3 uInner;
           float fwWet; float fwRough; vec3 fwNrm; float fwAO; float fwShadow; float fwGlint; float fwRim;`)
@@ -182,13 +188,29 @@ export async function makeTerrain(D, asset, extraUniforms) {
           // stylized sand: warm gold drifting between paler and deeper tones, soft wind ripples (below)
           float sDrift = smoothstep(0.25, 0.8, macro * 0.65 + mid * 0.35);
           vec3 sandLook = mix(vec3(0.68, 0.32, 0.11), vec3(0.88, 0.55, 0.23), sDrift) * mix(1.0, 0.86, smoothstep(0.1, 0.4, slope));
+          // painted materials (linear albedo): sand, meadow, dirt, forest floor, layered rock, snow
           vec3 col = vec3(0.0);
-          if (sandW > 0.0) col += (uSandLook >= 1.0 ? sandLook : mix(placeholder(vec3(0.56, 0.40, 0.20), gp, camD), sandLook, uSandLook)) * sandW;
-          if (grassW > 0.0) col += placeholder(vec3(0.10, 0.22, 0.05), gp, camD) * grassW;
-          if (dirtW > 0.0) col += placeholder(vec3(0.22, 0.13, 0.06), gp, camD) * dirtW;
-          if (forestW > 0.0) col += placeholder(vec3(0.06, 0.10, 0.035), gp, camD) * forestW;
-          if (rockW > 0.0) col += placeholder(vec3(0.17, 0.17, 0.19), gp, camD) * rockW;
-          if (snowW > 0.0) col += placeholder(vec3(0.78, 0.82, 0.88), gp, camD) * snowW;
+          if (sandW > 0.0) col += mix(placeholder(vec3(0.56, 0.40, 0.20), gp, camD), sandLook, uSandLook) * sandW;
+          if (grassW > 0.0) {
+            // far off, the ground takes the colour of the lit grass on it (the blades only grow near you), so the
+            // meadow does not end in a dark line; higher ground cooler and paler, steep banks a shade darker
+            vec3 gG = styGrassGround(P.xz), gT = styGrassTip(P.xz);
+            vec3 gc = mix(gG, mix(gG, gT, 0.55), smoothstep(12.0, 70.0, camD));
+            gc *= mix(1.0, 0.8, smoothstep(0.15, 0.35, slope)) * (0.9 + 0.2 * styN(P.xz * 0.21 + 2.0));   // a soft mottle, like brushwork
+            gc = mix(gc, gc * vec3(0.82, 0.95, 1.2) + vec3(0.0, 0.012, 0.03), smoothstep(15.0, 70.0, P.y) * 0.7);
+            col += gc * grassW;
+          }
+          if (dirtW > 0.0) col += mix(vec3(0.19, 0.105, 0.05), vec3(0.32, 0.20, 0.10), styDrift(P.xz * 1.7 + 40.0)) * dirtW;
+          if (forestW > 0.0) col += mix(vec3(0.035, 0.060, 0.025), vec3(0.10, 0.072, 0.034), smoothstep(0.35, 0.8, styDrift(P.xz * 2.3 + 7.0))) * forestW;
+          if (rockW > 0.0) {
+            // stone laid down in bands that wander a little, darker and lighter strata; dust settles on its tops
+            float band = styN(vec2(P.y * 0.32 + styN(P.xz * 0.025) * 3.0, 0.5)) * 0.7 + styN(vec2(P.y * 1.1 + styN(P.xz * 0.07) * 2.0, 4.5)) * 0.3;
+            vec3 rc = mix(vec3(0.17, 0.14, 0.12), vec3(0.36, 0.29, 0.22), smoothstep(0.2, 0.85, band));
+            rc = mix(rc, sandLook * 0.85, smoothstep(0.78, 0.93, Ng.y) * 0.55);
+            col += rc * rockW;
+          }
+          if (snowW > 0.0) col += mix(vec3(0.62, 0.72, 0.88), vec3(0.86, 0.89, 0.93), smoothstep(0.55, 0.95, Ng.y)) * snowW;
+          if (uMatGrid > 0.5) col = placeholder(col, gp, camD);   // the editor's grid, on demand
           float rough = 0.92 - snowW * 0.3 - sandW * 0.38 * uSandLook;   // sand: a broad sheen on the sunward slopes
           col *= mix(1.0, 0.62, fwWet * (1.0 - snowW));
           // under water: caustics dancing on the bed

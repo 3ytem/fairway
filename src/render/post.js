@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 
 // HDR pipeline: scene -> half-float target (with depth) -> [clouds] -> bloom -> filmic tone map + grade.
+// Soft effects (dust, sand spray, sword trails, magic) live on FX_LAYER and are drawn after the clouds, so the
+// clouds never cut a hard edge through a dust cloud in front of the sky.
+export const FX_LAYER = 1;
 const VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
 export class Post {
@@ -80,6 +83,8 @@ export class Post {
   pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.qs, this.cam); }
   render(scene, camera, t, extra) {
     const r = this.r;
+    const layers = camera.layers.mask;
+    camera.layers.set(0);
     r.setRenderTarget(this.main); r.clear(); r.render(scene, camera);
     if (this.waterScene) {
       // water is drawn last and looks through a copy of everything behind it (refraction + absorption)
@@ -89,6 +94,10 @@ export class Post {
       r.autoClear = ac;
     }
     extra?.(this.main);   // e.g. clouds composited into the HDR target
+    // the soft effects, over everything (depth-tested against the scene)
+    camera.layers.set(FX_LAYER);
+    { const ac = r.autoClear; r.autoClear = false; r.setRenderTarget(this.main); r.render(scene, camera); r.autoClear = ac; }
+    camera.layers.mask = layers;
     // bloom chain
     this.bright.uniforms.uSrc.value = this.main.texture; this.pass(this.bright, this.bl[0][0]);
     let src = this.bl[0][0].texture;

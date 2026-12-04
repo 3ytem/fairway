@@ -271,7 +271,6 @@ async function start() {
       // (the still rune: walking or creeping, the worm does not feel you)
       const felt = !(hero.runes?.mods.still && !ctl.run && ctl.speed < 3);
       world.worms.update(dt, ctl.pos, mode === 'walk' && felt && ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z) < 6);
-      world.terrain.uniforms.uMound.value.copy(world.worms.mound);
       cam.quake = W.shake;
       if (W.swallowed && !swallow) {
         // taken: the world goes dark, and the traveler wakes on the shore at the edge of the wastes

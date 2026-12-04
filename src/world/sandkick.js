@@ -1,3 +1,4 @@
+import { FX_LAYER } from '../render/post.js';
 import * as THREE from 'three';
 
 // Sand that shifts under the traveler's boots: every step on dry sand throws a little spray of grains back
@@ -31,7 +32,7 @@ export class SandKick {
     });
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
-    scene.add(this.points);
+    this.points.layers.set(FX_LAYER); scene.add(this.points);
     this.geo = g;
   }
   setColor(wastes) { this.mat.uniforms.uCol.value.setRGB(...(wastes ? [0.92, 0.6, 0.36] : [0.93, 0.78, 0.55])); }

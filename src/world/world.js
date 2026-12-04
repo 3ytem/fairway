@@ -91,10 +91,12 @@ export class World {
     this.terrain.update(camera.position);
     this.ocean.update(camera);
   }
-  groundHeight(x, z) { return this.D.h(x, z); }
+  // the ground, with whatever a sandworm is heaving up right now (its ridge, the collars round its body)
+  groundHeight(x, z) { return this.D.h(x, z) + (this.dynGround ? this.dynGround(x, z) : 0); }
   groundNormal(x, z, out) {
     const e = 0.8, D = this.D;
-    return out.set(D.h(x - e, z) - D.h(x + e, z), 2 * e, D.h(x, z - e) - D.h(x, z + e)).normalize();
+    const g = (a, b) => this.groundHeight(a, b);
+    return out.set(g(x - e, z) - g(x + e, z), 2 * e, g(x, z - e) - g(x, z + e)).normalize();
   }
   // fresh water (pool + streams) surface, or -Infinity
   freshWater(x, z) {

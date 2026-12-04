@@ -1,3 +1,4 @@
+import { FX_LAYER } from '../render/post.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { patchMaterial } from '../world/atmosphere.js';
@@ -66,7 +67,7 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
   const trailMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uCol: { value: new THREE.Color(1, 0.95, 0.85) } },
     vertexShader: 'attribute float a; varying float vA; void main(){ vA = a; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'uniform vec3 uCol; varying float vA; void main(){ gl_FragColor = vec4(uCol * vA * vA * 0.28, 1.0); }' });
-  const trail = new THREE.Mesh(tg, trailMat); trail.frustumCulled = false; trail.visible = false; scene.add(trail);
+  const trail = new THREE.Mesh(tg, trailMat); trail.frustumCulled = false; trail.visible = false; trail.layers.set(FX_LAYER); scene.add(trail);
   const hist = [];
   // ---- the dust ring a staff blow throws
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.0, 40), new THREE.MeshBasicMaterial({ color: 0xd8c09a, transparent: true, depthWrite: false, opacity: 0 }));

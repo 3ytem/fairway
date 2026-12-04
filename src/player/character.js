@@ -403,7 +403,7 @@ export class Character {
     for (const s of ['L', 'R']) {
       const a = new V3(); this.bone(`foot.${s}`).getWorldPosition(a);
       // knees out a little as they fold
-      this.solveLeg(s, ap[s].clone().sub(a).addScaledVector(left, (s === 'L' ? 0.05 : -0.05) * k), 3);
+      this.solveLeg(s, ap[s].clone().sub(a).addScaledVector(left, (s === 'L' ? 0.05 : -0.05) * k));
       this.setWorldQuat(`foot.${s}`, fq[s], 1);
     }
   }
@@ -415,7 +415,7 @@ export class Character {
     if (d.feet) for (const s of ['L', 'R']) {
       const f = d.feet[s]; if (!f || !(f.w > 0.001)) continue;
       const a = new V3(); this.bone(`foot.${s}`).getWorldPosition(a);
-      this.solveLeg(s, f.p.clone().sub(a).multiplyScalar(f.w), 3);
+      this.solveLeg(s, f.p.clone().sub(a).multiplyScalar(f.w));
       const q = f.q || (f.pitch !== undefined ? this.footFlatQ(s, f.pitch) : null);
       if (q) this.setWorldQuat(`foot.${s}`, q, f.w);
     }
@@ -493,68 +493,53 @@ export class Character {
     }
   }
 
-  // move the ankle of leg s by deltaW (world) with an analytic two-bone solve
-  solveLeg(s, deltaW, maxBend = 0.5) {
-    const th = this.bone(`thigh.${s}`), sh = this.bone(`shin.${s}`), ft = this.bone(`foot.${s}`);
-    const H = new V3(), K = new V3(), A = new V3();
-    th.getWorldPosition(H); sh.getWorldPosition(K); ft.getWorldPosition(A);
-    const T = A.clone().add(deltaW);
-    const a = H.distanceTo(K), b = K.distanceTo(A);
-    const d = THREE.MathUtils.clamp(H.distanceTo(T), Math.abs(a - b) + 0.02, (a + b) * 0.995);
-    // knee: change the interior angle about the knee's own hinge axis (stable even when the leg is straight)
-    const angleAt = () => { sh.getWorldPosition(K); ft.getWorldPosition(A); return new V3().subVectors(H, K).normalize().angleTo(new V3().subVectors(A, K).normalize()); };
-    const cur = angleAt();
-    const want = Math.acos(THREE.MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
-    const dk = THREE.MathUtils.clamp(want - cur, -maxBend, maxBend);
-    if (Math.abs(dk) > 0.002) {
-      const hinge = new V3(1, 0, 0).applyQuaternion(sh.getWorldQuaternion(new Q())).normalize();
-      this.rotWorld(`shin.${s}`, hinge, dk);
-      // make sure we moved the right way; if not, go the other way
-      const now = angleAt();
-      if (Math.abs(now - want) > Math.abs(cur - want)) this.rotWorld(`shin.${s}`, hinge, -2 * dk);
-    }
-    // thigh: swing the new ankle onto the target line
-    ft.getWorldPosition(A);
-    const from = A.clone().sub(H).normalize(), to = T.clone().sub(H).normalize();
-    _q.setFromUnitVectors(from, to);
-    const ang = 2 * Math.acos(Math.min(1, Math.abs(_q.w)));
-    if (ang > 1e-4) this.rotWorld(`thigh.${s}`, new V3(_q.x, _q.y, _q.z).normalize().multiplyScalar(Math.sign(_q.w) || 1), ang);
+  // Analytic two-bone IK: put the end of upper->lower->end at T, with the middle joint (knee, elbow) bending toward
+  // the pole side of the root-to-target line. The joint's side is decided from the pole, never by trial, so a
+  // limb that is nearly straight cannot fold the wrong way (knees backward, elbows inward).
+  twoBone(upper, lower, end, T, pole) {
+    const u = this.bone(upper), l = this.bone(lower), e = this.bone(end);
+    if (!u || !l || !e) return;
+    const R = new V3(), M = new V3(), E = new V3();
+    u.getWorldPosition(R); l.getWorldPosition(M); e.getWorldPosition(E);
+    const a = R.distanceTo(M), b = M.distanceTo(E);
+    const dir = T.clone().sub(R); let d = dir.length(); if (d < 1e-5) return;
+    dir.divideScalar(d);
+    d = THREE.MathUtils.clamp(d, Math.abs(a - b) + 0.01, (a + b) * 0.999);
+    // the bend side: the pole, made perpendicular to the root-target line
+    const side = pole.clone().sub(R); side.addScaledVector(dir, -side.dot(dir));
+    if (side.lengthSq() < 1e-8) { side.copy(M).sub(R); side.addScaledVector(dir, -side.dot(dir)); }
+    if (side.lengthSq() < 1e-8) return;
+    side.normalize();
+    const along = (a * a - b * b + d * d) / (2 * d), up = Math.sqrt(Math.max(0, a * a - along * along));
+    const Mw = R.clone().addScaledVector(dir, along).addScaledVector(side, up);     // where the joint goes
+    const Tw = R.clone().addScaledVector(dir, d);
+    // upper bone: aim root->joint at the new joint
+    _q.setFromUnitVectors(M.clone().sub(R).normalize(), Mw.clone().sub(R).normalize());
+    let ang = 2 * Math.acos(Math.min(1, Math.abs(_q.w)));
+    if (ang > 1e-5) this.rotWorld(upper, new V3(_q.x, _q.y, _q.z).normalize().multiplyScalar(Math.sign(_q.w) || 1), ang);
+    // lower bone: aim joint->end at the target
+    l.getWorldPosition(M); e.getWorldPosition(E);
+    _q.setFromUnitVectors(E.clone().sub(M).normalize(), Tw.clone().sub(M).normalize());
+    ang = 2 * Math.acos(Math.min(1, Math.abs(_q.w)));
+    if (ang > 1e-5) this.rotWorld(lower, new V3(_q.x, _q.y, _q.z).normalize().multiplyScalar(Math.sign(_q.w) || 1), ang);
   }
 
-  // put the hand of arm s at world point target (blended by w), elbow toward pole
+  // move the ankle of leg s by deltaW (world); the knee always bends forward (toward where he faces), a little out
+  solveLeg(s, deltaW) {
+    const ft = this.bone(`foot.${s}`); if (!ft) return;
+    const A = ft.getWorldPosition(new V3()), H = this.bone(`thigh.${s}`).getWorldPosition(new V3());
+    const pole = H.clone().add(this.local(s === 'L' ? 0.25 : -0.25, 0, 2).sub(this.local(0, 0, 0)));
+    pole.y -= 0.3;
+    this.twoBone(`thigh.${s}`, `shin.${s}`, `foot.${s}`, A.add(deltaW), pole);
+  }
+
+  // put the hand of arm s at world point target (blended by w), the elbow toward pole (default: down, back and out)
   solveArm(s, target, pole, w = 1) {
-    const ua = this.bone(`upper_arm.${s}`), fa = this.bone(`forearm.${s}`), hd = this.bone(`hand.${s}`);
-    if (!ua || !fa || !hd) return;
-    const S0 = new V3(), E = new V3(), Hn = new V3();
-    ua.getWorldPosition(S0); fa.getWorldPosition(E); hd.getWorldPosition(Hn);
+    const hd = this.bone(`hand.${s}`), ua = this.bone(`upper_arm.${s}`); if (!hd || !ua) return;
+    const Hn = hd.getWorldPosition(new V3()), S0 = ua.getWorldPosition(new V3());
     const T = Hn.clone().lerp(target, THREE.MathUtils.clamp(w, 0, 1));
-    const a = S0.distanceTo(E), b = E.distanceTo(Hn);
-    const d = THREE.MathUtils.clamp(S0.distanceTo(T), Math.abs(a - b) + 0.02, (a + b) * 0.995);
-    const angleAt = () => { fa.getWorldPosition(E); hd.getWorldPosition(Hn); return new V3().subVectors(S0, E).normalize().angleTo(new V3().subVectors(Hn, E).normalize()); };
-    const cur = angleAt();
-    const want = Math.acos(THREE.MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
-    const dk = want - cur;
-    if (Math.abs(dk) > 0.002) {
-      const hinge = new V3(1, 0, 0).applyQuaternion(fa.getWorldQuaternion(new Q())).normalize();
-      this.rotWorld(`forearm.${s}`, hinge, dk);
-      if (Math.abs(angleAt() - want) > Math.abs(cur - want)) this.rotWorld(`forearm.${s}`, hinge, -2 * dk);
-    }
-    // swing the upper arm so the hand lands on the target
-    hd.getWorldPosition(Hn);
-    _q.setFromUnitVectors(Hn.clone().sub(S0).normalize(), T.clone().sub(S0).normalize());
-    let ang = 2 * Math.acos(Math.min(1, Math.abs(_q.w)));
-    if (ang > 1e-4) this.rotWorld(`upper_arm.${s}`, new V3(_q.x, _q.y, _q.z).normalize().multiplyScalar(Math.sign(_q.w) || 1), ang);
-    // twist about the shoulder-hand line so the elbow points at the pole
-    if (pole) {
-      const ax = T.clone().sub(S0).normalize();
-      fa.getWorldPosition(E);
-      const e = E.clone().sub(S0); e.addScaledVector(ax, -e.dot(ax));
-      const pv = pole.clone().sub(S0); pv.addScaledVector(ax, -pv.dot(ax));
-      if (e.lengthSq() > 1e-6 && pv.lengthSq() > 1e-6) {
-        let tw = e.angleTo(pv); if (new V3().crossVectors(e, pv).dot(ax) < 0) tw = -tw;
-        this.rotWorld(`upper_arm.${s}`, ax, tw * w);
-      }
-    }
+    if (!pole) { const o = this.local(0, 0, 0); pole = S0.clone().add(this.local(s === 'L' ? 0.6 : -0.6, -0.8, -0.5).sub(o)); }
+    this.twoBone(`upper_arm.${s}`, `forearm.${s}`, `hand.${s}`, T, pole);
   }
   // a point in the character's own frame (x left, y up, z forward) -> world
   local(x, y, z) { return new V3(x, y, z).applyMatrix4(this.root.matrixWorld); }

@@ -1,7 +1,9 @@
+import { FX_LAYER } from '../render/post.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { atmUniforms, ATM_GLSL, patchMaterial } from './atmosphere.js';
 import { TERRAIN_SAMPLE_GLSL } from './waves.js';
+import { wormGroundJS } from './wormGround.js';
 
 // The sandworms of the wastes. A worm swims under the dunes; when something walks on its sand it comes,
 // a mound rolling across the desert toward it, and then it breaches: the head bursts out in a storm of
@@ -29,7 +31,8 @@ vec3 trailP(float s) {
 }
 float radiusAt(float s) {
   float u = s / ${BODY_L.toFixed(1)};
-  float r = ${BODY_R.toFixed(2)} * (1.0 - 0.78 * smoothstep(0.45, 1.0, u)) * (1.0 + 0.02 * sin(s * 0.11));
+  // tapering down the length, then closing to a rounded point over the last few metres (a tail, not a cut tube)
+  float r = ${BODY_R.toFixed(2)} * (1.0 - 0.62 * smoothstep(0.3, 1.0, u)) * (1.0 + 0.02 * sin(s * 0.11)) * sqrt(clamp((1.0 - u) / 0.07, 0.0, 1.0));
   float seg = 0.5 + 0.5 * cos(6.2831853 * s / 9.0);          // great segments
   float rib = pow(0.5 + 0.5 * cos(6.2831853 * s / 1.6), 3.0);  // deep concentric ridges, sharp crests
   return r * (1.0 + 0.05 * pow(seg, 0.35) + 0.035 * rib);
@@ -202,7 +205,7 @@ export async function makeWorms(asset, scene, world, audio) {
   sg.setAttribute('iP', sPA); sg.setAttribute('iV', sVA); sg.setAttribute('iT', sTA); sg.instanceCount = SN;
   const sand = new THREE.Mesh(sg, new THREE.ShaderMaterial({ uniforms: { ...atmUniforms(), ...world.D.uniforms }, vertexShader: SAND_VS, fragmentShader: SAND_FS, transparent: true, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
-  sand.frustumCulled = false; sand.renderOrder = 28; scene.add(sand);
+  sand.frustumCulled = false; sand.renderOrder = 28; sand.layers.set(FX_LAYER); scene.add(sand);
   let sI = 0; const sLife = new Float32Array(SN), sGrav = new Float32Array(SN), sDrag = new Float32Array(SN);
   // g: how much gravity pulls it (dust 0.1, a spray 0.5, clumps and pouring sand 1), drag: how fast the air slows it
   // size < 0 = a clump; kind 2 = a falling stream
@@ -225,7 +228,11 @@ export async function makeWorms(asset, scene, world, audio) {
     }
   };
   // ---- state
-  const G = (x, z) => world.groundHeight(x, z);
+  const G = (x, z) => world.D.h(x, z);              // the bare ground (its own ridge and collars left out)
+  const GS = (x, z) => world.groundHeight(x, z);     // the ground as it is now, for sand landing on it
+  const TU = world.terrain.uniforms;
+  world.dynGround = wormGroundJS(TU);
+  const rims = [];                                  // where the body meets the ground, smoothed over time
   const W = {
     home: grounds[0], pos: new THREE.Vector3(), dir: new THREE.Vector3(1, 0, 0), speed: 16,
     mode: 'cruise', depth: 60, breach: null, cool: 12, t: 0, jaw: 0, roared: false,
@@ -288,7 +295,7 @@ export async function makeWorms(asset, scene, world, audio) {
       for (let s2 = 0; s2 < BODY_L; s2 += 4) {
         const a = trailAt(s2 + HEAD_BACK), b = trailAt(s2 + 4 + HEAD_BACK);
         if (Math.max(a.y, b.y) + BODY_R < G(a.x, a.z) - 1 || Math.abs(a.x - c.x) > 80 || Math.abs(a.z - c.z) > 80) continue;
-        push(a, b, BODY_R * (1 - 0.78 * THREE.MathUtils.smoothstep(s2 / BODY_L, 0.45, 1)) * 1.04);
+        push(a, b, BODY_R * (1 - 0.62 * THREE.MathUtils.smoothstep(s2 / BODY_L, 0.3, 1)) * Math.sqrt(Math.min(1, Math.max(0, (1 - s2 / BODY_L) / 0.07))) * 1.04);
       }
       // the head: from the collar to the jaws
       const f = new THREE.Vector3(1, 0, 0).applyQuaternion(headRoot.quaternion);
@@ -399,7 +406,25 @@ export async function makeWorms(asset, scene, world, audio) {
         for (const m of morphs) { const D = m.morphTargetDictionary; m.morphTargetInfluences[D.Half] = half; m.morphTargetInfluences[D.Open] = open; } }
       // ---- the mound that rolls over the dunes when it swims shallow
       const gH = G(W.pos.x, W.pos.z), under = gH - W.pos.y;
-      W.mound.set(W.pos.x, W.pos.z, W.mode === 'cruise' ? 5 * (1 - THREE.MathUtils.smoothstep(under, 30, 50)) : 0, 42);
+      W.mound.set(W.pos.x, W.pos.z, W.mode === 'cruise' ? 4.5 * (1 - THREE.MathUtils.smoothstep(under, 26, 48)) : 0, 17);
+      TU.uMound.value.copy(W.mound); TU.uMoundDir.value.set(Math.cos(W.heading), Math.sin(W.heading), 95, 0);
+      // ---- sand heaved up round the body wherever it goes into or comes out of the ground
+      for (const r of rims) r.seen = false;
+      if (body.visible || W.mode === 'breach') for (let s2 = 0; s2 < BODY_L + HEAD_BACK; s2 += 3) {
+        const a = trailAt(s2), b = trailAt(s2 + 3), fa = a.y - G(a.x, a.z), fb = b.y - G(b.x, b.z);
+        if ((fa > 0) === (fb > 0)) continue;
+        const k = fa / (fa - fb), x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k;
+        const u = Math.max(0, s2 - HEAD_BACK) / BODY_L, rad = BODY_R * (1 - 0.62 * THREE.MathUtils.smoothstep(u, 0.3, 1)) * Math.sqrt(Math.min(1, Math.max(0, (1 - u) / 0.07)));
+        if (rad < 1) continue;
+        let r = rims.find((q) => Math.hypot(q.x - x, q.z - z) < 20);
+        if (!r && rims.length < 4) { r = { x, z, r: rad, w: 0 }; rims.push(r); }
+        if (r) { r.x = x; r.z = z; r.r = rad; r.seen = true; }
+      }
+      for (let i = rims.length - 1; i >= 0; i--) {
+        const r = rims[i]; r.w += ((r.seen ? 1 : 0) - r.w) * Math.min(1, dt * (r.seen ? 2.5 : 0.6));
+        if (!r.seen && r.w < 0.01) rims.splice(i, 1);
+      }
+      for (let i = 0; i < 4; i++) { const r = rims[i]; if (r) TU.uWormRim.value[i].set(r.x, r.z, r.r * 1.08, r.w); else TU.uWormRim.value[i].w = 0; }
       // ---- sand: where the body breaks the surface (a churning collar), pouring off its back in streams,
       // and the trench it ploughs when it swims shallow
       if (W.mode === 'breach' || W.after < 18) for (let s2 = 0; s2 < BODY_L + HEAD_BACK; s2 += 3) {
@@ -438,7 +463,7 @@ export async function makeWorms(asset, scene, world, audio) {
         const dr = Math.exp(-dt * sDrag[i]);
         sV[i * 4 + 1] -= 9.81 * dt * sGrav[i]; sV[i * 4] *= dr; sV[i * 4 + 2] *= dr; sV[i * 4 + 1] *= Math.exp(-dt * sDrag[i] * 0.6);
         sP[i * 4] += sV[i * 4] * dt; sP[i * 4 + 2] += sV[i * 4 + 2] * dt;
-        const gy = G(sP[i * 4], sP[i * 4 + 2]) + (sT[i] > 0.5 ? 0.3 : 0.3 + 0.15 * sV[i * 4 + 3] * sP[i * 4 + 3]);
+        const gy = GS(sP[i * 4], sP[i * 4 + 2]) + (sT[i] > 0.5 ? 0.3 : 0.3 + 0.15 * sV[i * 4 + 3] * sP[i * 4 + 3]);
         sP[i * 4 + 1] += sV[i * 4 + 1] * dt;
         if (sP[i * 4 + 1] < gy) { sP[i * 4 + 1] = gy; if (sT[i] > 0.5) { sP[i * 4 + 3] = Math.max(sP[i * 4 + 3], 0.9); if (sT[i] === 1 && Math.random() < 0.5) emit(sP[i * 4], gy + 0.5, sP[i * 4 + 2], (Math.random() - 0.5) * 3, 1.5, (Math.random() - 0.5) * 3, 1.5 + sV[i * 4 + 3] * 1.5, 1.6, 0.05, 1.2); } sV[i * 4 + 1] = Math.max(0, sV[i * 4 + 1]); }   // lands (a clump bursts)
       }

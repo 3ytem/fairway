@@ -9,7 +9,7 @@ const views = JSON.parse(process.env.VIEWS || 'null') || [
   ['beach', 0, 300, 0, 0.1, 5],
   ['map', 0, 14, 3.14, 0.08, 4.6, 'map'],
 ];
-for (const port of [A, B]) {
+for (const port of (B === '-' ? [A] : [A, B])) {
   const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 240000, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
   const p = await b.newPage(); await p.setViewport({ width: 1280, height: 720 });
   const errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });

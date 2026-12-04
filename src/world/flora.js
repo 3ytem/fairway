@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { atmUniforms, ATM_GLSL } from './atmosphere.js';
 import { makeSimplex } from './noise.js';
+import { STYLE_GLSL } from './style.js';
 
 // Ground cover: patches of long grass (tufts) and clover near the traveler. Instances are chosen on
 // the CPU from the baked masks and only rebuilt as you move, so the GPU draws just what exists and the
@@ -67,6 +68,7 @@ function cloverGeometry() {
 }
 
 const COMMON_VS = /* glsl */ `
+${STYLE_GLSL}
 uniform vec3 uCamPos; uniform float uTime; uniform vec3 uPlayer;
 uniform sampler2D uPrints; uniform vec4 uPrintsXform; uniform float uRange;
 attribute vec4 iPos;    // x, y, z, scale
@@ -111,14 +113,14 @@ void main() {
   vW = p; vUv = uv;
   // painterly: a dark blue-green base into lighter tips, broad drifts of gold, and the wind's sheen
   // lightening the grass where a gust bends it
-  vec3 baseC = vec3(0.025, 0.055, 0.04);
-  vec3 midC = vec3(0.075, 0.15, 0.06);
-  float drift = smoothstep(0.45, 0.85, vn(root * 0.018 + 4.0));
-  vec3 tipC = mix(vec3(0.22, 0.32, 0.12), vec3(0.42, 0.40, 0.17), drift);
+  // the blade grows out of ground of its own colour (style.js) and lightens to a warm tip
+  vec3 baseC = styGrassGround(root) * 0.9;
+  vec3 tipC = styGrassTip(root);
+  vec3 midC = mix(baseC, tipC, 0.35);
   if (dune > 0.5) { baseC = vec3(0.17, 0.16, 0.09); midC = baseC * 1.6; tipC = vec3(0.64, 0.60, 0.40); }
-  vCol = mix(mix(baseC, midC, smoothstep(0.0, 0.45, t)), tipC, smoothstep(0.35, 1.0, t)) * (0.92 + 0.16 * h21(root + 1.3));
-  vCol *= 1.0 + gust * 0.35 * t;
-  vAO = mix(0.3, 1.0, t) * iInfo.z;
+  vCol = mix(mix(baseC, midC, smoothstep(0.0, 0.45, t)), tipC, smoothstep(0.35, 1.0, t)) * (0.96 + 0.08 * h21(root + 1.3));
+  vCol *= 1.0 + gust * 0.3 * t;
+  vAO = mix(0.62, 1.0, t) * iInfo.z;
   vShadow = fract(iInfo.z * 1000.0);
   vN = normalize(vec3(iInfo.x, 1.0, iInfo.y) + vec3(pdir.x, 0.0, pdir.y) * 0.25);   // soft: mostly the ground's normal
   if (height < 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -144,7 +146,7 @@ void main() {
   lp.xz += sin(uTime * 2.4 + root.x * 3.0 + position.x * 20.0) * 0.006 * lp.y * 10.0;
   vec3 p = vec3(root.x, iPos.y - 0.01, root.y) + lp;
   vW = p; vUv = vec2(0.0, clamp(position.y * 8.0, 0.0, 1.0));
-  vec3 leafC = mix(vec3(0.07, 0.17, 0.04), vec3(0.15, 0.26, 0.07), h21(root + 5.0)) * min(color, vec3(1.3));
+  vec3 leafC = styGrassGround(root) * mix(1.15, 1.45, h21(root + 5.0)) * min(color, vec3(1.3));
   vCol = isFlower > 0.5 ? vec3(0.85, 0.84, 0.78) : leafC;
   vAO = iInfo.z * mix(0.55, 1.0, clamp(position.y * 9.0, 0.0, 1.0));
   vShadow = fract(iInfo.z * 1000.0);
@@ -220,13 +222,16 @@ export function makeFlora(D, extra, quality = 1) {
   const pickTuft = (x, z) => {
     const h = D.h(x, z); if (h < 1.5) return null;
     if (D.blockGrass?.(x, z)) return null;     // paved squares, under houses
-    const g = D.m(x, z, 1), s = D.m(x, z, 0), [sx, sz] = slope(x, z);
-    if (sx * sx + sz * sz > 0.35) return null;
+    const g = D.m(x, z, 1), s = D.m(x, z, 0), [sx, sz] = slope(x, z), sl = sx * sx + sz * sz;
+    if (sl > 0.9) return null;
+    const steep = Math.max(0, 1 - Math.max(0, sl - 0.2) * 1.2);     // shorter grass on the slopes, none on cliffs
     const patch = 0.5 + 0.5 * n2(x * 0.03, z * 0.03) * 0.7 + 0.15 * n3(x * 0.11, z * 0.11);
     const r = hash(x * 3.1, z * 1.7);
-    if (g > 0.5 && r < 0.9) { const tall = 0.5 + 0.5 * n2(x * 0.012 + 3, z * 0.012); return { kind: 0, scale: (0.7 + 0.75 * tall) * (0.85 + 0.3 * r) }; }
+    // meadow: patches of taller and shorter grass, even within a patch (a soft field, not a jumble)
+    if (g > 0.5 && r < 0.9) { const tall = 0.5 + 0.5 * n2(x * 0.012 + 3, z * 0.012); return { kind: 0, scale: (0.55 + 0.6 * tall * tall) * (0.92 + 0.16 * r) * (0.45 + 0.55 * steep) }; }
     // dune grass: on the island's dunes; in the deep wastes almost nothing grows, only near the coast
     const waste = 1;
+    if (sl > 0.35) return null;
     if (s > 0.6 && h > 3.5 && patch > 0.62 && r < 0.45 * waste) return { kind: 1, scale: 0.75 + 0.4 * r };
     return null;
   };
