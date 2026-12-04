@@ -122,7 +122,8 @@ export class Spellbook {
     if (!show) return;
     const sl = this.bar.querySelectorAll('.sl');
     sl.forEach((d, i) => { d.classList.toggle('on', i === M.slot); const cdMax = FORMS[M.book[i].form].cd || 1; d.querySelector('.cd').style.setProperty('--p', `${Math.round(100 * Math.min(1, M.cd[i] / cdMax))}%`); });
-    if (this.lastSlot !== M.slot) { this.lastSlot = M.slot; this.bar.querySelector('.nm').textContent = spellName(M.book[M.slot]); }
+    const nm = M.hintT > 0 ? M.hint : spellName(M.book[M.slot]);
+    if (this.lastName !== nm) { this.lastName = nm; this.bar.querySelector('.nm').textContent = nm; }
     this.bar.querySelector('.mana div').style.width = `${(100 * M.mana / M.maxMana).toFixed(1)}%`;
   }
 }

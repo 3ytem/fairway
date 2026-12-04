@@ -337,7 +337,15 @@ export function makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audi
     const sp = M.spell, F = FORMS[sp.form], cost = spellCost(sp);
     // (tests: M.test = { hold: seconds } presses / holds the button without a mouse)
     const tHold = M.test && M.test.hold > 0; if (M.test) { M.test.hold -= dt; if (M.test.hold <= 0 && !M.test.pressedOnce) M.test = null; }
-    const held = (canCast && input.down('Mouse2')) || tHold, pressed = (canCast && input.hit('Mouse2')) || (M.test && !M.test.pressedOnce && (M.test.pressedOnce = true));
+    let held = (canCast && input.down('Mouse2')) || tHold, pressed = (canCast && input.hit('Mouse2')) || (M.test && !M.test.pressedOnce && (M.test.pressedOnce = true));
+    // magic goes through a staff: without one nothing happens (a whisper says why); one carried on the back is drawn
+    const staff = weapons?.held && weapons.kind === 'staff';
+    if ((pressed || held) && !staff) { if (pressed) { M.hint = 'A staff is needed to cast'; M.hintT = 2.5; M.showT = 2.5; } held = pressed = false; }
+    else if ((pressed || held) && !weapons.drawn) { weapons.toggleDraw(); M.drawWait = 0.3; }
+    if (M.drawWait > 0) { M.drawWait -= dt; held = held && M.drawWait <= 0; if (M.drawWait > 0 && pressed) M.queued = true; pressed = false; }
+    if (M.queued && M.drawWait <= 0) { pressed = true; M.queued = false; }
+    if (weapons?.atk) held = pressed = false;        // (not in the middle of a blow)
+    M.hintT = Math.max(0, (M.hintT || 0) - dt);
     // the beam: channelled while held
     if (F.channel) {
       if (held && M.mana > 1 && M.cd[M.slot] <= 0) {
@@ -366,7 +374,7 @@ export function makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audi
       for (let i = 0; i < 6; i++) { const a = rnd(0, 6.283), r = rnd(0.8, 1.6), q = o.clone().add(new V3(Math.cos(a) * r, rnd(-0.6, 0.8), Math.sin(a) * r)); fx.glowP({ p: q, v: new V3(-Math.sin(a), 0.2, Math.cos(a)).multiplyScalar(3), life: 0.25, size: [0.08, 0.14], col: [...E.spark, 0.4], col1: [...E.core, 1], drag: 0, pull: [o.x, o.y, o.z, 120], kind: 1 }); }
       fx.glowP({ p: o.clone(), v: new V3(), life: 0.06, size: [0.5 * (0.5 + C.t / C.dur), 0.2], col: [...E.core, 0.9], col1: [...E.glow, 0], drag: 0 });
       if (C.t >= C.dur) {
-        M.charging = null;
+        M.charging = null; M.lastSpell = C.spell;
         release(C.spell, 1);
         if ((C.spell.mods || []).includes('echo')) later(0.5, () => release(C.spell, 1));
         M.castT = 0.45;
@@ -376,12 +384,33 @@ export function makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audi
     }
     M.castT = Math.max(0, M.castT - dt);
     if (!M.charging && !M.channel && M.castT <= 0) M.handW = Math.max(0, M.handW - dt * 4);
-    // the casting hand reaches toward the aim; he turns to face it
-    if (M.handW > 0.01 && !(weapons?.drawn && weapons.kind === 'staff')) {
-      const sh = hero.bone('upper_arm.L')?.getWorldPosition(new V3()) || ctl.pos.clone().add(new V3(0, 1.4, 0));
-      hero.handIK.L = { p: sh.clone().addScaledVector(M.aimDir, 0.62).add(new V3(0, 0.05, 0)), w: M.handW * 0.95, poleLocal: [0.75, 0.6, -0.5], magic: true };
-    } else if (hero.handIK.L?.magic) hero.handIK.L = null;
-    if (M.handW > 0.2 && ctl.speed < 0.5) { const want = Math.atan2(M.aimDir.x, M.aimDir.z); let d = want - ctl.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); ctl.yaw += d * Math.min(1, dt * 12); }
+    // the staff: where the right hand holds it and which way it points, for each form, gathering and letting go
+    {
+      const inv = hero.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const aL = M.aimDir.clone().applyQuaternion(inv).toArray();
+      const form = (M.charging?.spell || M.lastSpell || sp).form;
+      const g = M.charging ? Math.min(1, M.charging.t / Math.max(0.05, M.charging.dur)) : 1;   // 0..1 while gathering
+      const rel = M.castT > 0 ? 1 - M.castT / 0.45 : 1;                                     // 0..1 after letting go
+      const mix3 = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+      let R = [-0.16, 1.28, 0.45], dir = aL;
+      if (M.charging) {
+        if (form === 'call') { R = mix3([-0.2, 1.3, 0.3], [-0.08, 1.98, 0.14], g); dir = mix3([0, 1, 0.3], [0, 1, 0.08], g); }
+        else if (form === 'nova') { R = mix3([-0.2, 1.3, 0.3], [-0.12, 1.82, 0.22], g); dir = [0, 1, 0.12]; }
+        else if (form === 'ward') { R = [-0.05, 1.22, 0.34]; dir = [0, 1, 0.04]; }
+        else { R = mix3([-0.2, 1.2, 0.3], [-0.26, 1.24, 0.02], g); dir = mix3([0, 1, 0.25], [0.1, 0.75, 0.6], g); }   // drawn back to thrust
+      } else if (M.channel) { R = [-0.14, 1.3, 0.5]; dir = aL; }
+      else if (M.castT > 0) {
+        const k = Math.min(1, rel * 3);
+        if (form === 'nova') { R = mix3([-0.12, 1.82, 0.22], [-0.08, 0.98, 0.42], k); dir = mix3([0, 1, 0.12], [0, -1, 0.25], k); }   // slammed down
+        else if (form === 'ward') { R = [-0.05, 1.22, 0.34]; dir = [0, 1, 0.04]; }
+        else if (form === 'blink') { R = [-0.32, 1.2, 0.32]; dir = mix3(aL, [-0.8, 0.3, 0.5], k * 0.6); }
+        else { R = mix3([-0.26, 1.24, 0.02], [-0.12, 1.34, 0.58], k); dir = aL; }               // thrust at the target
+      }
+      const w = M.charging || M.channel ? 1 : M.castT > 0 ? Math.min(1, M.castT / 0.15) : 0;
+      if (weapons) weapons.castPose = w > 0 ? { R, dir, w } : null;
+      M.handW = w;
+    }
+    if (M.handW > 0.2) { const want = Math.atan2(M.aimDir.x, M.aimDir.z); let d = want - ctl.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); ctl.yaw += d * Math.min(1, dt * 12); }
     // projectiles
     for (let i = M.projectiles.length - 1; i >= 0; i--) {
       const P = M.projectiles[i], E = ELEMENTS[P.el]; P.t += dt;

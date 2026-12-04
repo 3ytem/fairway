@@ -10,7 +10,7 @@ await p.waitForFunction(() => document.getElementById('status')?.textContent.inc
 const W = (ms) => new Promise((r) => setTimeout(r, ms));
 const spells = (process.env.SPELLS || 'bolt:fire:split,bolt:storm:seeking,nova:frost:greater,call:fire:,call:storm:chain,call:void:,call:light:,call:sand:greater,beam:storm:,beam:fire:split,ward:light:,blink:void:').split(',').map((x) => { const [form, element, ...mods] = x.split(':'); return { form, element, mods: mods.filter(Boolean) }; });
 const z = { x: 280, z: 40 };   // the dunes (open ground)
-await p.evaluate((z) => { document.getElementById('overlay').classList.add('hidden'); const f = window.__fw; f.world.worms && (f.world.worms.paused = true); f.ctl.spawn(z.x, z.z, f.world, Math.PI * 0.5); f.cam.focus.copy(f.ctl.pos); f.flags.reflections = false; }, z);
+await p.evaluate((z) => { document.getElementById('overlay').classList.add('hidden'); const f = window.__fw; f.world.worms && (f.world.worms.paused = true); f.ctl.spawn(z.x, z.z, f.world, Math.PI * 0.5); f.cam.focus.copy(f.ctl.pos); f.flags.reflections = false; if (f.weapons.held !== 'Staff_Sun') f.weapons.take('Staff_Sun'); }, z);
 await W(1200);
 if (process.env.NOWAVE) await p.evaluate(() => { window.__fw.magic.fx.wave = () => {}; });
 const progs0 = await p.evaluate(() => window.__fw.renderer.info.programs.length);

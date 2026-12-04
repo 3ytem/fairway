@@ -83,7 +83,7 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
 
   const W = {
     held: localStorage.getItem('fairway.weapon') || null, drawn: false, model: null, sheath: null, atk: null, combo: 0, comboT: 0, drawT: 0,
-    guardW: 0, aim: null, lunge: 0, hitStop: 0, get _hist() { return W_hist; },
+    guardW: 0, castW: 0, castPose: null, aim: null, lunge: 0, hitStop: 0, get _hist() { return W_hist; },
     get kind() { return this.held ? spec[this.held].kind : null; },
     spec,
   };
@@ -113,10 +113,11 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
     _q.setFromUnitVectors(cur, want);
     const ang = 2 * Math.acos(Math.min(1, Math.abs(_q.w)));
     if (ang > 1e-3) hero.rotWorld('hand.R', new V3(_q.x, _q.y, _q.z).normalize().multiplyScalar(Math.sign(_q.w) || 1), ang * W.aim.w);
-    if (W.kind === 'staff' && W.guardW > 0.01) {
+    const two = Math.max(W.guardW, W.castW);
+    if (W.kind === 'staff' && two > 0.01) {
       W.model.updateMatrixWorld(true);
       const g = new V3(0, 0.38, 0).applyMatrix4(W.model.matrixWorld);
-      hero.solveArm('L', g, hero.local(0.75, 0.8, -0.4), W.guardW * 0.95);
+      hero.solveArm('L', g, hero.local(0.75, 0.8, -0.4), two * 0.95);
     }
   };
   return Object.assign(W, {
@@ -156,6 +157,16 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
       W.guardW += (want - W.guardW) * Math.min(1, dt * (want ? 6 : 10));
       const A = W.atk;
       if (A && W.lunge && ctl.grounded) { const f = new V3(Math.sin(ctl.yaw), 0, Math.cos(ctl.yaw)); ctl.vel.addScaledVector(f, W.lunge); W.lunge = 0; }
+      // casting through a staff (src/magic): the spell drives the staff (where the hand holds it, which way it points)
+      const CP = W.castPose;
+      W.castW += ((CP && W.kind === 'staff' && W.drawn && !A ? CP.w : 0) - W.castW) * Math.min(1, dt * 14);
+      if (!A && W.castW > 0.01 && CP) {
+        if (hero.drive?.weapon) hero.drive = null;
+        trail.visible = false; hist.length = 0;
+        hero.handIK.R = { local: CP.R, w: W.castW, poleLocal: [-0.75, 0.75, -0.55], weapon: true };
+        W.aim = { dir: CP.dir, w: W.castW };
+        return;
+      }
       if (!A) {
         if (hero.drive?.weapon) hero.drive = null;
         trail.visible = false; hist.length = 0;
