@@ -378,6 +378,7 @@ export class Character {
       this.solveArm(s, p, pole, h.w);
       if (h.q) this.setWorldQuat(`hand.${s}`, h.q, h.qw ?? h.w);
     }
+    this.afterIK?.();          // e.g. the sword turns the hand so the blade points along the cut
 
     this.updateSkirt(dt);
     this.updateSprings(dt, ctl, ctx.wind);

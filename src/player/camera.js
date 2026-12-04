@@ -64,10 +64,15 @@ export class OrbitCam {
     else this.camWater += (wsc - this.camWater) * (1 - Math.exp(-dt * (wsc > this.camWater ? 14 : 1.5)));
     const floor = Math.max(world.groundHeight(pos.x, pos.z) + 0.35, (isFinite(this.camWater) ? this.camWater : -1e9) + 0.75);
     if (pos.y < floor) pos.y = floor;
+    // over the shoulder while aiming a spell: the view slides right and closes in a little, so the middle of the
+    // screen (where a spell goes) is past him, not behind his back
+    this.shoulderK = (this.shoulderK || 0) + ((this.shoulderT || 0) - (this.shoulderK || 0)) * (1 - Math.exp(-dt * 7));
+    const sh = this.right().multiplyScalar(0.85 * this.shoulderK);
+    if (this.shoulderK > 0.001) { pos.add(sh); pos.addScaledVector(dir, -0.9 * this.shoulderK); pos.y += 0.1 * this.shoulderK; }
     this.collideHook?.(this.focus, pos);
     this.cam.position.copy(pos);
     // look slightly above the head so the horizon sits higher in frame
-    const look = this.focus.clone(); look.y += 0.25 + Math.max(0, -this.pitch) * 0.6;
+    const look = this.focus.clone().add(sh); look.y += 0.25 + Math.max(0, -this.pitch) * 0.6;
     this.cam.lookAt(look);
     // a scripted view (reading the map): blend from the orbit view toward it by manual.k
     if (this.manual && this.manual.k > 0.001) {

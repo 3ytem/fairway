@@ -5,6 +5,7 @@
 //   - the collars: wherever its body goes into or comes out of the ground, sand is heaved up round it in a ring
 //     (the body never just cuts through a flat surface)
 export const WORM_GROUND_GLSL = /* glsl */ `
+float sqrW(float x) { return x * x; }
 float wormGround(vec2 p) {
   float h = 0.0;
   if (uMound.z > 0.01) {
@@ -13,12 +14,12 @@ float wormGround(vec2 p) {
     vec2 q = d + uMoundDir.xy * al;
     float md = length(q) / uMound.w, fall = 1.0 - 0.65 * al / max(uMoundDir.z, 1.0);
     float ahead = clamp(dot(d, uMoundDir.xy) / uMound.w, 0.0, 3.0);       // rounded off in front of the head
-    h += uMound.z * fall * exp(-md * md * 2.2 - ahead * ahead * 1.6) * (1.0 - 0.3 * exp(-pow((md - 1.15) * 3.0, 2.0)));
+    h += uMound.z * fall * exp(-md * md * 2.2 - ahead * ahead * 1.6) * (1.0 - 0.3 * exp(-sqrW((md - 1.15) * 3.0)));
   }
   for (int i = 0; i < 4; i++) {
     vec4 R = uWormRim[i]; if (R.w <= 0.001) continue;
     float d = length(p - R.xy) / R.z;
-    h += R.w * R.z * (d < 1.0 ? 0.32 : 0.32 * exp(-pow((d - 1.0) / 0.55, 2.0)));
+    h += R.w * R.z * (d < 1.0 ? 0.32 : 0.32 * exp(-sqrW((d - 1.0) / 0.55)));
   }
   return h;
 }`;

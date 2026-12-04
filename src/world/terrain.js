@@ -194,7 +194,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           if (grassW > 0.0) {
             // far off, the ground takes the colour of the lit grass on it (the blades only grow near you), so the
             // meadow does not end in a dark line; higher ground cooler and paler, steep banks a shade darker
-            vec3 gG = styGrassGround(P.xz), gT = styGrassTip(P.xz);
+            vec3 gG, gT; styGrassBoth(P.xz, gG, gT);
             vec3 gc = mix(gG, mix(gG, gT, 0.55), smoothstep(12.0, 70.0, camD));
             gc *= mix(1.0, 0.8, smoothstep(0.15, 0.35, slope)) * (0.9 + 0.2 * styN(P.xz * 0.21 + 2.0));   // a soft mottle, like brushwork
             gc = mix(gc, gc * vec3(0.82, 0.95, 1.2) + vec3(0.0, 0.012, 0.03), smoothstep(15.0, 70.0, P.y) * 0.7);

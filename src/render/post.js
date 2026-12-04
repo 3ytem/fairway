@@ -32,25 +32,35 @@ export class Post {
     this.waterScene = null;
     this.uniforms = { uScene: { value: null }, uRes: { value: new THREE.Vector2(1, 1) } };
     this.final = new THREE.ShaderMaterial({
-      uniforms: { uSrc: { value: null }, uB1: { value: null }, uB2: { value: null }, uB3: { value: null }, uRes: { value: new THREE.Vector2() }, uExposure: { value: 1.0 }, uTime: { value: 0 } },
+      uniforms: { uSrc: { value: null }, uB1: { value: null }, uB2: { value: null }, uB3: { value: null }, uRes: { value: new THREE.Vector2() }, uExposure: { value: 1.0 }, uTime: { value: 0 }, uWaves: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) } },
       vertexShader: VS, depthTest: false, depthWrite: false,
       fragmentShader: /* glsl */ `
-        uniform sampler2D uSrc, uB1, uB2, uB3; uniform vec2 uRes; uniform float uExposure; uniform float uTime; varying vec2 vUv;
+        uniform sampler2D uSrc, uB1, uB2, uB3; uniform vec2 uRes; uniform float uExposure; uniform float uTime; uniform vec4 uWaves[4]; varying vec2 vUv;
+        float sqr(float x) { return x * x; }   // (pow of a negative number is undefined: black pixels on Metal)
         vec3 aces(vec3 x) { x *= 0.6; return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
         float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
         vec3 fetch(vec2 uv) { vec3 c = texture2D(uSrc, uv).rgb; return (any(isnan(c)) || any(isinf(c))) ? vec3(0.2, 0.25, 0.3) : min(c, vec3(200.0)); }
         void main(){
+          // shockwaves (magic): a ring running out from a point on the screen bends the image as it passes
+          vec2 uv = vUv; float waveK = 0.0;
+          for (int i = 0; i < 4; i++) {
+            vec4 W = uWaves[i]; if (W.w <= 0.0) continue;
+            vec2 d = uv - W.xy; d.x *= uRes.x / uRes.y; float r = length(d);
+            float k = W.w * exp(-sqr((r - W.z) / 0.045)) * sign(r - W.z + 0.02);
+            uv -= (d / max(r, 1e-4)) * vec2(uRes.y / uRes.x, 1.0) * k; waveK += abs(k);
+          }
           // FXAA-lite on the HDR image (edge-aware 5-tap)
           vec2 px = 1.0 / uRes;
-          vec3 c = fetch(vUv), n = fetch(vUv + vec2(0, px.y)), s = fetch(vUv - vec2(0, px.y)), e = fetch(vUv + vec2(px.x, 0)), w = fetch(vUv - vec2(px.x, 0));
+          vec3 c = fetch(uv), n = fetch(uv + vec2(0, px.y)), s = fetch(uv - vec2(0, px.y)), e = fetch(uv + vec2(px.x, 0)), w = fetch(uv - vec2(px.x, 0));
           float lc = luma(c), ln = luma(n), ls = luma(s), le = luma(e), lw = luma(w);
           float rng = max(max(ln, ls), max(max(le, lw), lc)) - min(min(ln, ls), min(min(le, lw), lc));
           if (rng > 0.08 * max(lc, 0.2)) {
             vec2 dir = normalize(vec2(-((ln + ls) - (le + lw)), (le + lw) - (ln + ls)) + 1e-5);
-            vec3 a = fetch(vUv + dir * px * 0.5) + fetch(vUv - dir * px * 0.5);
+            vec3 a = fetch(uv + dir * px * 0.5) + fetch(uv - dir * px * 0.5);
             c = mix(c, a * 0.5, 0.65);
           }
-          vec3 bloom = texture2D(uB1, vUv).rgb * 0.5 + texture2D(uB2, vUv).rgb * 0.35 + texture2D(uB3, vUv).rgb * 0.3;
+          vec3 bloom = texture2D(uB1, uv).rgb * 0.5 + texture2D(uB2, uv).rgb * 0.35 + texture2D(uB3, uv).rgb * 0.3;
+          c += vec3(0.6, 0.8, 1.0) * waveK * 6.0;      // the wavefront catches the light
           c += bloom * 0.18;
           c *= uExposure;
           vec3 col = aces(c);

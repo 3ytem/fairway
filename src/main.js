@@ -21,6 +21,8 @@ import { Ladder } from './player/ladder.js';
 import { Runes } from './player/runes.js';
 import { Tailor } from './ui/tailor.js';
 import { makeWeapons } from './player/weapons.js';
+import { makeMagic } from './magic/magic.js';
+import { Spellbook } from './ui/spellbook.js';
 import { SandKick } from './world/sandkick.js';
 import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
@@ -65,7 +67,7 @@ const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
 let world, post, clouds, reflection, airship;
-let walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null;
+let walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null, magic = null, book = null;
 // inside a room the outside world is not drawn at all (the room is closed, and far away from it)
 const hiddenOut = [];
 function setWorldHidden(on) {
@@ -110,12 +112,12 @@ addEventListener('resize', () => {
 });
 const begin = () => { input.lock(); audio.init().then(() => applySettings(ui.s)); started = true; };
 overlay.addEventListener('click', begin);
-canvas.addEventListener('click', () => { if (!input.locked && !editor?.on && !dbgRef?.open && !mapScroll?.busy) begin(); });
+canvas.addEventListener('click', () => { if (!input.locked && !editor?.on && !dbgRef?.open && !mapScroll?.busy && !book?.open) begin(); });
 let started = false;
 const ui = new UI((s) => applySettings(s));
 document.getElementById('pause').addEventListener('click', () => begin());
 let editor = null, dbgRef = null;
-input.onLockChange = (l) => { if (l) overlay.classList.add('hidden'); ui.showPause(!l && started && !editor?.on && !dbgRef?.open && !mapScroll?.busy); };
+input.onLockChange = (l) => { if (l) overlay.classList.add('hidden'); ui.showPause(!l && started && !editor?.on && !dbgRef?.open && !mapScroll?.busy && !book?.open && !tailor?.open); };
 function applySettings(s) {
   if (audio.mus) { audio.mus.gain.value = 0.68 * (s.music / 3); audio.musicOn = s.music > 0; }
   if (audio.amb) audio.amb.gain.value = s.world / 4;
@@ -168,6 +170,19 @@ async function start() {
     if (st) { const y = world.groundHeight(zc[0] + 14, zc[1] + 2); st.position.set(zc[0] + 14, y, zc[1] + 2); st.rotation.y = 0; scene.add(st); tailorStall = { x: zc[0] + 14, y, z: zc[1] + 2, hx: 2.0, hz: 1.4 }; }
   }
   weapons = await makeWeapons(asset, scene, world, hero, audio).catch((e) => { console.warn('weapons', e); return null; });
+  // magic: spells you write yourself (src/magic), the spellbook on B
+  try {
+    magic = makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audio, post, weapons });
+    book = new Spellbook(magic);
+    book.onOpen = () => document.exitPointerLock?.();
+    book.onClose = () => input.lock();
+    book.onPick = () => audio.shot('cloth', { vol: 0.3, rate: 1.8 });
+    addEventListener('keydown', (e) => {
+      if (e.code === 'KeyB' && !tailor?.open && !mapScroll?.busy && started) { e.preventDefault(); book.toggle(); }
+      else if (e.code === 'Escape' && book.open) { e.preventDefault(); book.close(); }
+    });
+  } catch (e) { console.warn('magic', e); }
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   reflHidden = [...world.noReflect, world.town?.group, world.town?.inner, world.worms?.body, world.worms?.head, world.worms?.sand].filter(Boolean);
   cam.collideHook = (f, p) => { airship?.cameraClip(f, p); world.town?.cameraClip(f, p); };
   scene.add(hero.root);
@@ -235,7 +250,7 @@ async function start() {
   const wind = new THREE.Vector3(1.4, 0, 0.5);
   const flags = { clouds: true, reflections: true };
   renderer.info.autoReset = false;
-  window.__fw = { ctl, cam, world, hero, get doorT() { return doorT; }, get weapons() { return weapons; }, camera, post, clouds, reflection, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
+  window.__fw = { ctl, cam, world, hero, get doorT() { return doorT; }, get weapons() { return weapons; }, get magic() { return magic; }, get book() { return book; }, camera, post, clouds, reflection, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
   editor = new TerrainEditor({ world, camera, scene, cam, canvas });
   const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms(), dayNight, editor });
   dbgRef = dbg; window.__fw.editor = editor; window.__fw.dbg = dbg;
@@ -244,7 +259,7 @@ async function start() {
     const now = performance.now();
     const rawDt = Math.min(0.05, (now - last) / 1000); last = now;
     renderer.info.reset();
-    const dt = rawDt * dbg.timeScale;
+    const dt = rawDt * dbg.timeScale * (weapons?.hitStop > 0 ? 0.08 : 1);   // a blow that bites stops time for a beat
     // whispers: only if the traveler has not moved / looked around for a while after starting
     if (started) {
       idleT = (ctl.speed > 0.3) ? -1e9 : idleT + dt;
@@ -281,7 +296,7 @@ async function start() {
     if (world.scorpions) {
       const onFoot = mode === 'walk' && ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z) < 3;
       const hit = world.scorpions.update(dt, ctl, onFoot);
-      if (hit && !dbg.fly) {
+      if (hit && !dbg.fly && !magic?.absorb()) {
         // thrown by a claw or the sting
         const sk = 1 - 0.65 * (hero.runes?.mods.stone || 0);   // the stone rune keeps your feet
         ctl.vel.x += hit.dir.x * 7.5 * hit.force * sk; ctl.vel.z += hit.dir.z * 7.5 * hit.force * sk; ctl.vel.y = 4.2 * hit.force * sk;
@@ -489,6 +504,8 @@ async function start() {
       world.interact.splash(bx, bz, 0.5, 0.018 * Math.min(ctl.speed, 3));
     }
     weapons?.update(dt, ctl, world.scorpions, (n, heavy) => { if (n) cam.shake = Math.max(cam.shake, heavy ? 0.9 : 0.5); });
+    magic?.update(dt, input, mode === 'walk' && input.locked && !mapScroll?.busy && !tailor?.open && !book?.open && !doorT && !world.town?.inside);
+    book?.update();
     hero.runes?.update(dt, ctl, { hurt: hurtT, inWastes: world.worms?.W && world.worms.W.near < 1200, hunted: world.worms?.W.hunting });
     if (warnToldT > 0) warnToldT -= dt;
     hero.update(dt, ctl, { world: env, camYaw: cam.yaw, camPitch: cam.pitch, wind, force: mode === 'climb' ? ladder.ctx.force : null, forceTime: mode === 'climb' ? ladder.ctx.forceTime : undefined });

@@ -19,4 +19,10 @@ vec3 styGrassTip(vec2 p) {
   vec3 c = mix(vec3(0.18, 0.32, 0.10), vec3(0.40, 0.48, 0.14), smoothstep(0.2, 0.85, d));
   return mix(c, vec3(0.62, 0.52, 0.20), gold * 0.6);
 }
+// both at once (the terrain's distant meadow needs the ground and the tips: one set of noise for the two)
+void styGrassBoth(vec2 p, out vec3 ground, out vec3 tip) {
+  float d = smoothstep(0.2, 0.85, styDrift(p)), gold = smoothstep(0.62, 0.85, styN(p * 0.006 + 1.3));
+  ground = mix(mix(vec3(0.040, 0.105, 0.035), vec3(0.135, 0.215, 0.045), d), vec3(0.250, 0.230, 0.070), gold * 0.55);
+  tip = mix(mix(vec3(0.18, 0.32, 0.10), vec3(0.40, 0.48, 0.14), d), vec3(0.62, 0.52, 0.20), gold * 0.6);
+}
 `;
