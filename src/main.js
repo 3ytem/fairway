@@ -193,6 +193,7 @@ async function start() {
       for (const m of hero.matsByName?.M_Scarf || []) { m.emissive = new THREE.Color(1.0, 0.62, 0.18); m.emissiveIntensity = Math.min(0.7, n * 0.07); }
     };
     delivery.onDeliver = reward; reward(delivery.count);
+    if (weapons && magic) weapons.fx = magic.fx;      // sparks, flashes and shockwaves for blows
     world.delivery = delivery;
     counter = new Counter(delivery);
     counter.onOpen = () => document.exitPointerLock?.();
@@ -528,6 +529,7 @@ async function start() {
       const bx = ctl.pos.x - Math.sin(ctl.yaw) * 0.3, bz = ctl.pos.z - Math.cos(ctl.yaw) * 0.3;
       world.interact.splash(bx, bz, 0.5, 0.018 * Math.min(ctl.speed, 3));
     }
+    weapons?.hold(input.down('Mouse0') && input.locked && mode === 'walk' && !delivery?.carrying, dt);
     weapons?.update(dt, ctl, world.scorpions, (n, heavy) => { if (n) cam.shake = Math.max(cam.shake, heavy ? 0.9 : 0.5); });
     magic?.update(dt, input, mode === 'walk' && input.locked && !mapScroll?.busy && !tailor?.open && !book?.open && !doorT && !world.town?.inside && !delivery?.carrying);
     delivery?.update(dt, ctl);

@@ -41,7 +41,10 @@ M = {'steel': mat('Weapon Steel', '#c3cad1', 0.22, 0.95), 'edge': mat('Weapon Ed
      'wood': mat('Weapon Wood', '#6b4627', 0.7), 'wood_dk': mat('Weapon Wood Dark', '#3a2617', 0.6), 'cord': mat('Weapon Cord', '#a8402f', 0.9),
      'gem': mat('Weapon Gem', '#6fd3ff', 0.05, 0.0, '#3fb6ff', 3.0), 'rune': mat('Weapon Rune', '#9fe8ff', 0.2, 0.0, '#5fd8ff', 6.0),
      'crystal': mat('Weapon Crystal', '#7ff0dc', 0.05, 0.0, '#3fe0c4', 4.0), 'orb': mat('Weapon Orb', '#ffc46a', 0.1, 0.0, '#ffa63a', 5.0),
-     'bead': mat('Weapon Bead', '#d8c9a8', 0.5), 'gem_red': mat('Weapon Gem Red', '#d2412f', 0.08, 0.0, '#b02010', 1.5)}
+     'bead': mat('Weapon Bead', '#d8c9a8', 0.5), 'gem_red': mat('Weapon Gem Red', '#d2412f', 0.08, 0.0, '#b02010', 1.5),
+     'hamon': mat('Weapon Hamon', '#f2f4f6', 0.12, 0.85), 'ember': mat('Weapon Ember', '#ff8a3a', 0.3, 0.0, '#ff6a1a', 6.0),
+     'glass': mat('Weapon Glass Thorn', '#9ff0ff', 0.04, 0.0, '#4fd0ff', 2.2), 'silver': mat('Weapon Silver', '#dfe3e8', 0.2, 1.0),
+     'black': mat('Weapon Blackened Steel', '#26282c', 0.35, 0.85), 'silk': mat('Weapon Silk Wrap', '#2a3a6a', 0.7), 'gold': mat('Weapon Gold', '#e2b24c', 0.25, 1.0)}
 
 PARTS = {}
 def obj(name, bm, m, smooth=True):
@@ -91,7 +94,7 @@ def join(objs, name):
     bpy.context.view_layer.objects.active = objs[0]; bpy.ops.object.join()
     o = bpy.context.view_layer.objects.active; o.name = name; o.data.name = name; return o
 
-def blade(L, w0, w1, t, fuller=0.0, curve=0.0, single=False, widen=0.0, z0=0.0, tip=0.12):
+def blade(L, w0, w1, t, fuller=0.0, curve=0.0, single=False, widen=0.0, z0=0.0, tip=0.12, m=None, wave=0.0, edge=None):
     """a faceted blade from z0 up L long: width w0 at the guard to w1 before the point, thickness t; a fuller
     (groove) down the middle; curve bends it (a sabre); single-edged = a thick back; widen = a belly near the tip"""
     rings, n = [], 26
@@ -100,6 +103,7 @@ def blade(L, w0, w1, t, fuller=0.0, curve=0.0, single=False, widen=0.0, z0=0.0, 
         zt = z0 + L * u
         w = (w0 + (w1 - w0) * u) * (1 + widen * math.sin(math.pi * min(1, u / 0.85)) * u)
         if u > 1 - tip: w *= max(0.02, (1 - u) / tip) ** 0.85
+        if wave: w *= 1 + wave * math.sin(u * 9 * math.pi) * (1 - u) * min(1, u * 6)     # a flamberge's waving edge
         th = t * (1 - 0.6 * u)
         f = fuller * (1 if 0.04 < u < 0.7 else 0) * th * 0.45
         off = curve * (u * u) * L            # the sabre's sweep toward its back
@@ -110,7 +114,13 @@ def blade(L, w0, w1, t, fuller=0.0, curve=0.0, single=False, widen=0.0, z0=0.0, 
                    (-w / 2, 0), (-w * 0.22, -th / 2), (-w * 0.06, -th / 2 + f), (w * 0.06, -th / 2 + f), (w * 0.22, -th / 2)]
         rings.append([V((x - off, y, zt)) for x, y in pts])
     tipp = rings[-1][0].lerp(rings[-1][len(rings[-1]) // 2], 0.5) + V((0, 0, 0.004))
-    return loft(rings, M['steel'], True, 'flat', tipp, smooth=False)
+    out = loft(rings, m or M['steel'], True, 'flat', tipp, smooth=False)
+    if edge:
+        # a polished edge (or a sabre's hamon): a thin strip just proud of the cutting edge's bevel
+        er = [[r[0] + V((0, 0, 0)) + V((0.0, 0.0011, 0)), r[0].lerp(r[1], 0.55) + V((0, 0.0011, 0)), r[0].lerp(r[-1], 0.55) + V((0, -0.0011, 0))] for r in rings[:-1]]
+        ob = loft(er, edge, True, None, None, smooth=False)
+        return [out, ob]
+    return out
 def grip_wrap(z0, z1, r, m, turns=7):
     """a grip wrapped in a spiral of leather: a core and the raised wrap"""
     core = cyl((0, 0, (z0 + z1) / 2), r, z1 - z0, M['wood_dk'], 10)
@@ -119,7 +129,7 @@ def grip_wrap(z0, z1, r, m, turns=7):
 
 FOOT = {}
 def wayfarer():
-    ps = [blade(0.84, 0.05, 0.04, 0.01, fuller=1.0, z0=0.12)]
+    ps = blade(0.84, 0.05, 0.04, 0.01, fuller=1.0, z0=0.12, edge=M['edge'])
     ps.append(cyl((0, 0, 0.115), 0.028, 0.03, M['steel'], 8, r2=0.02))                    # the ricasso collar
     # the crossguard, curling down at the ends
     gp = [V((x, 0, 0.1 + 0.012 * (abs(x) / 0.11) ** 2)) for x in [-0.11 + 0.22 * k / 12 for k in range(13)]]
@@ -136,7 +146,7 @@ def wayfarer():
     for s in (-1, 1): ps.append(sphere((0, s * 0.012, -0.115), 0.011, M['gem_red'], (1, 0.5, 1), 10, 6))
     join(ps, 'Sword_Wayfarer'); FOOT['Sword_Wayfarer'] = {'kind': 'sword', 'len': 0.96, 'name': "Wayfarer's Blade", 'tip': [0, 0.96, 0]}
 def dune():
-    ps = [blade(0.74, 0.04, 0.05, 0.011, curve=0.16, single=True, widen=0.35, z0=0.1, tip=0.2)]
+    ps = blade(0.74, 0.04, 0.05, 0.011, curve=0.16, single=True, widen=0.35, z0=0.1, tip=0.2, edge=M['hamon'])
     ps.append(cyl((0, 0, 0.09), 0.03, 0.016, M['brass'], 14, r2=0.026))
     gp = [V((x, 0, 0.085 - 0.02 * x)) for x in [-0.075 + 0.15 * k / 8 for k in range(9)]]
     ps.append(tube(gp, 0.008, M['brass'], 8, rfun=lambda u: 0.006 + 0.006 * math.sin(math.pi * u)))
@@ -151,7 +161,7 @@ def dune():
     join(ps, 'Sword_Dune'); FOOT['Sword_Dune'] = {'kind': 'sword', 'len': 0.84, 'name': 'Dune Sabre', 'tip': [-0.12, 0.84, 0]}
 def warden():
     L = 1.02
-    ps = [blade(L, 0.062, 0.05, 0.012, fuller=1.0, z0=0.16, tip=0.1)]
+    ps = blade(L, 0.062, 0.05, 0.012, fuller=1.0, z0=0.16, tip=0.1, edge=M['edge'])
     # runes etched down the fuller, glowing
     for side in (-1, 1):
         for k in range(7):
@@ -171,6 +181,65 @@ def warden():
     ps.append(sphere((0, 0, -0.16), 0.03, M['dark'], (1, 1, 1.25), 12, 8))
     ps.append(cyl((0, 0, -0.195), 0.012, 0.03, M['brass'], 8, r2=0.004))
     join(ps, 'Sword_Warden'); FOOT['Sword_Warden'] = {'kind': 'sword', 'len': 1.2, 'name': "Warden's Edge", 'tip': [0, 1.18, 0], 'glow': '#5fd8ff'}
+def moonfang():
+    """a long curved single-edged blade with a pale wave along its edge, a pierced round guard, a silk-wrapped
+    grip in diamonds, a gold collar and a tassel"""
+    ps = blade(0.82, 0.034, 0.03, 0.009, curve=0.07, single=True, z0=0.11, tip=0.1, edge=M['hamon'])
+    ps = ps if isinstance(ps, list) else [ps]
+    ps.append(cyl((0, 0, 0.1), 0.017, 0.035, M['gold'], 10, r2=0.015))
+    # the tsuba: a round plate with four crescent piercings and a raised rim
+    ps.append(cyl((0, 0, 0.078), 0.048, 0.008, M['black'], 24))
+    ps.append(torus((0, 0, 0.078), 0.048, 0.003, M['gold'], 'Z', 24, 5))
+    for k in range(4):
+        a = k / 4 * TAU + 0.4
+        ps.append(cyl((math.cos(a) * 0.03, math.sin(a) * 0.03, 0.083), 0.008, 0.004, M['gold'], 8))
+    ps.append(cyl((0, 0, -0.03), 0.015, 0.2, M['bead'], 10, r2=0.014))
+    # the diamond wrap: two counter-spirals of silk
+    for d in (1, -1):
+        pts = [V((math.cos(d * a) * 0.0158, math.sin(d * a) * 0.0158, -0.125 + 0.2 * a / (6 * TAU))) for a in [k / 70 * 6 * TAU for k in range(71)]]
+        ps.append(tube(pts, 0.0042, M['silk'], 5))
+    ps.append(cyl((0, 0, -0.135), 0.017, 0.022, M['gold'], 10))
+    ps.append(tube([V((0, 0, -0.145)), V((0.01, 0.004, -0.19)), V((0.004, 0.012, -0.25))], 0.0035, M['cord'], 5))
+    for k in range(6): ps.append(tube([V((0.004, 0.012, -0.25)), V((0.012 * math.cos(k), 0.012 + 0.012 * math.sin(k), -0.32))], 0.0028, M['cord'], 4))
+    join(ps, 'Sword_Moon'); FOOT['Sword_Moon'] = {'kind': 'sword', 'len': 0.93, 'name': 'Moonfang', 'tip': [-0.06, 0.93, 0], 'speed': 1.25, 'glow': '#dfe8ff'}
+def emberbrand():
+    """a two-handed greatsword: a long flame-waved blade of blackened steel with a glowing ember inlay down its
+    middle, a spiked guard, a long grip, a heavy pommel"""
+    L = 1.18
+    ps = blade(L, 0.08, 0.06, 0.016, fuller=0.0, z0=0.2, tip=0.09, m=M['black'], wave=0.12, edge=M['steel'])
+    ps = ps if isinstance(ps, list) else [ps]
+    # the inlay: a glowing seam down the middle with branches like cracks in cooling metal
+    for side in (-1, 1):
+        ys = side * 0.0072
+        pts = [V((0.004 * math.sin(k * 1.7), ys, 0.26 + k * 0.04)) for k in range(24)]
+        ps.append(tube(pts, 0.0035, M['ember'], 4))
+        for k in range(6):
+            z = 0.32 + k * 0.15; d = 1 if k % 2 else -1
+            ps.append(tube([V((0.002, ys, z)), V((d * 0.016, ys, z + 0.03)), V((d * 0.022, ys, z + 0.05))], 0.0022, M['ember'], 4))
+    # the guard: wings swept toward the blade, spikes, a skull-plate of gold
+    for s_ in (-1, 1):
+        ps.append(tube([V((s_ * x, 0, 0.19 + 0.06 * (x / 0.16) ** 2)) for x in [0.0, 0.05, 0.1, 0.14, 0.17]], 0.012, M['black'], 8, rfun=lambda u: 0.016 - 0.011 * u))
+        ps.append(cyl((s_ * 0.175, 0, 0.26), 0.007, 0.06, M['gold'], 6, r2=0.0005))
+    ps.append(sphere((0, 0, 0.19), 0.03, M['gold'], (1.3, 0.7, 1.0), 12, 8))
+    ps.append(sphere((0, 0.02, 0.19), 0.012, M['ember'], (1, 0.5, 1), 10, 6)); ps.append(sphere((0, -0.02, 0.19), 0.012, M['ember'], (1, 0.5, 1), 10, 6))
+    ps += grip_wrap(-0.2, 0.17, 0.019, M['leather2'], 12)
+    for z in (-0.02, 0.06): ps.append(torus((0, 0, z), 0.02, 0.004, M['gold'], 'Z', 14, 5))
+    ps.append(sphere((0, 0, -0.24), 0.038, M['black'], (1, 1, 1.2), 12, 8))
+    ps.append(cyl((0, 0, -0.285), 0.012, 0.04, M['gold'], 8, r2=0.003))
+    join(ps, 'Sword_Ember'); FOOT['Sword_Ember'] = {'kind': 'great', 'len': 1.38, 'name': 'Emberbrand', 'tip': [0, 1.38, 0], 'speed': 0.8, 'glow': '#ff8a3a', 'element': 'fire', 'back': True}
+def glassthorn():
+    """a blade of clear blue crystal grown from a silver hilt: faceted, narrow, a thorn of glass at the guard"""
+    ps = [blade(0.8, 0.038, 0.03, 0.012, z0=0.12, tip=0.22, m=M['glass'])]
+    for k in range(5):
+        a = k / 5 * TAU
+        ps.append(cyl((math.cos(a) * 0.012, math.sin(a) * 0.006, 0.14 + 0.02 * k), 0.006, 0.07, M['glass'], 5, r2=0.0005))
+    gp = [V((x, 0, 0.105 + 0.03 * math.sin(abs(x) / 0.09 * math.pi * 0.5))) for x in [-0.09 + 0.18 * k / 12 for k in range(13)]]
+    ps.append(tube(gp, 0.006, M['silver'], 8, rfun=lambda u: 0.004 + 0.005 * math.sin(math.pi * u)))
+    for s_ in (-1, 1): ps.append(sphere((s_ * 0.09, 0, 0.135), 0.01, M['glass'], (1, 1, 1.6), 8, 6))
+    ps.append(sphere((0, 0, 0.105), 0.017, M['silver'], (1.2, 0.7, 1), 10, 6))
+    ps += grip_wrap(-0.075, 0.09, 0.0145, M['silver'], 9)
+    ps.append(sphere((0, 0, -0.1), 0.022, M['glass'], (1, 1, 1.5), 8, 6))
+    join(ps, 'Sword_Glass'); FOOT['Sword_Glass'] = {'kind': 'sword', 'len': 0.92, 'name': 'Glass Thorn', 'tip': [0, 0.92, 0], 'speed': 1.1, 'glow': '#7fe0ff', 'element': 'frost'}
 def wanderer():
     # gnarled wood from -1.1 to +0.62, held at the origin
     pts = [V((0.012 * noise.noise(V((0, 0, z * 3))), 0.012 * noise.noise(V((5, 0, z * 3))), z)) for z in [-1.1 + 1.72 * k / 30 for k in range(31)]]
@@ -223,21 +292,22 @@ def scabbard(name, L, w, curve=0.0):
 def rack():
     ps = [cyl((0, -0.25, 0.04), 0.03, 0.08, M['wood_dk'], 8)]
     for s in (-1, 1):
-        ps.append(cyl((s * 0.95, 0, 0.75), 0.04, 1.5, M['wood'], 8))
-        ps.append(cyl((s * 0.95, 0, 0.03), 0.12, 0.06, M['wood_dk'], 10))
+        ps.append(cyl((s * 1.55, 0, 0.75), 0.04, 1.5, M['wood'], 8))
+        ps.append(cyl((s * 1.55, 0, 0.03), 0.12, 0.06, M['wood_dk'], 10))
     for z in (0.35, 1.25):
         bar = cyl((0, 0, z), 0.03, 1.9, M['wood'], 8, axis='X')
-    ps.append(cyl((0, 0, 1.45), 0.035, 2.05, M['wood'], 8, axis='X'))
-    ps.append(cyl((0, 0, 0.25), 0.03, 1.9, M['wood'], 8, axis='X'))
-    for k in range(5):
-        x = -0.72 + k * 0.36
+    ps.append(cyl((0, 0, 1.45), 0.035, 3.25, M['wood'], 8, axis='X'))
+    ps.append(cyl((0, 0, 0.25), 0.03, 3.1, M['wood'], 8, axis='X'))
+    for k in range(8):
+        x = -1.26 + k * 0.36
         ps.append(cyl((x, 0.06, 1.3), 0.012, 0.12, M['brass'], 6, axis='Y'))
         ps.append(cyl((x, 0.04, 0.3), 0.04, 0.05, M['wood_dk'], 8, axis='Y'))
     ps.append(loft([[V((x, 0.04, 1.55 + z)) for (x, z) in ((-0.3, 0), (0.3, 0), (0.3, 0.14), (-0.3, 0.14))], [V((x, 0.06, 1.55 + z)) for (x, z) in ((-0.3, 0), (0.3, 0), (0.3, 0.14), (-0.3, 0.14))]], M['wood_dk'], True, 'flat', 'flat', smooth=False))
     join(ps, 'Weapon_Rack')
 
-wayfarer(); dune(); warden(); wanderer(); sunrod()
+wayfarer(); dune(); warden(); moonfang(); emberbrand(); glassthorn(); wanderer(); sunrod()
 scabbard('Scabbard_Wayfarer', 0.86, 0.05); scabbard('Scabbard_Dune', 0.78, 0.055, 0.15); scabbard('Scabbard_Warden', 1.06, 0.064)
+scabbard('Scabbard_Moon', 0.86, 0.04, 0.07); scabbard('Scabbard_Glass', 0.84, 0.045)
 rack()
 for o in list(scene.objects):
     if o.name.startswith('part'): bpy.data.objects.remove(o)
@@ -251,11 +321,11 @@ if 'render' in ARGS:
     next(n for n in wd.node_tree.nodes if n.type == 'BACKGROUND').inputs['Color'].default_value = (0.25, 0.22, 0.2, 1)
     ld = bpy.data.lights.new('Sun', 'SUN'); ld.energy = 4.0
     so = bpy.data.objects.new('Sun', ld); scene.collection.objects.link(so); so.rotation_euler = (math.radians(40), math.radians(20), math.radians(30))
-    xs = {'Sword_Wayfarer': -0.6, 'Sword_Dune': -0.3, 'Sword_Warden': 0.0, 'Staff_Wanderer': 0.35, 'Staff_Sun': 0.6, 'Scabbard_Wayfarer': 0.85, 'Scabbard_Dune': 1.0, 'Scabbard_Warden': 1.15}
+    xs = {'Sword_Wayfarer': -0.9, 'Sword_Dune': -0.65, 'Sword_Warden': -0.4, 'Sword_Moon': -0.15, 'Sword_Ember': 0.12, 'Sword_Glass': 0.4, 'Staff_Wanderer': 0.62, 'Staff_Sun': 0.82, 'Scabbard_Wayfarer': 1.0, 'Scabbard_Dune': 1.12, 'Scabbard_Warden': 1.24}
     for n, x in xs.items(): bpy.data.objects[n].location = (x, 0, 0.0 if n.startswith(('Staff', 'Scab')) else -0.1)
     bpy.data.objects['Weapon_Rack'].hide_render = True
     cd = bpy.data.cameras.new('C'); cd.lens = 50; cam = bpy.data.objects.new('C', cd); scene.collection.objects.link(cam); scene.camera = cam
-    for nm, eye, tgt in (('weapons', (0.25, -2.6, 0.2), (0.25, 0, 0.0)), ('weapons_hilts', (-0.3, -0.7, 0.15), (-0.3, 0, 0.05))):
+    for nm, eye, tgt in (('weapons', (0.1, -3.0, 0.3), (0.1, 0, 0.25)), ('weapons_hilts', (-0.4, -1.1, 0.15), (-0.4, 0, 0.1)), ('weapons_new', (0.12, -1.1, 0.35), (0.12, 0, 0.35))):
         cam.location = V(eye); cam.rotation_euler = (V(tgt) - V(eye)).to_track_quat('-Z', 'Y').to_euler()
         scene.render.filepath = os.path.join(PREV, f'{nm}.png'); bpy.ops.render.render(write_still=True)
     for n in xs: bpy.data.objects[n].location = (0, 0, 0)
