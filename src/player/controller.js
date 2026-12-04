@@ -37,7 +37,7 @@ export class Controller {
     const wantCrouch = (input.down('KeyC') || input.down('ControlLeft')) && this.grounded && !this.swimming && (this.wadeDepth || 0) < 0.4;
     this.crouchK = (this.crouchK || 0) + ((wantCrouch ? 1 : 0) - (this.crouchK || 0)) * (1 - Math.exp(-dt * 7));
     this.crouching = wantCrouch;
-    this.run = (input.down('ShiftLeft') || input.down('ShiftRight')) && !wantCrouch;
+    this.run = (input.down('ShiftLeft') || input.down('ShiftRight')) && !wantCrouch && !(this.mods || {}).noRun;   // (a heavy parcel: no running)
     this.wantMag = mag;
     this.stumble = Math.max(0, (this.stumble || 0) - dt);
 
@@ -60,7 +60,7 @@ export class Controller {
     // target speed
     // runes sewn into the cloak change these (src/player/runes.js): speed, jump, swim, glide
     const md = this.mods || {};
-    let top = (this.run ? RUN * (md.speed || 1) : THREE.MathUtils.lerp(WALK, CROUCH, this.crouchK));
+    let top = (this.run ? RUN * (md.speed || 1) : THREE.MathUtils.lerp(WALK, CROUCH, this.crouchK)) * (md.carry || 1);
     if (!this.swimming && this.wadeDepth > 0.25) top = Math.min(top, THREE.MathUtils.lerp(top, WADE, THREE.MathUtils.clamp((this.wadeDepth - 0.25) / 0.6, 0, 1)));
     if (this.swimming) top = (this.run ? SWIM * 1.5 : SWIM) * (md.swim || 1);
     // uphill is slower, steep slopes refuse you
@@ -100,7 +100,7 @@ export class Controller {
     // jumping
     this.jumpBuf = input.hit('Space') ? 0.14 : Math.max(0, this.jumpBuf - dt);
     this.coyote = this.grounded ? 0.12 : Math.max(0, this.coyote - dt);
-    if (this.jumpBuf > 0 && this.coyote > 0 && !this.swimming && this.wadeDepth < 0.7 && this.crouchK < 0.5) {
+    if (this.jumpBuf > 0 && this.coyote > 0 && !this.swimming && this.wadeDepth < 0.7 && this.crouchK < 0.5 && !md.noJump) {
       this.vel.y = JUMP_V * (md.jump || 1); this.grounded = false; this.coyote = 0; this.jumpBuf = 0;
       this.events.push('jump');
     }

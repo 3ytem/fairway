@@ -24,6 +24,7 @@ import { makeWeapons } from './player/weapons.js';
 import { makeMagic } from './magic/magic.js';
 import { Spellbook } from './ui/spellbook.js';
 import { makeDelivery } from './world/delivery.js';
+import { Counter } from './ui/counter.js';
 import { SandKick } from './world/sandkick.js';
 import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
@@ -68,7 +69,7 @@ const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
 let world, post, clouds, reflection, airship;
-let walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null, magic = null, book = null, delivery = null;
+let walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null, magic = null, book = null, delivery = null, counter = null;
 // inside a room the outside world is not drawn at all (the room is closed, and far away from it)
 const hiddenOut = [];
 function setWorldHidden(on) {
@@ -82,7 +83,7 @@ const stillInput = { down: () => false, hit: () => false, axis: () => ({ x: 0, y
 const fadeEl = document.createElement('div');
 fadeEl.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:40;transition:none';
 document.body.appendChild(fadeEl);
-let hurtT = 0, scoreTension = 0;
+let hurtT = 0, scoreTension = 0, counterShut = 0;
 const hurtEl = document.createElement('div');
 hurtEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:39;opacity:0;background:radial-gradient(ellipse at center, rgba(120,0,0,0) 45%, rgba(140,10,0,0.9) 100%)';
 document.body.appendChild(hurtEl);     // walk | climb (rope ladder) | pilot (at the airship's wheel)
@@ -192,6 +193,11 @@ async function start() {
       for (const m of hero.matsByName?.M_Scarf || []) { m.emissive = new THREE.Color(1.0, 0.62, 0.18); m.emissiveIntensity = Math.min(0.7, n * 0.07); }
     };
     delivery.onDeliver = reward; reward(delivery.count);
+    world.delivery = delivery;
+    counter = new Counter(delivery);
+    counter.onOpen = () => document.exitPointerLock?.();
+    counter.onClose = () => input.lock();
+    addEventListener('keydown', (e) => { if ((e.code === 'Escape' || e.code === 'KeyF') && counter.open) { e.preventDefault(); counter.close(); counterShut = performance.now(); } });
   } catch (e) { console.warn('delivery', e); }
   reflHidden = [...world.noReflect, world.town?.group, world.town?.inner, world.worms?.body, world.worms?.head, world.worms?.sand].filter(Boolean);
   cam.collideHook = (f, p) => { airship?.cameraClip(f, p); world.town?.cameraClip(f, p); };
@@ -414,7 +420,8 @@ async function start() {
     if (stand && !stand.dye && stand.name !== hero.cloak) canDo = 'cloak';
     if (stand?.dye && hero.cloak !== 'none' && hero.dyes[hero.cloak] !== stand.name) canDo = 'dye';
     // a door in the town: F goes in (or, inside, back out)
-    const dl = !canDo && mode === 'walk' && ctl.grounded && !doorT ? delivery?.near(ctl.pos) : null;
+    if (delivery) { const r = world.town?.inside; delivery.counterAt = r?.name === 'Int_Post' ? new THREE.Vector3(r.x, r.y, r.z - 0.65) : null; }
+    const dl = !canDo && mode === 'walk' && ctl.grounded && !doorT && !counter?.open && performance.now() - counterShut > 500 ? delivery?.near(ctl.pos) : null;
     if (dl) canDo = 'parcel_' + dl.kind;
     const door = !canDo && mode === 'walk' && ctl.grounded && !doorT ? world.town?.near(ctl.pos) : null;
     if (door) canDo = door.kind;
@@ -433,6 +440,7 @@ async function start() {
     else if (input.hit('KeyF') && canDo === 'weapon') { const r = rackAt; walkTo = { at: () => r.spot, yaw: () => Math.PI, done: () => { hero.playOne('land', 0.5, 0.6); weapons.take(r.name); if (weapons.held) showToast(weapons.spec[weapons.held].name + ' - R to draw, click to strike', 4); } }; }
     else if (input.hit('KeyF') && canDo === 'tailor') { const T = tailorStall; walkTo = { at: () => new THREE.Vector3(T.x, T.y, T.z + T.hz + 0.7), yaw: () => Math.PI, done: () => tailor.show() }; }
     else if (input.hit('KeyF') && canDo === 'parcel_take') { if (weapons?.drawn) weapons.toggleDraw(); hero.playOne('land', 0.4, 0.7); delivery.take(dl.post); }
+    else if (input.hit('KeyF') && canDo === 'parcel_counter') { if (weapons?.drawn) weapons.toggleDraw(); counter.show(); }
     else if (input.hit('KeyF') && canDo === 'parcel_pickup') { hero.playOne('land', 0.6, 0.8); delivery.pickUp(); }
     else if (input.hit('KeyF') && canDo === 'parcel_give') { const P = dl.post; walkTo = { at: () => P.front, yaw: () => Math.atan2(P.x - P.front.x, P.z - P.front.z), done: () => { hero.playOne('land', 0.5, 0.7); delivery.give(P); } }; }
     else if (input.hit('KeyF') && (canDo === 'enter' || canDo === 'exit')) {
@@ -502,7 +510,7 @@ async function start() {
       const ax = input.axis();
       if (mapScroll?.open && (Math.abs(ax.x) + Math.abs(ax.y) > 0 || input.hit('Space'))) { mapScroll.close(); input.lock(); }
       if (walkTo || doorT) { if (walkTo) { ctl.pos.y = env.groundHeight(ctl.pos.x, ctl.pos.z); ctl.grounded = true; } }
-      else { ctl.mods = hero.runes?.mods; ctl.update(dt, mapScroll?.busy || tailor?.open ? stillInput : input, cam, env); }
+      else { const cm = delivery?.carryMods(); ctl.mods = cm ? { ...(hero.runes?.mods || {}), ...cm } : hero.runes?.mods; ctl.update(dt, mapScroll?.busy || tailor?.open || counter?.open ? stillInput : input, cam, env); }
     }
     mapScroll?.update(dt, input, cam);
     for (const e of ctl.events) {
@@ -511,6 +519,7 @@ async function start() {
       if (e === 'land' && ctl.wadeDepth > 0.05) world.interact.splash(ctl.pos.x, ctl.pos.z, 0.8, 0.35);
       if (e === 'enterSwim') { audio.enterWater(Math.min(1, Math.abs(ctl.vel.y) / 6)); world.interact.splash(ctl.pos.x, ctl.pos.z, 1.0, 0.4); }
       if (e === 'land' && ctl.landImpact > 0.6) cam.shake = ctl.landImpact;
+      if (e === 'land') delivery?.land(ctl.landImpact);
     }
     // body moving through water leaves a wake
     wakeT -= dt;
@@ -521,7 +530,7 @@ async function start() {
     }
     weapons?.update(dt, ctl, world.scorpions, (n, heavy) => { if (n) cam.shake = Math.max(cam.shake, heavy ? 0.9 : 0.5); });
     magic?.update(dt, input, mode === 'walk' && input.locked && !mapScroll?.busy && !tailor?.open && !book?.open && !doorT && !world.town?.inside && !delivery?.carrying);
-    delivery?.update(dt, ctl, camera);
+    delivery?.update(dt, ctl);
     book?.update();
     // the score: where you are and what is happening
     if (audio.score) {

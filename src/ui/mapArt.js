@@ -6,6 +6,7 @@
 export const MAP_BOUNDS = { x0: -996, x1: 996, z0: -560, z1: 560 };
 export const MAP_W = 3200, MAP_H = 1800;
 
+import { strokeGlyph } from '../world/glyphs.js';
 const INK = '#3a2817', INK_SOFT = 'rgba(58,40,23,0.55)', RED = '#8e2414';
 function hash(x, y) { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); }
 function vnoise(x, y) {
@@ -268,13 +269,24 @@ export function clampView(view) {
 // sheet uv (0..1, v up) -> map pixel, and back
 export function uvToMap(view, u, v) { const [x0, y0, w, h] = viewRect(view); return [x0 + u * w, y0 + (1 - v) * h]; }
 export function mapToWorld(px, py) { return toWorld(px, py); }
-export function composeMap(base, view, px, pz, yaw, pins, out, hover) {
+export function composeMap(base, view, px, pz, yaw, pins, out, hover, marks = []) {
   out = out || document.createElement('canvas'); out.width = SHEET_PX[0]; out.height = SHEET_PX[1];
   const g = out.getContext('2d');
   const [x0, y0, w, h] = viewRect(view), sx = SHEET_PX[0] / w, sy = SHEET_PX[1] / h;
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
   g.drawImage(base, x0, y0, w, h, 0, 0, SHEET_PX[0], SHEET_PX[1]);
   const T = (wx, wz) => { const [mx, my] = toMap(wx, wz); return [(mx - x0) * sx, (my - y0) * sy]; };
+  // the waystones: each its glyph inked in a ring, its name under it (a parcel's tag bears one of these glyphs)
+  const zk = Math.min(1.6, 0.75 + view.zoom * 0.2);
+  for (const m of marks) {
+    const [mx, my] = T(m.x, m.z); if (mx < -60 || my < -60 || mx > SHEET_PX[0] + 60 || my > SHEET_PX[1] + 60) continue;
+    g.save(); g.translate(mx, my); g.scale(zk, zk);
+    g.fillStyle = 'rgba(240,222,180,0.85)'; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 21, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.lineWidth = 0.8; g.beginPath(); g.arc(0, 0, 25, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = RED; strokeGlyph(g, m.glyph, 0, 0, 30, 0.09);
+    g.fillStyle = INK; g.font = 'italic 15px Georgia, serif'; g.textAlign = 'center'; g.fillText(m.name, 0, 44);
+    g.restore();
+  }
   // where they stand, and which way they face
   const [x, y] = T(px, pz);
   g.save(); g.translate(x, y);

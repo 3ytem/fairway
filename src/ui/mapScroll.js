@@ -134,7 +134,7 @@ export class MapScroll {
       this.dir = 0; this.open = false; this.hero.handIK.L = this.hero.handIK.R = null; this.group.visible = false; cam.manual = null; this.hero.model.visible = true; for (const m of HEAD_MATS) this.hero.fadeMaterial(m, 1); this.hero.hideHead?.(false); this.hero.drive = null; this.hero.lookEnabled = true; this.domCanvas.style.cursor = ''; return false;
     }
     if (this.dirty && this.ctl) {
-      this.canvas = composeMap(this.base, this.view, this.ctl.pos.x, this.ctl.pos.z, this.ctl.yaw, this.pins, this.canvas, this.hover);
+      this.canvas = composeMap(this.base, this.view, this.ctl.pos.x, this.ctl.pos.z, this.ctl.yaw, this.pins, this.canvas, this.hover, (this.world.delivery?.posts || []).map((P) => ({ x: P.x, z: P.z, glyph: P.glyph, name: P.name })));
       this.tex.image = this.canvas; this.tex.needsUpdate = true; this.dirty = false;
     }
     const t = this.t, H = this.hero;
