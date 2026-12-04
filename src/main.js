@@ -172,7 +172,7 @@ async function start() {
   cam.collideHook = (f, p) => { airship?.cameraClip(f, p); world.town?.cameraClip(f, p); };
   scene.add(hero.root);
   mapScroll = new MapScroll(hero, world, camera, canvas);
-  mapScroll.prewarm();
+  // (the chart is painted during the warm-up below)
   mapScroll.onSound = (k) => {
     if (k === 'draw' || k === 'stow') { audio.shot('gear', { vol: 0.3, rate: 1.3 }); audio.shot('cloth', { vol: 0.35, rate: 0.8, delay: 0.05 }); }
     else audio.shot('cloth', { vol: 0.5, rate: k === 'open' ? 1.6 : 1.9 });     // the paper
@@ -180,7 +180,7 @@ async function start() {
   // reading the map frees the mouse; putting it away (M or Escape, a key press) takes it back
   mapScroll.onOpen = () => document.exitPointerLock?.();
   addEventListener('keydown', (e) => { if ((e.code === 'KeyM' || e.code === 'Escape') && mapScroll.open) { mapScroll.close(); input.lock(); } });
-  setTimeout(() => mapScroll.ensureArt(), 4000);     // paint the chart while nothing much is happening
+
   const sp = world.meta.spawn;
   ctl.spawn(sp[0], sp[2], world, Math.PI * 0.95);
   if (params.has('x')) ctl.spawn(+params.get('x'), +params.get('z'), world, +(params.get('yaw') || 0));
@@ -207,6 +207,27 @@ async function start() {
     else if (surf === 'grass') world.interact.footprint(p.x, p.z, p.yaw, 0.1, 1);
   };
   hero.onStroke = () => { audio.swimStroke(); world.interact.splash(ctl.pos.x, ctl.pos.z, 0.7, 0.07); };
+  // Compile every shader now, behind the loading screen: a program first used mid-game stalls the frame until the
+  // GPU process has built it (up to a second on Metal). Everything is made visible and drawn once through every pass
+  // (shadows, reflection, water, clouds, post), then put back the way it was.
+  status.textContent = 'Warming up…';
+  mapScroll.ensureArt();      // paint the chart now, not on the first frames of play
+  await (async () => {
+    const saved = [];
+    // (textures drawn later from a canvas - the chart - are left alone: uploading them now, empty, would fix their size)
+    const unready = (o) => [].concat(o.material || []).some((m) => m.map && (!m.map.image || !m.map.image.width));
+    const show = (root) => root.traverse((o) => { if (o === mapScroll.group || unready(o)) return; saved.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+    show(scene); if (world.waterScene) show(world.waterScene);
+    camera.position.set(ctl.pos.x, ctl.pos.y + 2, ctl.pos.z + 4); camera.lookAt(ctl.pos); camera.updateMatrixWorld();
+    try { await renderer.compileAsync(scene, camera); if (world.waterScene) await renderer.compileAsync(world.waterScene, camera, scene); } catch (e) { console.warn('compileAsync', e); }
+    world.syncCamera(camera);
+    reflection.render(scene, camera, post.W, post.H, []);
+    post.render(scene, camera, 0, (rt) => clouds.render(rt, camera));
+    for (const [o, v, fc] of saved) { o.visible = v; o.frustumCulled = fc; }
+    // the little off-screen passes: footprints, their fade, ripples, sand kicked up
+    world.interact.footprint(-9999, -9999, 0, 0, 0); world.interact.fadeT = 1; world.interact.update(0.016, ctl.pos);
+    renderer.setRenderTarget(null);
+  })();
   status.textContent = 'Click';
   applySettings(ui.s);
   let last = performance.now(), fpsT = 0, frames = 0, fps = 0;
@@ -214,7 +235,7 @@ async function start() {
   const wind = new THREE.Vector3(1.4, 0, 0.5);
   const flags = { clouds: true, reflections: true };
   renderer.info.autoReset = false;
-  window.__fw = { ctl, cam, world, hero, get doorT() { return doorT; }, get weapons() { return weapons; }, camera, post, clouds, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
+  window.__fw = { ctl, cam, world, hero, get doorT() { return doorT; }, get weapons() { return weapons; }, camera, post, clouds, reflection, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
   editor = new TerrainEditor({ world, camera, scene, cam, canvas });
   const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms(), dayNight, editor });
   dbgRef = dbg; window.__fw.editor = editor; window.__fw.dbg = dbg;

@@ -167,25 +167,33 @@ export function makeSky() {
 // Environment map for PBR materials, rendered from the same sky (plus a warm ground bounce)
 let envCache = null;
 export function makeEnvMap(renderer) {
-  // one sky scene and one generator, reused every time the light changes
-  if (envCache) { const rt = envCache.pm.fromScene(envCache.scene, 0.0, 0.1, 100); envCache.rt?.dispose(); envCache.rt = rt; return rt.texture; }
-  const scene = new THREE.Scene();
-  const u = atmUniforms();
-  const m = new THREE.ShaderMaterial({
-    uniforms: u, side: THREE.BackSide, depthWrite: false,
-    vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `${ATM_GLSL}
-      varying vec3 vDir;
-      void main(){ vec3 d = normalize(vDir);
-        vec3 c = skyColor(vec3(d.x, max(d.y, 0.02), d.z));
-        if (d.y < 0.0) c = mix(c, vec3(0.32, 0.27, 0.20) * (0.5 + 0.5 * max(uSunDir.y, 0.0)), smoothstep(0.0, -0.25, d.y));
-        gl_FragColor = vec4(c, 1.0); }`,
-  });
-  scene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), m));
-  const pm = new THREE.PMREMGenerator(renderer);
-  const rt = pm.fromScene(scene, 0.0, 0.1, 100);
-  envCache = { pm, scene, rt };
-  return rt.texture;
+  // The sky is drawn into one cube target by a cube camera, then pre-filtered into one PMREM target, both kept
+  // and reused every time the light changes. (PMREMGenerator.fromScene makes and throws away a background
+  // material on every call, and recompiling it froze the game for half a second every few seconds.)
+  if (!envCache) {
+    const scene = new THREE.Scene();
+    const u = atmUniforms();
+    const m = new THREE.ShaderMaterial({
+      uniforms: u, side: THREE.BackSide, depthWrite: false, depthTest: false,
+      vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: `${ATM_GLSL}
+        varying vec3 vDir;
+        void main(){ vec3 d = normalize(vDir);
+          vec3 c = skyColor(vec3(d.x, max(d.y, 0.02), d.z));
+          if (d.y < 0.0) c = mix(c, vec3(0.32, 0.27, 0.20) * (0.5 + 0.5 * max(uSunDir.y, 0.0)), smoothstep(0.0, -0.25, d.y));
+          gl_FragColor = vec4(c, 1.0); }`,
+    });
+    scene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), m));
+    const cubeRT = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType, generateMipmaps: false, depthBuffer: false });
+    const cubeCam = new THREE.CubeCamera(0.1, 100, cubeRT);
+    const pm = new THREE.PMREMGenerator(renderer);
+    envCache = { pm, scene, cubeRT, cubeCam, rt: null };
+  }
+  const E = envCache, prev = renderer.getRenderTarget();
+  E.cubeCam.update(renderer, E.scene);
+  E.rt = E.pm.fromCubemap(E.cubeRT.texture, E.rt);   // same target every time: materials keep their programs
+  renderer.setRenderTarget(prev);
+  return E.rt.texture;
 }
 
 // Patch a three.js built-in material: baked terrain sun-shadow on direct light, and our aerial

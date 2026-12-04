@@ -300,7 +300,10 @@ export async function makeTown(asset, scene, world) {
   }
   inner.visible = false;
   const lamp = new THREE.PointLight(0xffb36b, 0, 11, 2), hearth = new THREE.PointLight(0xff7a2a, 0, 8, 2);
-  inner.add(lamp, hearth);
+  // the room lights live in the scene itself and are never hidden (dark when no room is open): three.js builds every
+  // lit shader for the number of lights it can see, so a light coming or going recompiles them all (a long freeze)
+  lamp.position.set(0, -500, 0); hearth.position.set(0, -500, 0);
+  scene.add(lamp, hearth);
 
   const local = (h, p) => { const dx = p.x - h.x, dz = p.z - h.z; return { x: dx * h.cos - dz * h.sin, z: dx * h.sin + dz * h.cos }; };
   const toWorld = (h, lx, lz) => ({ x: h.x + lx * h.cos + lz * h.sin, z: h.z - lx * h.sin + lz * h.cos });

@@ -76,7 +76,8 @@ export class DayNight {
     this.envT -= dt;
     if (renderer && scene && this.envT <= 0) {
       this.envT = 3.0;
-      scene.environment = makeEnvMap(renderer);   // (the previous target is disposed inside)
+      const env = makeEnvMap(renderer);   // re-filtered into the same target
+      if (scene.environment !== env) scene.environment = env;
     }
   }
   get label() { const h = Math.floor(this.hour), m = Math.floor((this.hour - h) * 60); return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`; }
