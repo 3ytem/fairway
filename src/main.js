@@ -20,6 +20,7 @@ import { MapScroll } from './ui/mapScroll.js';
 import { Ladder } from './player/ladder.js';
 import { Runes } from './player/runes.js';
 import { Tailor } from './ui/tailor.js';
+import { Wardrobe, PALETTE } from './player/wardrobe.js';
 import { makeWeapons } from './player/weapons.js';
 import { makeMagic } from './magic/magic.js';
 import { Spellbook } from './ui/spellbook.js';
@@ -160,6 +161,7 @@ async function start() {
   world.cloakStands = makeCloakStands(scene, world, hero.cloaks, DYES);
   // runes sewn into the cloaks (and their gifts); the tailor who sews them
   hero.runes = new Runes(hero); hero.runes.refresh();
+  hero.wardrobe = new Wardrobe(hero, hero.runes); hero.wardrobe.apply();      // colours, trims and patterns (the tailor)
   hero.runes.onWarn = () => { audio.shot('gear', { vol: 0.35, rate: 0.45 }); if (!warnToldT) { showToast('Your Warning rune burns: something is hunting you.', 4); warnToldT = 20; } };
   tailor = new Tailor(hero, hero.runes);
   tailor.onOpen = () => document.exitPointerLock?.();
@@ -429,7 +431,7 @@ async function start() {
     if (walkTo || doorT) canDo = null;
     ui.prompt(canDo && mode !== 'climb');
     // trying on a cloak: a dip as it comes off the stand and goes round the shoulders, swapped at the bottom of it
-    if (input.hit('KeyF') && canDo === 'dye') { hero.playOne('land', 0.5, 0.7); audio.shot('splash', { vol: 0.25, rate: 1.4 }); const dn = stand.name; setTimeout(() => hero.setDye(dn), 300); }
+    if (input.hit('KeyF') && canDo === 'dye') { hero.playOne('land', 0.5, 0.7); audio.shot('splash', { vol: 0.25, rate: 1.4 }); const dn = stand.name; setTimeout(() => { if (PALETTE[dn] && hero.wardrobe?.style[hero.cloak]) hero.wardrobe.set(hero.cloak, 'color', dn); else hero.setDye(dn); }, 300); }
     else if (input.hit('KeyF') && canDo === 'cloak') { hero.playOne('land', 0.7, 0.9); audio.shot('cloth', { vol: 0.7 }); const nm = stand.name; setTimeout(() => hero.setCloak(nm), 260); }
     // R draws the weapon or puts it away; the left mouse button strikes
     if (weapons && mode === 'walk' && !mapScroll?.busy && !doorT && !tailor?.open) {

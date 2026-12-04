@@ -134,14 +134,34 @@ uniform vec4 uChain;         // glyph + 1 of up to three sewn runes, how many
 uniform vec4 uChainCol[3];
 uniform vec4 uBand;          // the chain's band above the hem: from, to (m); the edge column: from, to (m)
 uniform float uPart;         // 0 the cloak, 1 its hem band
+uniform vec4 uPat;           // a pattern woven over the cloth (src/player/wardrobe.js): which, size (m), strength
+uniform vec3 uPatCol;
+
 float rAtlas(float cell, vec2 q) {
   if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return 0.0;
   return texture2D(uRuneAtlas, vec2((cell + q.x) / ${ATLAS_CELLS}.0, 1.0 - q.y)).r;
 }
+float patH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float bandOf(float f, float a, float b) { return smoothstep(a, a + 0.03, f) * (1.0 - smoothstep(b - 0.03, b, f)); }
+float clothPattern(float arc, float h) {
+  int id = int(uPat.x + 0.5); if (id == 0 || uPat.z <= 0.0) return 0.0;
+  float s = uPat.y; vec2 q = vec2(arc, h) / s; float m = 0.0;
+  if (id == 1) m = bandOf(fract(h / (s * 2.5)), 0.0, 0.16) + bandOf(fract(h / (s * 2.5)), 0.24, 0.29);                  // bands
+  else if (id == 2) m = bandOf(fract(q.y + abs(fract(q.x * 0.5) - 0.5) * 1.6), 0.0, 0.22);                              // chevrons
+  else if (id == 3) { vec2 g = abs(fract(q) - 0.5); float d = g.x + g.y; m = bandOf(d, 0.28, 0.38) + (1.0 - smoothstep(0.08, 0.11, d)); }   // diamonds
+  else if (id == 4) m = bandOf(fract(q.y + 0.2 * sin(q.x * 6.2831)), 0.0, 0.2);                                         // waves
+  else if (id == 5) { vec2 c = fract(vec2(q.x + 0.5 * mod(floor(q.y), 2.0), q.y)) - 0.5; float a = atan(c.y, c.x), r = length(c);
+    float st = 0.16 + 0.09 * cos(a * 5.0); m = 1.0 - smoothstep(st - 0.02, st, r); }                                 // stars
+  else if (id == 6) { vec2 c = fract(vec2(q.x + 0.5 * mod(floor(q.y), 2.0), q.y)) - vec2(0.5, 0.0); float r = length(c); m = bandOf(r, 0.4, 0.5); }   // scales
+  else if (id == 7) { vec2 cell = floor(q * 0.7); vec2 f = fract(q * 0.7); float k = patH(cell);
+    if (k > 0.45) m = rAtlas(floor(patH(cell + 3.1) * 7.0), (f - 0.5) * 1.35 + 0.5); }                                  // a field of glyphs
+  else if (id == 8) { float a = atan(h - 1.5, arc); m = smoothstep(0.82, 0.95, abs(sin(a * 14.0))) * (1.0 - smoothstep(0.3, 1.2, 1.5 - h)) * step(h, 1.48); }   // a sunburst from the shoulders
+  return clamp(m, 0.0, 1.0) * uPat.z;
+}
 // a running stitch along a line: dashes of thread
 float stitch(float d, float along) { return (1.0 - smoothstep(0.0012, 0.0026, abs(d))) * step(0.35, fract(along / 0.011)); }
 // the thread here: eGold (gold thread), eRune (rune thread, colour eCol, glow eGlow), eDark (the medallion's ground)
-float eGold, eRune, eGlow, eDark; vec3 eCol;
+float eGold, eRune, eGlow, eDark, ePat; vec3 eCol;
 void embroider() {
   float gold = 0.0, rune = 0.0; vec3 rc = vec3(0.0); float glow = 0.0, dark = 0.0;
   float arc = vRune.x, h = vRune.y, ed = vRune.z, hem = vRune.w;
@@ -182,6 +202,7 @@ void embroider() {
     // a dark ground inside the ring, so the rune reads on any dye
     dark = max(dark, 1.0 - smoothstep(0.37, 0.39, length(q - 0.5)));
   }
+  ePat = uPart < 0.5 ? clothPattern(arc, h) * (1.0 - clamp(gold + rune + dark, 0.0, 1.0)) : 0.0;
   eGold = clamp(gold, 0.0, 1.0); eRune = clamp(rune, 0.0, 1.0); eCol = rune > 0.0 ? rc / max(rune, 1e-3) : vec3(1.0); eGlow = glow; eDark = dark;
 }
 `;
@@ -212,6 +233,7 @@ export class Runes {
       uSlot: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uSlotCol: { value: [0, 1, 2].map(() => new THREE.Vector4()) },
       uChain: { value: new THREE.Vector4() }, uChainCol: { value: [0, 1, 2].map(() => new THREE.Vector4()) },
       uBand: { value: new THREE.Vector4(-1, -1, 0.012, 0.062) },
+      uPat: { value: new THREE.Vector4(0, 0.12, 0, 0) }, uPatCol: { value: new THREE.Color(0.8, 0.6, 0.25) },
     });
     const patch = (mat, U) => {
       if (patched.has(mat)) return patched.get(mat);
@@ -224,6 +246,7 @@ export class Runes {
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${EMBROIDER_FS}`)
           .replace('#include <color_fragment>', `#include <color_fragment>
             embroider();
+            diffuseColor.rgb = mix(diffuseColor.rgb, uPatCol, ePat * 0.92);
             diffuseColor.rgb *= 1.0 - 0.6 * eDark;
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.42, 0.13), eGold * 0.92);
             diffuseColor.rgb = mix(diffuseColor.rgb, eCol * 0.55, eRune);`)
