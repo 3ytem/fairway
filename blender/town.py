@@ -821,8 +821,10 @@ def square(hx=21.0, hz=19.0):
 
 # ================================================================ interiors
 INT = {}
+WINS = []   # the last room's windows (game frame: centre x, y, z; inward normal; width, height) - for the sunbeams
 def room_shell(P, w, d, h, plaster, floor_mat, windows):
     """a closed room: floor, walls with timber framing and fogged daylight windows, a beamed ceiling"""
+    WINS.clear()
     ps = [box(f'{P}_Floor', (0, 0, -0.05), (w + 0.6, d + 0.6, 0.1), floor_mat, 0.0, uv=0.45), box(f'{P}_Ceiling', (0, 0, h + 0.05), (w + 0.6, d + 0.6, 0.1), M['timber_lt'], 0.0)]
     for (side, F, L) in (('S', Face((w / 2, -d / 2, 0), (-1, 0, 0), (0, 1, 0)), w), ('N', Face((-w / 2, d / 2, 0), (1, 0, 0), (0, -1, 0)), w),
                          ('W', Face((-w / 2, -d / 2, 0), (0, 1, 0), (1, 0, 0)), d), ('E', Face((w / 2, d / 2, 0), (0, -1, 0), (-1, 0, 0)), d)):
@@ -836,6 +838,8 @@ def room_shell(P, w, d, h, plaster, floor_mat, windows):
         for (ws, a, z, ww, hh) in windows:
             if ws == side:
                 ps += window(f'{P}_IW{side}', F, a, z, ww, hh, None, False, glass=M['glass_in'])
+                c = F.p(a, z + hh / 2, 0.0)
+                WINS.append([round(c.x, 3), round(c.z, 3), round(-c.y, 3), round(F.n.x, 3), round(F.n.z, 3), round(-F.n.y, 3), ww, hh])
     for k in range(int(w / 1.3) + 1):
         x = -w / 2 + 0.4 + k * (w - 0.8) / int(w / 1.3)
         ps.append(box(f'{P}_CBeam{k}', (x, 0, h - 0.11), (0.2, d, 0.22), M['timber'], 0.01))
@@ -932,7 +936,7 @@ def int_home():
               'furn': [[-0.6, 0.2, 0.9], [0.4, 0.2, 0.9], [-1.6, 0.2, 0.9], [-0.6, 0.85, 0.3], [-0.6, -0.45, 0.3], [1.6, -(d / 2 - 0.6), 1.2],
                        [-w / 2 + 0.35, 1.2, 0.5], [-w / 2 + 0.35, 2.0, 0.5], [w / 2 - 0.6, -(d / 2 - 0.6), 0.6], [w / 2 - 1.3, -(d / 2 - 1.2), 0.6],
                        [2.9, -1.4, 0.35], [-3.1, -(d / 2 - 0.6), 0.5], [-2.2, -(d / 2 - 0.6), 0.5], [-1.3, -(d / 2 - 0.6), 0.5]],
-              'lights': [[-0.6, h - 1.0, 0.2, 6], [1.6, 0.6, -(d / 2 - 0.8), 5, 'fire']]}
+              'lights': [[-0.6, h - 1.0, 0.2, 6], [1.6, 0.6, -(d / 2 - 0.8), 5, 'fire']], 'windows': [list(x) for x in WINS]}
 
 def int_tavern():
     P = 'Int_Tavern'; w, d, h = 11.5, 7.5, 3.4
@@ -996,7 +1000,64 @@ def int_tavern():
               'furn': [[2.2 - 2.0 + k * 1.0, -(d / 2 - 1.6), 0.45] for k in range(5)] + [[-3.6, 1.6, 1.2], [-1.4, 2.0, 1.2], [-3.6, -1.2, 1.2]] +
                       [[3.2 + k * 0.9 - 1.35, 1.6, 0.75] for k in range(4)] + [[-w / 2 + 0.5, 0.0, 1.1], [-2.4, 0.0, 0.2], [0.4, 0.6, 0.2]] +
                       [[w / 2 - 0.5, -(1.2 + k * 0.7), 0.35] for k in range(3)],
-              'lights': [[-1.5, h - 1.2, 0.3, 7], [3.0, h - 1.0, 1.6, 5], [-w / 2 + 0.6, 0.6, 0.0, 6, 'fire']]}
+              'lights': [[-1.5, h - 1.2, 0.3, 7], [3.0, h - 1.0, 1.6, 5], [-w / 2 + 0.6, 0.6, 0.0, 6, 'fire']], 'windows': [list(x) for x in WINS]}
+
+def int_post():
+    """the parcel house: a counter with scales and a ledger, a wall of pigeonholes with parcels tagged with the
+    waystones' glyphs, sacks and crates waiting to go out, a great map of the land on the wall, lanterns"""
+    P = 'Int_Post'; w, d, h = 8.5, 6.5, 3.2
+    wins = [('S', 2.2, 0.9, 1.2, 1.4), ('S', 6.4, 0.9, 1.0, 1.3), ('E', 3.2, 1.0, 1.0, 1.3), ('W', 1.6, 1.1, 0.8, 1.1)]
+    ps = room_shell(P, w, d, h, M['pl_cream'], M['floor'], wins)
+    D = Face((w / 2, -d / 2, 0), (-1, 0, 0), (0, 1, 0))
+    ps.append(box(f'{P}_Door', D.p(4.25, 1.05, 0.03), (1.1, 0.06, 2.1), M['door'], 0.01))
+    for s_ in (-1, 1): ps.append(beam(f'{P}_DoorJ{s_}', D.p(4.25 + s_ * 0.62, 0, 0.0), D.p(4.25 + s_ * 0.62, 2.2, 0.0), 0.12, 0.1, D.n, M['timber']))
+    ps.append(beam(f'{P}_DoorH', D.p(3.55, 2.2, 0.0), D.p(4.95, 2.2, 0.0), 0.14, 0.1, D.n, M['timber']))
+    # the counter across the back, a brass scale and a ledger on it
+    cy = d / 2 - 1.7
+    ps.append(box(f'{P}_Counter', (0.0, cy, 0.52), (5.0, 0.7, 1.04), M['timber_lt'], 0.03))
+    ps.append(box(f'{P}_CounterTop', (0.0, cy, 1.08), (5.2, 0.85, 0.08), M['timber'], 0.02))
+    for k in range(5): ps.append(box(f'{P}_CPanel{k}', (-2.0 + k, cy - 0.36, 0.52), (0.8, 0.02, 0.8), M['timber'], 0.01))
+    ps.append(cyl(f'{P}_ScaleBase', (-1.4, cy, 1.15), 0.12, 0.06, M['brass'], 12)); ps.append(cyl(f'{P}_ScalePost', (-1.4, cy, 1.4), 0.02, 0.5, M['brass'], 6))
+    ps.append(box(f'{P}_ScaleBeam', (-1.4, cy, 1.64), (0.6, 0.03, 0.03), M['brass'], 0.0))
+    for s_ in (-1, 1): ps.append(cyl(f'{P}_ScalePan{s_}', (-1.4 + s_ * 0.28, cy, 1.38), 0.12, 0.02, M['brass'], 12)); ps.append(cyl(f'{P}_ScaleCord{s_}', (-1.4 + s_ * 0.28, cy, 1.51), 0.006, 0.25, M['iron'], 4))
+    ps.append(box(f'{P}_ScaleParcel', (-1.68, cy, 1.48), (0.2, 0.16, 0.18), M['cloth2'], 0.01))
+    ps.append(box(f'{P}_Ledger', (0.4, cy, 1.14), (0.5, 0.36, 0.04), M['banner'], 0.005)); ps.append(box(f'{P}_LedgerPg', (0.4, cy, 1.165), (0.46, 0.32, 0.012), M['crock'], 0.0))
+    ps.append(cyl(f'{P}_Ink', (0.8, cy + 0.1, 1.17), 0.04, 0.07, M['dark'], 8)); ps.append(cyl(f'{P}_Quill', (0.82, cy + 0.1, 1.28), 0.006, 0.22, M['crock'], 4))
+    ps.append(cyl(f'{P}_Bell', (1.6, cy, 1.18), 0.07, 0.08, M['brass'], 10, r2=0.03))
+    # the pigeonholes behind the counter: a timber grid, parcels and rolled letters in the cubbies, glyph tags
+    gx0, gw, rows, cols = -2.3, 4.6, 5, 8
+    ps.append(box(f'{P}_PHBack', (0.0, d / 2 - 0.1, 1.7), (gw + 0.2, 0.06, 2.4), M['timber'], 0.0))
+    for r in range(rows + 1): ps.append(box(f'{P}_PHRow{r}', (0.0, d / 2 - 0.32, 0.55 + r * 0.46), (gw + 0.1, 0.5, 0.04), M['timber_lt'], 0.0))
+    for c in range(cols + 1): ps.append(box(f'{P}_PHCol{c}', (gx0 + c * gw / cols, d / 2 - 0.32, 1.7), (0.04, 0.5, 2.34), M['timber_lt'], 0.0))
+    rnd = random.Random(5)
+    for r in range(rows):
+        for c in range(cols):
+            x = gx0 + (c + 0.5) * gw / cols; z = 0.57 + r * 0.46
+            kind = rnd.random()
+            if kind < 0.45: ps.append(box(f'{P}_Pc{r}{c}', (x, d / 2 - 0.34, z + 0.12), (0.4, 0.36, 0.22 + 0.1 * rnd.random()), M['cloth2'], 0.01))
+            elif kind < 0.75:
+                for q in range(3): ps.append(cyl(f'{P}_Scroll{r}{c}{q}', (x - 0.12 + q * 0.12, d / 2 - 0.34, z + 0.06), 0.045, 0.4, M['crock'], 8, axis='Y'))
+            if kind < 0.75: ps.append(box(f'{P}_Tag{r}{c}', (x, d / 2 - 0.58, z + 0.1), (0.1, 0.01, 0.1), M['banner'], 0.0))
+    # sacks of letters and crates waiting by the door, a handcart
+    for k in range(4): ps.append(sphere(f'{P}_Sack{k}', (-w / 2 + 0.6 + (k % 2) * 0.55, -d / 2 + 0.8 + (k // 2) * 0.55, 0.3), 0.28, M['straw'], (1, 0.9, 1.15)))
+    for k, (x, y, z, sz) in enumerate(((w / 2 - 0.6, -0.6, 0.3, 0.6), (w / 2 - 0.6, 0.15, 0.3, 0.6), (w / 2 - 0.6, -0.25, 0.85, 0.5), (w / 2 - 1.3, -0.4, 0.25, 0.5))):
+        ps.append(box(f'{P}_Crate{k}', (x, y, z), (sz, sz, sz), M['timber_lt'], 0.02))
+        ps.append(box(f'{P}_CrateBand{k}', (x, y, z), (sz + 0.01, sz * 0.2, sz + 0.01), M['timber'], 0.0))
+    # a map of the land on the west wall
+    ps.append(box(f'{P}_MapBoard', (-w / 2 + 0.06, 0.5, 1.75), (0.04, 2.4, 1.5), M['timber'], 0.01))
+    ps.append(box(f'{P}_Map', (-w / 2 + 0.09, 0.5, 1.75), (0.02, 2.2, 1.3), M['straw'], 0.0))
+    for k in range(7): ps.append(box(f'{P}_MapMark{k}', (-w / 2 + 0.105, -0.4 + rnd.random() * 1.8, 1.25 + rnd.random() * 1.0), (0.01, 0.07, 0.07), M['banner'], 0.0))
+    ps.append(tube(f'{P}_MapRoute', [V((-w / 2 + 0.105, -0.3 + k * 0.28, 1.4 + 0.3 * math.sin(k * 1.3))) for k in range(8)], 0.012, M['banner']))
+    # a bench under the window, a rug, lamps
+    ps += bench(P, (-1.8, -d / 2 + 0.6), 2.0)
+    ps.append(box(f'{P}_Rug', (0.0, -0.4, 0.01), (3.4, 2.4, 0.015), M['cloth'], 0.0)); ps.append(box(f'{P}_RugIn', (0.0, -0.4, 0.02), (2.8, 1.8, 0.01), M['cloth2'], 0.0))
+    ps += lamp(P, (-1.2, cy - 0.6, h - 0.2), 0.6) + lamp(P, (1.6, -0.8, h - 0.2), 0.5)
+    join(ps, P)
+    INT[P] = {'half': [w / 2, d / 2], 'ceil': h, 'spawn': [round(w / 2 - 4.25, 3), 0.0, round(d / 2 - 2.0, 3)], 'spawnYaw': math.pi,
+              'exit': [round(w / 2 - 4.25, 3), 0, round(d / 2 - 0.3, 3)],
+              'furn': [[-2.5 + k * 1.0, -cy, 0.5] for k in range(6)] + [[-w / 2 + 0.6, d / 2 - 0.8, 0.45], [-w / 2 + 1.15, d / 2 - 0.8, 0.45], [-w / 2 + 0.6, d / 2 - 1.35, 0.45],
+                       [w / 2 - 0.6, 0.6, 0.4], [w / 2 - 0.6, -0.15, 0.4], [w / 2 - 1.3, 0.4, 0.35], [-1.8, d / 2 - 0.6, 0.3]],
+              'lights': [[-1.2, h - 1.2, -(cy - 0.6), 6], [1.6, h - 1.0, 0.8, 5]], 'windows': [list(x) for x in WINS]}
 
 # ---------------------------------------------------------------- build
 townhouse('Town_House', M['pl_cream'], M['sh_green'], 'pretzel')
@@ -1009,7 +1070,7 @@ clocktower(); wall_segment(); wall_tower(); gatehouse(); stall('Town_Stall', M['
 tavern('Town_Tavern', M['pl_ochre'], M['sh_red'])
 turret('Town_Turret', M['pl_cream'], M['sh_blue'])
 well(); fountain()
-int_home(); int_tavern()
+int_home(); int_tavern(); int_post()
 print('TOWN', [o.name for o in COLL.objects], 'faces', sum(len(o.data.polygons) for o in COLL.objects))
 if 'render' in ARGS:
     for eng in ('BLENDER_EEVEE_NEXT', 'BLENDER_EEVEE', 'CYCLES'):
@@ -1051,5 +1112,6 @@ if 'export' in ARGS:
     for o in COLL.objects: o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_yup=True, export_apply=False,
                               export_animations=False, export_lights=False, export_cameras=False, export_image_format='AUTO')
+    FOOT['Town_House_C']['interior'] = 'Int_Post'      # the rose house with blue shutters is the parcel house
     with open(OUT.replace('.glb', '.json'), 'w') as f: json.dump({'houses': FOOT, 'interiors': INT}, f)
     print('EXPORTED', OUT, round(os.path.getsize(OUT) / 1e6, 2), 'MB')

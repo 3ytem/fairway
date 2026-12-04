@@ -289,6 +289,67 @@ export async function makeTown(asset, scene, world) {
     fi.computeBoundingSphere(); group.add(fi);
     for (const g of ropes) group.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1 })));
   }
+  // ---- sunbeams (interiors): shaft and floor-pool materials shared by every window, dimmed by night
+  const beamU = { uK: { value: 1 }, uT: { value: 0 } };
+  const shaftMat = new THREE.ShaderMaterial({
+    uniforms: beamU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    vertexShader: 'attribute vec2 aE; varying vec2 vE; varying float vLen; varying vec3 vW; void main(){ vE = aE; vLen = uv.y; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `uniform float uK; uniform float uT; varying vec2 vE; varying float vLen; varying vec3 vW;
+      float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main(){
+        float edge = smoothstep(0.0, 0.35, vE.x) * smoothstep(1.0, 0.65, vE.x) * smoothstep(0.0, 0.3, vE.y) * smoothstep(1.0, 0.7, vE.y);
+        float along = smoothstep(0.0, 0.08, vLen) * (1.0 - vLen * 0.55);
+        float shimmer = 0.85 + 0.15 * sin(uT * 0.7 + vW.x * 1.3 + vW.z * 0.9);
+        gl_FragColor = vec4(vec3(1.0, 0.82, 0.55) * 0.16 * edge * along * shimmer * uK, 1.0); }`,
+  });
+  // the pool: soft-edged, crossed by the shadows of the glazing bars (two by three panes)
+  const poolMat = new THREE.ShaderMaterial({
+    uniforms: beamU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float uK; varying vec2 vUv;
+      void main(){ vec2 q = abs(vUv - 0.5) * 2.0; float soft = (1.0 - smoothstep(0.55, 1.0, q.x)) * (1.0 - smoothstep(0.5, 1.0, q.y));
+        vec2 g = abs(fract(vec2(vUv.x * 2.0, vUv.y * 3.0)) - 0.5); float bars = smoothstep(0.42, 0.47, max(g.x, g.y) * 1.0);
+        gl_FragColor = vec4(vec3(1.0, 0.78, 0.5) * 0.32 * soft * (1.0 - 0.75 * bars) * uK, 1.0); }`,
+  });
+  const moteMat = new THREE.ShaderMaterial({
+    uniforms: beamU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `uniform float uT; attribute float aSeed; varying float vA;
+      void main(){ vec3 p = position + vec3(sin(uT * 0.21 + aSeed * 7.0) * 0.18, sin(uT * 0.13 + aSeed * 3.0) * 0.25, cos(uT * 0.17 + aSeed * 5.0) * 0.18);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = 3.0 * (2.5 / max(-mv.z, 0.5));
+        vA = 0.5 + 0.5 * sin(uT * (0.6 + aSeed) + aSeed * 30.0); }`,
+    fragmentShader: 'uniform float uK; varying float vA; void main(){ vec2 q = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.0, length(q)); gl_FragColor = vec4(vec3(1.0, 0.86, 0.6) * a * vA * 0.9 * uK, 1.0); }',
+  });
+  function addSunbeam(ob, W) {
+    const c = new THREE.Vector3(W[0], W[1], W[2]), n = new THREE.Vector3(W[3], W[4], W[5]).normalize(), ww = W[6], hh = W[7];
+    const side = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), n).normalize();
+    const dir = n.clone().multiplyScalar(0.62).add(new THREE.Vector3(0, -0.72, 0)).addScaledVector(side, 0.22).normalize();
+    const L = (c.y + hh * 0.5) / -dir.y;
+    // the window's rectangle, and the same pushed along the light to the floor: four faces
+    const corner = (u, v) => c.clone().addScaledVector(side, (u - 0.5) * ww).add(new THREE.Vector3(0, (v - 0.5) * hh, 0)).addScaledVector(n, 0.03);
+    const pos = [], uv = [], e = [], idx = [];
+    const ring = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    for (let f = 0; f < 4; f++) {
+      const [u0, v0] = ring[f], [u1, v1] = ring[(f + 1) % 4], base = pos.length / 3;
+      for (const [u, v, t] of [[u0, v0, 0], [u1, v1, 0], [u1, v1, 1], [u0, v0, 1]]) {
+        const p = corner(u, v).addScaledVector(dir, L * t);
+        if (t === 1) p.y = Math.max(p.y, 0.02);
+        pos.push(p.x, p.y, p.z); uv.push(0, t); e.push(u, v);
+      }
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aE', new THREE.Float32BufferAttribute(e, 2)); g.setIndex(idx);
+    const shaft = new THREE.Mesh(g, shaftMat); shaft.renderOrder = 26; shaft.frustumCulled = false; ob.add(shaft);
+    // the pool of light where it lands
+    const end = c.clone().addScaledVector(dir, (c.y) / -dir.y); end.y = 0.025;
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(ww * 1.05, hh * 1.25 / Math.max(0.5, -dir.y) * 0.75), poolMat);
+    pool.rotation.x = -Math.PI / 2; pool.rotation.z = Math.atan2(side.x, side.z); pool.position.copy(end); ob.add(pool);
+    // dust motes, drifting in the shaft
+    const N = 70, mp = new Float32Array(N * 3), sd = new Float32Array(N);
+    for (let i = 0; i < N; i++) { const p = corner(Math.random(), Math.random()).addScaledVector(dir, L * Math.random() * 0.9); mp.set([p.x, p.y, p.z], i * 3); sd[i] = Math.random(); }
+    const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(mp, 3)); mg.setAttribute('aSeed', new THREE.BufferAttribute(sd, 1));
+    const motes = new THREE.Points(mg, moteMat); motes.frustumCulled = false; motes.renderOrder = 27; ob.add(motes);
+  }
   // ---- the interiors, side by side up in the sky over the town
   const rooms = {};
   let ix = cx - 30;
@@ -297,6 +358,8 @@ export async function makeTown(asset, scene, world) {
     const ob = s0.clone(true); ob.position.set(ix + R.half[0], INT_Y, cz); inner.add(ob);
     rooms[nm] = { name: nm, R, ob, x: ix + R.half[0], y: INT_Y, z: cz };
     ix += R.half[0] * 2 + 12;
+    // sunlight through each window: a slanting shaft of warm light, a pool of it on the floor, dust drifting in it
+    for (const W of R.windows || []) addSunbeam(ob, W);
   }
   inner.visible = false;
   const lamp = new THREE.PointLight(0xffb36b, 0, 11, 2), hearth = new THREE.PointLight(0xff7a2a, 0, 8, 2);
@@ -432,6 +495,8 @@ export async function makeTown(asset, scene, world) {
       for (const m of winIn) m.emissiveIntensity = 0.15 + 1.0 * (1 - glow);
       for (const m of lampMats) m.emissiveIntensity = room ? 1.8 : 0.15 + 2.2 * glow;
       lamp.intensity = room ? 16 : 0;
+      // the sunbeams: by day full, at dusk fading, none at night
+      beamU.uT.value = t; beamU.uK.value = 1 - glow;
       hearth.intensity = room ? 10 * fl : 0;
       // doors ease toward where they are wanted (opening quick, closing slower)
       for (const h of things) if (h.S.leaf && Math.abs(h.want - h.open) > 1e-3) {
