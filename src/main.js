@@ -23,6 +23,7 @@ import { Tailor } from './ui/tailor.js';
 import { makeWeapons } from './player/weapons.js';
 import { makeMagic } from './magic/magic.js';
 import { Spellbook } from './ui/spellbook.js';
+import { makeDelivery } from './world/delivery.js';
 import { SandKick } from './world/sandkick.js';
 import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
@@ -67,7 +68,7 @@ const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
 let world, post, clouds, reflection, airship;
-let walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null, magic = null, book = null;
+let walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null, magic = null, book = null, delivery = null;
 // inside a room the outside world is not drawn at all (the room is closed, and far away from it)
 const hiddenOut = [];
 function setWorldHidden(on) {
@@ -183,6 +184,15 @@ async function start() {
     });
   } catch (e) { console.warn('magic', e); }
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  // parcels to carry between the waystones (src/world/delivery.js); each one delivered feeds the scarf and the staff
+  try {
+    delivery = makeDelivery(scene, world, hero, { audio, score: { wonder: () => audio.score?.wonder() }, fx: magic?.fx });
+    const reward = (n) => {
+      if (magic) magic.maxMana = 100 + Math.min(100, n * 10);
+      for (const m of hero.matsByName?.M_Scarf || []) { m.emissive = new THREE.Color(1.0, 0.62, 0.18); m.emissiveIntensity = Math.min(0.7, n * 0.07); }
+    };
+    delivery.onDeliver = reward; reward(delivery.count);
+  } catch (e) { console.warn('delivery', e); }
   reflHidden = [...world.noReflect, world.town?.group, world.town?.inner, world.worms?.body, world.worms?.head, world.worms?.sand].filter(Boolean);
   cam.collideHook = (f, p) => { airship?.cameraClip(f, p); world.town?.cameraClip(f, p); };
   scene.add(hero.root);
@@ -250,7 +260,7 @@ async function start() {
   const wind = new THREE.Vector3(1.4, 0, 0.5);
   const flags = { clouds: true, reflections: true };
   renderer.info.autoReset = false;
-  window.__fw = { ctl, cam, world, hero, get doorT() { return doorT; }, get weapons() { return weapons; }, get magic() { return magic; }, get book() { return book; }, audio, camera, post, clouds, reflection, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
+  window.__fw = { ctl, cam, world, hero, get doorT() { return doorT; }, get weapons() { return weapons; }, get magic() { return magic; }, get book() { return book; }, get delivery() { return delivery; }, audio, camera, post, clouds, reflection, renderer, scene, sun, flags, dayNight, mode: () => mode, ladder: () => ladder, mapCanvas: () => mapScroll?.canvas, get mapScroll() { return mapScroll; } };
   editor = new TerrainEditor({ world, camera, scene, cam, canvas });
   const dbg = createDebug({ world, ctl, cam, renderer, post, hero, flags, atm: atmUniforms(), dayNight, editor });
   dbgRef = dbg; window.__fw.editor = editor; window.__fw.dbg = dbg;
@@ -297,6 +307,7 @@ async function start() {
       const onFoot = mode === 'walk' && ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z) < 3;
       const hit = world.scorpions.update(dt, ctl, onFoot);
       if (hit && !dbg.fly && !magic?.absorb()) {
+        delivery?.drop(ctl);                        // the parcel is knocked out of his arms
         // thrown by a claw or the sting
         const sk = 1 - 0.65 * (hero.runes?.mods.stone || 0);   // the stone rune keeps your feet
         ctl.vel.x += hit.dir.x * 7.5 * hit.force * sk; ctl.vel.z += hit.dir.z * 7.5 * hit.force * sk; ctl.vel.y = 4.2 * hit.force * sk;
@@ -403,6 +414,8 @@ async function start() {
     if (stand && !stand.dye && stand.name !== hero.cloak) canDo = 'cloak';
     if (stand?.dye && hero.cloak !== 'none' && hero.dyes[hero.cloak] !== stand.name) canDo = 'dye';
     // a door in the town: F goes in (or, inside, back out)
+    const dl = !canDo && mode === 'walk' && ctl.grounded && !doorT ? delivery?.near(ctl.pos) : null;
+    if (dl) canDo = 'parcel_' + dl.kind;
     const door = !canDo && mode === 'walk' && ctl.grounded && !doorT ? world.town?.near(ctl.pos) : null;
     if (door) canDo = door.kind;
     if (walkTo || doorT) canDo = null;
@@ -412,13 +425,16 @@ async function start() {
     else if (input.hit('KeyF') && canDo === 'cloak') { hero.playOne('land', 0.7, 0.9); audio.shot('cloth', { vol: 0.7 }); const nm = stand.name; setTimeout(() => hero.setCloak(nm), 260); }
     // R draws the weapon or puts it away; the left mouse button strikes
     if (weapons && mode === 'walk' && !mapScroll?.busy && !doorT && !tailor?.open) {
-      if (input.hit('KeyR')) weapons.toggleDraw();
-      if (input.hit('Mouse0') && input.locked) weapons.attack();
+      if (input.hit('KeyR') && !delivery?.carrying) weapons.toggleDraw();
+      if (input.hit('Mouse0') && input.locked && !delivery?.carrying) weapons.attack();
     }
     // H: hood up / down (on a cloak that has one)
     if (input.hit('KeyH') && mode === 'walk' && !mapScroll?.busy && !doorT && hero.toggleHood()) audio.shot('cloth', { vol: 0.6, rate: 1.1 });
     else if (input.hit('KeyF') && canDo === 'weapon') { const r = rackAt; walkTo = { at: () => r.spot, yaw: () => Math.PI, done: () => { hero.playOne('land', 0.5, 0.6); weapons.take(r.name); if (weapons.held) showToast(weapons.spec[weapons.held].name + ' - R to draw, click to strike', 4); } }; }
     else if (input.hit('KeyF') && canDo === 'tailor') { const T = tailorStall; walkTo = { at: () => new THREE.Vector3(T.x, T.y, T.z + T.hz + 0.7), yaw: () => Math.PI, done: () => tailor.show() }; }
+    else if (input.hit('KeyF') && canDo === 'parcel_take') { if (weapons?.drawn) weapons.toggleDraw(); hero.playOne('land', 0.4, 0.7); delivery.take(dl.post); }
+    else if (input.hit('KeyF') && canDo === 'parcel_pickup') { hero.playOne('land', 0.6, 0.8); delivery.pickUp(); }
+    else if (input.hit('KeyF') && canDo === 'parcel_give') { const P = dl.post; walkTo = { at: () => P.front, yaw: () => Math.atan2(P.x - P.front.x, P.z - P.front.z), done: () => { hero.playOne('land', 0.5, 0.7); delivery.give(P); } }; }
     else if (input.hit('KeyF') && (canDo === 'enter' || canDo === 'exit')) {
       const go = () => { doorT = { t: 0, kind: canDo === 'enter' ? 'enter' : 'exit', house: door.house }; audio.shot('gear', { vol: 0.35, rate: 0.6 }); };
       if (canDo === 'enter') { const s = door.spot; walkTo = { at: () => s, yaw: () => s.yaw, done: go }; }
@@ -504,7 +520,8 @@ async function start() {
       world.interact.splash(bx, bz, 0.5, 0.018 * Math.min(ctl.speed, 3));
     }
     weapons?.update(dt, ctl, world.scorpions, (n, heavy) => { if (n) cam.shake = Math.max(cam.shake, heavy ? 0.9 : 0.5); });
-    magic?.update(dt, input, mode === 'walk' && input.locked && !mapScroll?.busy && !tailor?.open && !book?.open && !doorT && !world.town?.inside);
+    magic?.update(dt, input, mode === 'walk' && input.locked && !mapScroll?.busy && !tailor?.open && !book?.open && !doorT && !world.town?.inside && !delivery?.carrying);
+    delivery?.update(dt, ctl, camera);
     book?.update();
     // the score: where you are and what is happening
     if (audio.score) {
