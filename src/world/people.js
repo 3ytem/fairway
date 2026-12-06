@@ -52,6 +52,7 @@ function figure(rnd, pal) {
 }
 
 export function makePeople(scene, world, opts = {}) {
+  const GEN = ['villager_hat', 'villager_veil', 'villager_hood'].map((n) => world.gen?.[n]).filter(Boolean);
   let seed = 9173; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
   const lampMat = new THREE.MeshStandardMaterial({ color: 0xffe0a0, emissive: 0xffa040, emissiveIntensity: 2.0 });
@@ -60,7 +61,10 @@ export function makePeople(scene, world, opts = {}) {
   // homes: settlements and how many live there (homes on a moving thing carry its parent)
   const add = (home, n, pal, parent = null, radius = 22) => {
     for (let k = 0; k < n; k++) {
-      const mesh = new THREE.Mesh(figure(rnd, PALETTES[pal]), mat);
+      // a generated figure (three kinds, a little taller or shorter) when they exist, else the built one
+      let mesh;
+      if (GEN.length) { const T = GEN[Math.floor(rnd() * GEN.length)]; mesh = new THREE.Mesh(T.geo, T.mat); mesh.scale.setScalar((1.72 + rnd() * 0.2) / T.H); }
+      else mesh = new THREE.Mesh(figure(rnd, PALETTES[pal]), mat);
       mesh.castShadow = true;
       const lamp = rnd() < 0.55 ? new THREE.Mesh(lampGeo, lampMat) : null;
       if (lamp) { lamp.position.set(0.32, 1.02, 0.18); mesh.add(lamp); }

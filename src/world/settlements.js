@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { genInstances } from './genmodels.js';
 
 // The settlements outside Vaelhaven, each built the way its region builds (docs/LORE.md):
 //   Hoarfast (the Pale Teeth)    turf-roofed stone longhouses half sunk in the snow, masks hung over the doors
@@ -30,7 +31,7 @@ const cone = (r, h, c, seg = 8) => { const g = new THREE.ConeGeometry(r, h, seg)
 const dome = (r, c, seg = 10) => paint(new THREE.SphereGeometry(r, seg, 6, 0, TAU, 0, Math.PI / 2), c);
 const rope = (a, b, sag, r, c) => { const pts = []; for (let k = 0; k <= 10; k++) { const u = k / 10; pts.push(a.clone().lerp(b, u).add(new V3(0, -sag * 4 * u * (1 - u), 0))); } return paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, r, 4), c); };
 
-export function makeSettlements(scene, world) {
+export function makeSettlements(scene, world, gen = {}) {
   const G = (x, z) => world.groundHeight(x, z), D = world.D;
   const slopeAt = (x, z) => { const e = 2; return Math.hypot(G(x + e, z) - G(x - e, z), G(x, z + e) - G(x, z - e)) / (2 * e); };
   let seed = 77; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -40,26 +41,40 @@ export function makeSettlements(scene, world) {
     return null;
   };
   const build = (name, center, makeFn) => {
-    const geos = [], glow = [], solids = [];
-    makeFn(geos, glow, solids);
-    if (!geos.length) return;
-    const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, flatShading: true }));
-    m.castShadow = m.receiveShadow = true; scene.add(m);
+    const geos = [], glow = [], solids = [], models = {};
+    makeFn(geos, glow, solids, models);
+    const gm = Object.entries(models).map(([n, list]) => genInstances(gen[n], list)).filter(Boolean);
+    if (!geos.length && !gm.length) return;
+    let m = null;
+    if (geos.length) { m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, flatShading: true })); m.castShadow = m.receiveShadow = true; scene.add(m); }
+    for (const g of gm) scene.add(g);
     let lm = null;
     if (glow.length) { lm = new THREE.Mesh(mergeGeometries(glow), new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xffa548, emissiveIntensity: 1.2, flatShading: true })); scene.add(lm); }
     out.push({ name, x: center[0], z: center[1], mesh: m, lamps: lm, solids });
   };
   const Z = world.meta.zones || {};
+  // a generated model placed at (x, y, z), turned to yaw and scaled to a height (or a footprint length)
+  const place = (models, name, x, y, z, yaw, { h, len } = {}) => {
+    const T = gen[name]; if (!T) return false;
+    const s = h ? h / T.H : len ? len / Math.max(T.size[0], T.size[1]) : 1;
+    (models[name] || (models[name] = [])).push([x, y, z, yaw, s]); return s;
+  };
   const lampAt = (glow, x, y, z, s = 0.22) => glow.push(paint(put(new THREE.OctahedronGeometry(s), x, y, z), '#ffffff'));
   const win = (glow, x, y, z, yaw, w = 0.5, h = 0.6) => glow.push(paint(put(new THREE.BoxGeometry(w, h, 0.06), x, y, z, yaw), '#ffffff'));
 
   // ---- Hoarfast: longhouses on the snow
   if (Z.north) {
     const c = flatNear(Z.north[0], Z.north[1], 500, (x, z) => (D.soft?.(x, z) || 0) > 0.5) || Z.north;
-    build('Hoarfast', c, (geos, glow, solids) => {
+    build('Hoarfast', c, (geos, glow, solids, models) => {
       for (let k = 0; k < 7; k++) {
         const p = flatNear(c[0], c[1], 55); if (!p) continue;
         const yaw = rnd() * TAU, L = 12 + rnd() * 6, Wd = 6, y = G(...p) - 0.6;          // half sunk in the drifts
+        if (place(models, 'longhouse', p[0], y - 0.3, p[1], yaw, { len: L + 1 })) {
+          const f = new V3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(L / 2 + 0.6);
+          lampAt(glow, p[0] + f.x + Math.cos(yaw) * 1.3, y + 2.2, p[1] + f.z - Math.sin(yaw) * 1.3);
+          solids.push({ x: p[0], z: p[1], r: Math.max(Wd, L) * 0.45 });
+          continue;
+        }
         geos.push(put(box(Wd, 2.4, L, '#7d7468'), p[0], y, p[1], yaw));                 // dry-stone walls
         geos.push(put(prism(Wd + 1.6, 3.4, L + 1, '#5d6a3a'), p[0], y + 2.4, p[1], yaw)); // turf roof
         geos.push(put(prism(Wd + 1.7, 0.9, L + 1.1, '#eef2f6'), p[0], y + 2.4 + 2.55, p[1], yaw));   // snow on its ridge
@@ -75,11 +90,17 @@ export function makeSettlements(scene, world) {
   // ---- Mothcroft: houses on stilts, rope walks, moth-lanterns
   if (Z.forest) {
     const c = Z.forest;
-    build('Mothcroft', c, (geos, glow, solids) => {
+    build('Mothcroft', c, (geos, glow, solids, models) => {
       const tops = [];
       for (let k = 0; k < 8; k++) {
         const p = flatNear(c[0], c[1], 60); if (!p) continue;
         const g = G(...p), H = 4 + rnd() * 3, yaw = rnd() * TAU, top = g + H;
+        if (place(models, 'stilt_house', p[0], g - 0.3, p[1], yaw, { h: H + 6 })) {
+          for (let m = 0; m < 3; m++) lampAt(glow, p[0] + Math.cos(m * 2.1) * 2.6, top - 0.6 - rnd(), p[1] + Math.sin(m * 2.1) * 2.6, 0.16);
+          tops.push(new V3(p[0], top + 0.3, p[1]));
+          solids.push({ x: p[0], z: p[1], r: 2.4 });
+          continue;
+        }
         for (const [dx, dz] of [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]]) geos.push(put(cyl(0.16, 0.22, H + 0.4, '#4a3420', 6), p[0] + dx, g - 0.4, p[1] + dz));
         geos.push(put(box(5, 0.3, 5, '#6b4a2c'), p[0], top, p[1], yaw));                 // the platform
         geos.push(put(box(3.4, 2.6, 3.4, '#8a6a46'), p[0], top + 0.3, p[1], yaw));       // the cabin
@@ -105,6 +126,8 @@ export function makeSettlements(scene, world) {
       lampAt(glow, c[0], g0 + 22.5, c[1], 0.4);
       for (let k = 0; k < 10; k++) {
         const a = (k / 10) * TAU + rnd() * 0.3, r = 14 + rnd() * 18, x = c[0] + Math.cos(a) * r, z = c[1] + Math.sin(a) * r, y = G(x, z);
+        if (k % 3 === 0 && place(models, 'dome_hut', x, y - 0.1, z, -a - Math.PI / 2, { len: 7 })) { solids.push({ x, z, r: 3.4 }); continue; }
+        if (k % 3 !== 0 && place(models, 'tent', x, y - 0.05, z, -a, { len: 5.5 })) { lampAt(glow, x + Math.cos(-a) * 2.6, y + 1.2, z - Math.sin(-a) * 2.6, 0.14); solids.push({ x, z, r: 2.4 }); continue; }
         if (k % 3 === 0) {
           geos.push(put(cyl(3.2, 3.4, 2.2, '#d8b878', 10), x, y, z)); geos.push(put(dome(3.2, '#e0c890'), x, y + 2.2, z));   // a domed hut
           geos.push(put(box(1.2, 1.7, 0.2, '#5a2a1a'), x + Math.cos(a + Math.PI) * 3.2, y, z + Math.sin(a + Math.PI) * 3.2, -a + Math.PI / 2));
@@ -146,12 +169,14 @@ export function makeSettlements(scene, world) {
   // ---- Frostholm: the bell monastery
   {
     const p = flatNear(-795, 1008, 160);
-    if (p) build('Frostholm', p, (geos, glow, solids) => {
+    if (p) build('Frostholm', p, (geos, glow, solids, models) => {
       const y = G(...p);
+      if (!place(models, 'bell_tower', p[0], y - 0.3, p[1], 0, { h: 20 })) {
       geos.push(put(box(5, 16, 5, '#8a8580'), p[0], y, p[1])); geos.push(put(cone(4.2, 5, '#5a2a2a', 4), p[0], y + 16, p[1], Math.PI / 4));
       geos.push(put(box(5.4, 0.5, 5.4, '#6b6560'), p[0], y + 12, p[1]));
       geos.push(put(cyl(0.9, 1.3, 1.6, '#c99a4a', 10), p[0], y + 12.6, p[1]));            // the bell
-      for (let s = 0; s < 4; s++) win(glow, p[0] + Math.sin(s * Math.PI / 2) * 2.52, y + 9, p[1] + Math.cos(s * Math.PI / 2) * 2.52, s * Math.PI / 2, 0.6, 1.4);
+      }
+      for (let s = 0; s < 4 && !models.bell_tower; s++) win(glow, p[0] + Math.sin(s * Math.PI / 2) * 2.52, y + 9, p[1] + Math.cos(s * Math.PI / 2) * 2.52, s * Math.PI / 2, 0.6, 1.4);
       // the cloister walls round a yard
       for (let s = 0; s < 4; s++) { const a = s * Math.PI / 2; geos.push(put(box(18, 3.5, 1, '#9a948c'), p[0] + Math.sin(a) * 12, y - 0.3, p[1] + Math.cos(a) * 12, a)); }
       solids.push({ x: p[0], z: p[1], r: 3.6 });

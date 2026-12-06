@@ -207,5 +207,16 @@ export async function makeScatter(asset, scene, world, opts = {}) {
       }
     },
     stats() { const o = {}; for (const [k, r] of Object.entries(R)) o[k] = r.meshes.map((m) => m.count); return o; },
+    has(kind) { return !!R[kind]; },
+    height(kind) { return R[kind]?.H || 0; },
+    // an instanced mesh of one kind for something else to own (trees on Ommoth's shell move with it):
+    // list = [[x, y, z, yaw, scale], ...] in the owner's frame; level 0 close up, 1 lighter
+    instanced(kind, list, level = 0) {
+      const r = R[kind]; if (!r || !list.length) return null;
+      const m = new THREE.InstancedMesh(r.geos[Math.min(level, r.geos.length - 1)], r.mat, list.length);
+      list.forEach(([x, y, z, yaw, sc], i) => { Q.setFromAxisAngle(UP, yaw); P.set(x, y, z); SC.setScalar(sc); M4.compose(P, Q, SC); m.setMatrixAt(i, M4); });
+      m.castShadow = m.receiveShadow = true; m.computeBoundingSphere();
+      return m;
+    },
   };
 }

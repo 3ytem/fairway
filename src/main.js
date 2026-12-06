@@ -41,6 +41,7 @@ import { SandKick } from './world/sandkick.js';
 import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
 import { makeScatter } from './world/scatter.js';
+import { loadGen } from './world/genmodels.js';
 import { makeTown } from './world/town.js';
 import { makeCloakStands } from './world/cloakstands.js';
 import { DYES } from './player/character.js';
@@ -233,18 +234,19 @@ async function start() {
   world.town = await makeTown(asset, scene, world).catch((e) => { console.warn('town', e); return null; });
   // the settlements of the other regions, each built its own way; they are places on the map too
   try {
-    world.settlements = makeSettlements(scene, world);
+    world.gen = await loadGen(asset, world, ['longhouse', 'stilt_house', 'tent', 'dome_hut', 'bell_tower', 'horse', 'villager_hat', 'villager_veil', 'villager_hood', 'turtle', 'scorpion', 'bed', 'table_set', 'fireplace', 'cupboard']);
+    world.settlements = makeSettlements(scene, world, world.gen);
     const key = { Hoarfast: 'hoarfast', Mothcroft: 'mothcroft', 'Dusk-of-Sails': 'dusk', Redhollow: 'redhollow', Frostholm: 'frostholm', 'the Drift': 'drift' };
     for (const st of world.settlements.list) world.meta.zones[key[st.name]] = [st.x, st.z];
   } catch (e) { console.warn('settlements', e); }
+  // trees, rocks and sea stacks over the whole map (generated models, models/gen)
+  world.scatter = await makeScatter(asset, scene, world).catch((e) => { console.warn('scatter', e); return null; });
   // the colossus Ommoth with Shellhold on its back (houses from the town's kit)
   try { world.ommoth = makeOmmoth(scene, world, (n) => world.town?.kit(n)); } catch (e) { console.warn('ommoth', e); }
   // the Veiled: people in the settlements (and on Ommoth's back)
   try { world.people = makePeople(scene, world, { ommoth: world.ommoth }); } catch (e) { console.warn('people', e); }
   // horses at the stables, sleds on the high snow
   try { world.mounts = makeMounts(scene, world); } catch (e) { console.warn('mounts', e); }
-  // trees, rocks and sea stacks over the whole map (generated models, models/gen)
-  world.scatter = await makeScatter(asset, scene, world).catch((e) => { console.warn('scatter', e); return null; });
   if (world.town) {
     const zc = world.meta.zones?.cloaks || [-40, -32], st = world.town.kit('Town_Tailor');
     if (st) { const y = world.groundHeight(zc[0] + 14, zc[1] + 2); st.position.set(zc[0] + 14, y, zc[1] + 2); st.rotation.y = 0; scene.add(st); tailorStall = { x: zc[0] + 14, y, z: zc[1] + 2, hx: 2.0, hz: 1.4 }; }

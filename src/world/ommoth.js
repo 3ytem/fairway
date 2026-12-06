@@ -116,16 +116,25 @@ export function makeOmmoth(scene, world, kit) {
   const lamp = new THREE.Mesh(new THREE.OctahedronGeometry(1.4), lampM); lamp.position.y = 15.5; tower.add(lamp);
   houses.push({ x: 0, z: 6, r: 1.8 });
   const leaves = new THREE.MeshStandardMaterial({ color: 0x3e6a2a, roughness: 0.9, flatShading: true });
+  // trees on the shell: the generated trees (models/gen, instanced, two draws) when they exist, else simple ones
+  const SC = world.scatter, gen = SC?.has('broadleaf') || SC?.has('pine');
+  const treeList = { broadleaf: [], pine: [] };
   for (let k = 0; k < 46; k++) {
     const a = k * 2.39996, r = 20 + ((k * 37) % 55);
     const x = Math.cos(a) * r * 0.85, z = Math.sin(a) * r * 1.05; const y = top(x, z); if (y === null) continue;
     if (houses.some((h) => Math.hypot(h.x - x, h.z - z) < h.r + 4)) continue;
+    if (gen) {
+      const kind = (k % 3 === 0 && SC.has('pine')) || !SC.has('broadleaf') ? 'pine' : 'broadleaf';
+      treeList[kind].push([x, y - 0.4, z, k * 1.7, 0.75 + ((k * 13) % 7) / 14]);
+      houses.push({ x, z, r: 0.8 }); continue;
+    }
     const t = new THREE.Group(); t.position.set(x, y - 0.3, z);
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 5, 5), wood); trunk.position.y = 2.5; t.add(trunk);
     const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(3 + (k % 3), 0), leaves); crown.position.y = 6.5; crown.scale.y = 1.2; t.add(crown);
     t.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     root.add(t); houses.push({ x, z, r: 0.8 });
   }
+  if (gen) for (const [kind, list] of Object.entries(treeList)) { const m = SC.instanced(kind, list); if (m) root.add(m); }
   scene.add(root);
 
   // ---- its swim: a slow loop round the whole archipelago, always well out from every shore
