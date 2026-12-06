@@ -132,12 +132,74 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
       const g = new V3(0, -0.13, 0).applyMatrix4(W.model.matrixWorld);
       hero.solveArm('L', g, hero.local(0.75, 0.8, -0.4), Math.max(W.guardW, W.aim.w) * 0.95);
     }
-    const two = Math.max(W.guardW, W.castW);
-    if (W.kind === 'staff' && two > 0.01) {
+    // the cane: where its foot really came down, against where it was meant to (fed back into the next frame)
+    if (W.kind === 'staff' && cane.on && cane.want) {
       W.model.updateMatrixWorld(true);
-      const g = new V3(0, 0.38, 0).applyMatrix4(W.model.matrixWorld);
-      hero.solveArm('L', g, hero.local(0.75, 0.8, -0.4), two * 0.95);
+      const foot = new V3(0, spec[W.held].butt ?? -1.1, 0).applyMatrix4(W.model.matrixWorld);
+      hero.root.updateMatrixWorld(true);
+      foot.applyMatrix4(hero.root.matrixWorld.clone().invert());
+      const e = foot.sub(cane.want);
+      cane.err.lerp(e.add(cane.err), 0.35); if (cane.err.length() > 0.25) cane.err.setLength(0.25);
     }
+  };
+  // ---- reaching for it and putting it back (see toggleDraw): laid over whatever the hand was doing
+  const drawOverlay = (dt) => {
+    const D = W.drawAnim; if (!D) return;
+    D.t += dt;
+    const T1 = D.draw ? 0.2 : 0.26, T2 = T1 + (D.draw ? 0.32 : 0.22);
+    if (!D.swapped && D.t >= T1) {
+      D.swapped = true; W.drawn = D.draw; place();
+      audio?.shot('gear', { vol: 0.55, rate: D.draw ? 1.3 : 1.0 });
+    }
+    const cur = hero.handIK.R?.weapon ? hero.handIK.R : null;
+    const L3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+    let p, w;
+    if (D.t < T1) {
+      const k = sm(D.t, 0, T1 * 0.9);
+      p = cur ? L3(cur.local, D.take, k) : D.take; w = cur ? Math.max(cur.w, k) : k;
+      if (W.aim && !D.draw) W.aim.w *= 1 - k;
+    } else {
+      const k = sm(D.t, T1, T2);
+      if (D.draw && cur) { p = L3(D.take, cur.local, k); w = Math.max(cur.w, 1 - k * 0.1); }
+      else { p = D.take; w = 1 - k; }
+    }
+    hero.handIK.R = { local: p, w, poleLocal: [-0.7, 0.9, -0.6], weapon: true };
+    if (D.t >= T2) W.drawAnim = null;
+  };
+  // ---- the staff as a walking stick, in the right hand alone: its foot is planted with the left foot's stride and
+  // stays put while the body passes it, then swings on to the next; standing, it rests beside him; running, he
+  // carries it slanting forward off the ground
+  const cane = { on: false, want: null, err: new V3(), ph: 0 };
+  const sm = THREE.MathUtils.smoothstep, lerp = THREE.MathUtils.lerp;
+  const caneUpdate = (dt, ctl, w) => {
+    cane.on = true;
+    const sp = ctl.speed, mv = sm(sp, 0.15, 0.9), run = sm(sp, 2.7, 4.0);
+    const lead = (hero.w?.run || 0) > (hero.w?.walk || 0) ? 'run' : 'walk', a = hero.actions[lead];
+    const ph = a ? (a.time / a.getClip().duration) % 1 : 0;
+    const stride = (lead === 'run' ? 0.72 * 4.6 : 1.04 * 1.5) * 0.85;
+    const PL = 0.58;
+    let tz, lift = 0;
+    if (ph < PL) tz = 0.14 + stride * (PL * 0.5 - ph);
+    else { const u = (ph - PL) / (1 - PL), e = u * u * (3 - 2 * u); tz = 0.14 + stride * (-PL * 0.5 + PL * e); lift = Math.sin(u * Math.PI) * 0.13; }
+    tz = lerp(0.24, tz, mv); lift *= mv;
+    // the ground under the staff's foot, in the body's frame
+    const tx = -0.36, fw = new V3(Math.sin(ctl.yaw), 0, Math.cos(ctl.yaw)), lf = new V3(Math.cos(ctl.yaw), 0, -Math.sin(ctl.yaw));
+    const gx = ctl.pos.x + fw.x * tz + lf.x * tx, gz = ctl.pos.z + fw.z * tz + lf.z * tx;
+    const gy = Math.max(-0.3, Math.min(0.4, world.groundHeight(gx, gz) - ctl.pos.y));
+    const tip = new V3(tx, gy + lift + 0.01, tz);
+    const L = -(spec[W.held].butt ?? -1.1) - 0.02;
+    const hx = -0.27, hz = 0.1 + tz * 0.4, dxz = (hx - tx) ** 2 + (hz - tz) ** 2;
+    const hand = new V3(hx, tip.y + Math.sqrt(Math.max(0.25, L * L - dxz)), hz).sub(cane.err.clone().multiplyScalar(1 - run));
+    const dir = hand.clone().sub(tip).normalize();
+    // running: carried, slanting forward
+    const handR = new V3(-0.27, 1.0 + 0.02 * Math.sin(ph * Math.PI * 4), 0.14), dirR = new V3(0.05, 0.5, 1).normalize();
+    hand.lerp(handR, run); dir.lerp(dirR, run).normalize();
+    cane.want = run < 0.5 ? tip : null;
+    // a tap as the foot of it comes down
+    if (mv > 0.4 && run < 0.5 && cane.ph > 0.8 && ph < 0.2) audio?.step?.('wood', 1.0, 'R', 0);
+    cane.ph = ph;
+    hero.handIK.R = { local: [hand.x, hand.y, hand.z], w: w * 0.96, poleLocal: [-0.8, 0.7, -0.5], weapon: true };
+    W.aim = { dir: [dir.x, dir.y, dir.z], w };
   };
   return Object.assign(W, {
     // F at the rack: the nearest place on it within reach
@@ -151,10 +213,14 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
       if (W.held) localStorage.setItem('fairway.weapon', W.held); else localStorage.removeItem('fairway.weapon');
       place(); audio?.shot('gear', { vol: 0.5, rate: 0.8 });
     },
+    // drawing and putting away are reached for: the hand goes to where it rides (over the right shoulder for a
+    // staff or a greatsword, across to the left hip for a sword), takes it there, and brings it round
     toggleDraw() {
-      if (!W.held || W.atk) return;
-      W.drawn = !W.drawn; W.drawT = 0.35; place();
-      audio?.shot('gear', { vol: 0.55, rate: W.drawn ? 1.3 : 1.0 }); audio?.shot('cloth', { vol: 0.4, rate: 1.6 });
+      if (!W.held || W.atk || W.drawAnim) return;
+      const onBack = W.kind !== 'sword';
+      W.drawAnim = { t: 0, draw: !W.drawn, take: onBack ? [-0.17, 1.52, -0.2] : [0.1, 0.98, 0.18], swapped: false };
+      W.drawT = 0.35;
+      audio?.shot('cloth', { vol: 0.4, rate: 1.6 });
     },
     attack() {
       if (!W.held) return;
@@ -184,6 +250,12 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
     // each frame (after the controller, before the character): drive the hand along the swing, the torso
     // round with it, check the blow, draw the trail
     update(dt, ctl, scorpions, onHit) {
+      cane.on = false;
+      if (W.suspend) { W.guardW = 0; W.aim = null; return; }      // the hands are busy (the map)
+      this.update0(dt, ctl, scorpions, onHit);
+      drawOverlay(dt);
+    },
+    update0(dt, ctl, scorpions, onHit) {
       W.ctl = ctl;
       W.comboT -= dt; ringT += dt;
       if (ringT < 0.9) { ring.visible = true; const k = ringT / 0.9; ring.scale.setScalar(0.5 + 5 * k); ring.material.opacity = 0.55 * (1 - k); } else ring.visible = false;
@@ -217,6 +289,8 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
           return;
         }
         W.chargedRung = false;
+        if (W.guardW > 0.01 && W.kind === 'staff') { caneUpdate(dt, ctl, W.guardW); return; }
+        cane.on = false;
         if (W.guardW > 0.01) {
           const G = GUARD[W.kind], bob = 0.025 * Math.sin(performance.now() * 0.009) * Math.min(1, ctl.speed / 3);
           hero.handIK.R = { local: [G.R[0], G.R[1] + bob, G.R[2]], w: W.guardW * 0.92, poleLocal: [-0.75, 0.75, -0.55], weapon: true };

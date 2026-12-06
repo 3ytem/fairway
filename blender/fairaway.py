@@ -24,10 +24,12 @@ exec(compile(open(ns['__file__']).read(), ns['__file__'], 'exec'), ns)
 import fairaway_paint as FP
 
 arm = ns['arm']
-for ob in [ns['body'], *ns['cloak_meshes'].values()]:
+CLOAK_KEYS = ('capelet', 'cloak', 'mantle', 'grand')
+cloaks = {k: ns['cloak_meshes'][k] for k in CLOAK_KEYS}
+for k, ob in [('body', ns['body'])] + [(k, o) for k, o in ns['cloak_meshes'].items() if k not in CLOAK_KEYS]:
     bpy.data.objects.remove(ob, do_unlink=True)
 for ob in list(bpy.data.objects):
-    if ob.type == 'MESH' and ob.parent is None and ob.name not in ('ground',): bpy.data.objects.remove(ob, do_unlink=True)
+    if ob.type == 'MESH' and ob.parent is None and ob.name not in ('ground',) and ob not in cloaks.values(): bpy.data.objects.remove(ob, do_unlink=True)
 
 # ---------------------------------------------------------------- the skeleton fitted to the sculpt
 # the sculpt stands wider and its boots are taller: knees, ankles and feet move out to where its legs are; the arms
@@ -42,7 +44,7 @@ for s, L in ((1, 'L'), (-1, 'R')):
     FIT[f'forearm.{L}'] = ((s * 0.262, 0.04, 1.13), (s * 0.274, -0.005, 0.935))
     FIT[f'hand.{L}'] = ((s * 0.274, -0.005, 0.935), (s * 0.272, -0.01, 0.77))
 # the pack sits closer: the sculpt's back is flatter than the coat and capelet were
-PACK_DY = -0.045
+PACK_DY = -0.025
 for n in ('pack', 'lantern'):
     h, t = ns['B'][n][0], ns['B'][n][1]
     FIT[n] = (tuple(h + V((0, PACK_DY, 0))), tuple(t + V((0, PACK_DY, 0))))
@@ -62,6 +64,28 @@ body = FP.load_sculpt()
 regions = FP.paint(body)
 print('FAIRAWAY regions', {r: regions.count(r) for r in sorted(set(regions))})
 
+# ---------------------------------------------------------------- the traveler's cloaks, fitted over the sculpt
+# (the collar goes: the cowl is there; whatever lies under the cowl stays hidden under it; the back comes in with the
+# pack; everything else is lifted just clear of the clothes)
+body_bvh0 = ns['bvh_of'](body)
+for k, ob in cloaks.items():
+    me_c = ob.data
+    bm = bmesh.new(); bm.from_mesh(me_c)
+    collar = [v for v in bm.verts if v.co.z > 1.462 and math.hypot(v.co.x, v.co.y - 0.006) < 0.118]
+    bmesh.ops.delete(bm, geom=collar, context='VERTS')
+    for v in bm.verts:
+        p = v.co
+        if p.y > 0.06: p.y += PACK_DY * FP.smooth(0.06, 0.18, p.y)
+        if p.z > 1.45: continue
+        loc, nor, _, _ = body_bvh0.find_nearest(p)
+        if loc is None: continue
+        d = (p - loc).dot(nor)
+        gap = 0.016
+        if d < gap: v.co = loc + nor * gap
+    bm.to_mesh(me_c); bm.free()
+    for poly in me_c.polygons: poly.use_smooth = True
+    ob.name = f'Cloak_{k}'
+
 # ---------------------------------------------------------------- the pack (the traveler's own builder, straps laid on the sculpt)
 n0 = len(ns['PARTS'])
 ns['CAPE'] = body
@@ -73,7 +97,7 @@ for i, (ob, rule) in enumerate(list(pack_parts)):
     if ob.name.startswith('ShoulderStrap'):
         bpy.data.objects.remove(ob, do_unlink=True); pack_parts[i] = None
 pack_parts = [pr for pr in pack_parts if pr]
-body_bvh = ns['bvh_of'](body)
+body_bvh = ns['bvh_of'](body, cloaks['capelet'])
 for s_ in (1, -1):
     path = [V((s_ * 0.095, 0.16, 1.5)), V((s_ * 0.11, 0.06, 1.55)), V((s_ * 0.12, -0.06, 1.5)), V((s_ * 0.125, -0.12, 1.4)),
             V((s_ * 0.135, -0.125, 1.3)), V((s_ * 0.165, -0.11, 1.23))]
@@ -207,14 +231,20 @@ body.parent = arm
 print('FAIRAWAY tris:', sum(len(p.vertices) - 2 for p in body.data.polygons), 'verts:', len(body.data.vertices), 'materials:', len(body.data.materials))
 
 # ---------------------------------------------------------------- export, previews (the traveler's own)
-ns['body'] = body; ns['cloak_meshes'] = {}
+ns['body'] = body; ns['cloak_meshes'] = dict(cloaks)
 ns['OUT_GLB'] = os.path.join(ROOT, 'public', 'models', 'fairaway.glb')
 if 'export' in ARGS: ns['export_glb']()
+def wear(k):
+    for kk, o in cloaks.items(): o.hide_render = kk != k
 if 'render' in ARGS:
     ns['setup_render']()
-    ns['render_views']('fair_rest')
+    wear('capelet'); ns['render_views']('fair_rest')
+    for k in ('cloak', 'mantle', 'grand'):
+        wear(k); ns['render_views'](f'fair_{k}')
+    wear('capelet')
 if 'poses' in ARGS:
     if not bpy.context.scene.camera: ns['setup_render']()
+    wear('cloak')
     for name, act, nf in ns['ACTIONS']:
         if name in ('walk', 'run', 'climb', 'swim', 'jump'):
             ns['render_pose_strip'](name, [1 + round(nf * k / 4) for k in range(4)], 'fair_' + name)

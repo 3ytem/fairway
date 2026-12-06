@@ -23,21 +23,13 @@ def srgb(h):
 
 # flat, painted colours (sRGB hex) and roughness
 PALETTE = {
-    'M_FwMask':     ('#ece3d0', 0.55),   # bone-white beak mask
-    'M_FwMaskDark': ('#1b1716', 0.6),    # the eyes, the dark under the beak
-    'M_FwMaskRed':  ('#b2382a', 0.6),    # a red stroke down the beak
-    'M_FwHood':     ('#2f4560', 0.9),    # deep indigo-blue hood
-    'M_FwHoodIn':   ('#1e2a3a', 0.95),   # the hood's lining, in shadow
-    'M_FwCowl':     ('#b2402e', 0.9),    # madder-red cowl scarf
-    'M_FwTunic':    ('#e0cfa6', 0.92),   # sand-cream tunic
-    'M_FwTunicHem': ('#c79a4a', 0.85),   # an ochre band along the hem
-    'M_FwUnder':    ('#3f5a6e', 0.92),   # the under-shirt sleeves (slate blue)
-    'M_FwWrap':     ('#d8ccb0', 0.95),   # linen wraps (forearms, shins)
+    'M_FwMask':     ('#ebe3d2', 0.55),   # bone-white beak mask
+    'M_FwMaskDark': ('#1b1716', 0.6),    # the eye holes
+    'M_FwHood':     ('#9a3a2a', 0.9),    # hood and cowl: one madder red
+    'M_FwTunic':    ('#ddd0b0', 0.92),   # tunic, under-sleeves and wraps: one undyed linen
     'M_FwSkin':     ('#b98463', 0.7),
-    'M_FwTrousers': ('#6b4a36', 0.95),   # warm umber trousers
-    'M_FwCuff':     ('#3a2a22', 0.9),    # dark ties at the trouser cuffs
-    'M_FwBoot':     ('#4a3428', 0.75),
-    'M_FwSole':     ('#231912', 0.8),
+    'M_FwTrousers': ('#5e4434', 0.95),   # trousers and cuff ties: one umber
+    'M_FwBoot':     ('#3a2a20', 0.75),   # boots and soles
 }
 
 def load_sculpt():
@@ -155,9 +147,10 @@ def classify(ob, band=4, crease_k=40.0):
         lab = out
     return lab
 
-REGION_MAT = {'mask': 'M_FwMask', 'maskdark': 'M_FwMaskDark', 'maskred': 'M_FwMaskRed', 'hood': 'M_FwHood', 'hoodin': 'M_FwHoodIn',
-              'cowl': 'M_FwCowl', 'tunic': 'M_FwTunic', 'hem': 'M_FwTunicHem', 'under': 'M_FwUnder', 'wrap': 'M_FwWrap',
-              'skin': 'M_FwSkin', 'trousers': 'M_FwTrousers', 'cuff': 'M_FwCuff', 'boot': 'M_FwBoot', 'sole': 'M_FwSole'}
+# few colours: a red hood, a bone mask, linen clothes, umber trousers, dark boots
+REGION_MAT = {'mask': 'M_FwMask', 'maskdark': 'M_FwMaskDark', 'maskred': 'M_FwMask', 'hood': 'M_FwHood', 'hoodin': 'M_FwHood',
+              'cowl': 'M_FwHood', 'tunic': 'M_FwTunic', 'hem': 'M_FwTunic', 'under': 'M_FwTunic', 'wrap': 'M_FwTunic',
+              'skin': 'M_FwSkin', 'trousers': 'M_FwTrousers', 'cuff': 'M_FwTrousers', 'boot': 'M_FwBoot', 'sole': 'M_FwBoot'}
 
 def make_mats():
     mats = {}

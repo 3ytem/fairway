@@ -25,7 +25,8 @@ class Spring { // critically-damped-ish 1D spring with overshoot control
 }
 
 export class Character {
-  async load(url) {
+  async load(url, opts = {}) {
+    this.cloakKey = opts.cloakKey || 'fairway.cloak';
     const gltf = await new GLTFLoader().loadAsync(url);
     this.root = new THREE.Group();
     this.model = gltf.scene;
@@ -71,7 +72,7 @@ export class Character {
     this.hood = localStorage.getItem('fairway.hood') === '1';
     this.hoodAnim = null; this.headHidden = false;
     this.dyes = JSON.parse(localStorage.getItem('fairway.dyes') || '{}');
-    this.setCloak(localStorage.getItem('fairway.cloak') || 'capelet');
+    this.setCloak(localStorage.getItem(this.cloakKey) || opts.cloak || 'capelet');
     for (const k of Object.keys(this.cloakMeshes)) if (this.dyes[k]) this.setDye(this.dyes[k], k);
     // the coat skirt's front panels: rest direction in the hips' frame, length
     this.skirtF = {};
@@ -122,7 +123,7 @@ export class Character {
   }
   setCloak(name) {
     if (!this.cloaks.includes(name)) name = this.cloaks[0];
-    this.cloak = name; localStorage.setItem('fairway.cloak', name);
+    this.cloak = name; localStorage.setItem(this.cloakKey || 'fairway.cloak', name);
     for (const [k, o] of Object.entries(this.cloakMeshes)) o.visible = k === name;
     this.showHood();
     this.runes?.refresh();
@@ -323,8 +324,8 @@ export class Character {
     const aF = this.acc.dot(fwd), aR = this.acc.dot(right);
     const ground = ctl.grounded && !ctl.swimming;
     // (upright, like a traveller in Journey: speed barely tips him; a hard start or stop does)
-    const pitchT = ground ? THREE.MathUtils.clamp(aF * 0.018 + sp * 0.004, -0.2, 0.16) : air ? 0.04 : 0;
-    const rollT = ground ? THREE.MathUtils.clamp(-aR * 0.028, -0.22, 0.22) : 0;
+    const pitchT = ground ? THREE.MathUtils.clamp(aF * 0.024 + sp * 0.006, -0.22, 0.18) : air ? 0.04 : 0;
+    const rollT = ground ? THREE.MathUtils.clamp(-aR * 0.034, -0.26, 0.26) : 0;     // bank into turns
     const pitch = this.lean.pitch.step(pitchT, dt);
     const roll = this.lean.roll.step(rollT, dt);
     const drop = this.lean.drop.step(0, dt);

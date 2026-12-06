@@ -58,8 +58,10 @@ landm = ndi.binary_dilation(keep[lab], iterations=6, mask=land)
 holes = ndi.binary_fill_holes(landm) & ~landm
 hl, nh = ndi.label(holes)
 ha = ndi.sum(np.ones_like(hl), hl, index=np.arange(1, nh + 1))
+hc = [ndi.mean(blur[..., c], hl, index=np.arange(1, nh + 1)) for c in range(3)]
 for i, a in enumerate(ha, start=1):
-    if a < 160: landm[hl == i] = True
+    bluish = hc[2][i - 1] > hc[0][i - 1] - 1          # painted water is blue-grey; dark woods read as dark too
+    if a < 160 or (a < 4000 and not bluish): landm[hl == i] = True
 lab2, nl2 = ndi.label(landm, structure=np.ones((3, 3)))
 area2 = ndi.sum(np.ones_like(lab2), lab2, index=np.arange(1, nl2 + 1))
 cent2 = ndi.center_of_mass(np.ones_like(lab2), lab2, index=np.arange(1, nl2 + 1))
@@ -122,7 +124,7 @@ lowland = 1.2 + 14 * sm(0, 110, din) + 6 * sm(60, 260, din)
 roll = fbm(220, 4, 1) * 9 * sm(20, 120, din)
 h += np.where(L, lowland + roll, 0)
 # beaches: a gentle shelf for the first metres inland
-h = np.where(L, np.minimum(h, 0.6 + din * 0.25 + 1.5 * sm(30, 60, din) * 10), h)
+h = np.where(L, np.minimum(h, 0.35 + din * 0.11 + 14 * sm(25, 70, din)), h)
 
 # north: a snowy range - ridges everywhere inland, highest where the painting is whitest
 n_ = mask_of('north')
@@ -159,9 +161,9 @@ i_ = mask_of('islet')
 h += i_ * (4 + 16 * sm(0, 25, din) * (fbm(80, 3, 6) * 0.5 + 0.8))
 
 # the sea: shelving down from the shore
-depth = 1.5 + 30 * sm(0, 220, dout) + 4 * fbm(300, 3, 8)
-H = np.where(L, np.maximum(h, 0.4), -np.maximum(depth, 1.0)).astype(np.float32)
-H = ndi.gaussian_filter(H, 0.8)          # no steps between samples
+depth = 0.25 + 3.5 * sm(0, 30, dout) + 26 * sm(20, 260, dout) + 3 * fbm(300, 3, 8) * sm(10, 60, dout)   # no step at the waterline
+H = np.where(L, np.maximum(h, 0.3), -np.maximum(depth, 0.2)).astype(np.float32)
+H = ndi.gaussian_filter(H, 1.2)          # no steps between samples
 H = np.round(H * 100) / 100              # centimetres (smaller file)
 
 # ---------------------------------------------------------------- materials

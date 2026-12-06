@@ -4,19 +4,19 @@ const TAG = process.argv[2] || 'hero';
 const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 240000, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const p = await b.newPage(); await p.setViewport({ width: 900, height: 900 });
 const errs = []; p.on('pageerror', (e) => errs.push(e.message));
-await p.goto('http://localhost:5173/?fresh&scale=1&hour=14&x=0&z=-80', { waitUntil: 'load', timeout: 120000 });
+await p.goto('http://localhost:5173/?fresh&scale=1&hour=14', { waitUntil: 'load', timeout: 120000 });
 await p.waitForFunction(() => document.getElementById('status')?.textContent.includes('Click'), { timeout: 180000 });
 await p.evaluate(() => document.getElementById('overlay').classList.add('hidden'));
 const W = (ms) => new Promise((r) => setTimeout(r, ms));
 const view = (yawOff, pitch, dist) => p.evaluate(([a, pi, d]) => { const f = window.__fw; f.cam.yaw = f.ctl.yaw + a; f.cam.pitch = pi; f.cam.distT = f.cam.dist = d; f.cam.idleT = -1e9; }, [yawOff, pitch, dist]);
 // face north, stand on the swatches (no grass in the way)
-await p.evaluate(() => { const f = window.__fw; f.ctl.spawn(0, -80, f.world, 0); f.cam.focus.copy(f.ctl.pos); f.world.flora.group.visible = false; });
+await p.evaluate(() => { const f = window.__fw; const z = f.world.meta.zones.spawn; f.ctl.spawn(z[0], z[1], f.world, 0); f.cam.focus.copy(f.ctl.pos); f.world.flora.group.visible = false; });
 await W(1500);
 const shots = [];
 for (const [name, a, pi, d] of [['front', 0, 0.1, 2.6], ['side', Math.PI / 2, 0.05, 2.8], ['back', Math.PI, 0.15, 3]]) { await view(a, pi, d); await W(700); const f = `tools/out/${TAG}_idle_${name}.png`; await p.screenshot({ path: f }); shots.push(f); }
 // walk and run: a sequence from the side, the camera following
 for (const [mode, keys] of [['walk', ['KeyW']], ['run', ['ShiftLeft', 'KeyW']]]) {
-  await p.evaluate(() => { const f = window.__fw; f.ctl.spawn(-100, -80, f.world, Math.PI / 2); f.cam.focus.copy(f.ctl.pos); });
+  await p.evaluate(() => { const f = window.__fw; const z = f.world.meta.zones.spawn; f.ctl.spawn(z[0], z[1] + 10, f.world, Math.PI); f.cam.focus.copy(f.ctl.pos); });
   await W(600);
   for (const k of keys) await p.keyboard.down(k);
   await W(1200);

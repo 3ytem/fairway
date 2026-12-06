@@ -72,7 +72,7 @@ const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
 let world, post, clouds, reflection, airship;
-let walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null, magic = null, book = null, delivery = null, counter = null, carver = null;
+let mapPending = false, walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null, magic = null, book = null, delivery = null, counter = null, carver = null;
 // inside a room the outside world is not drawn at all (the room is closed, and far away from it)
 const hiddenOut = [];
 function setWorldHidden(on) {
@@ -152,7 +152,7 @@ async function start() {
   // headless traveler with his carved mask, hat and cloaks (the choice is kept)
   if (params.has('hero')) localStorage.setItem('fairway.hero', params.get('hero'));
   const heroKind = localStorage.getItem('fairway.hero') === 'traveler' ? 'traveler' : 'fairaway';
-  await hero.load(asset(`models/${heroKind}.glb`));
+  await hero.load(asset(`models/${heroKind}.glb`), heroKind === 'fairaway' ? { cloakKey: 'fairway.cloak.fw', cloak: 'cloak' } : {});
   hero.kind = heroKind;
   if (heroKind === 'traveler') {
     // no head: a mask, carved as you like (K)
@@ -529,7 +529,15 @@ async function start() {
       ctl.vel.set(0, 0, 0); ctl.speed = 0; ctl.grounded = true; ctl.events.length = 0;
     } else if (mode === 'walk') {
       // the map: M takes it out or puts it away; setting off walking puts it away too
-      if (mapScroll && input.hit('KeyM') && ctl.grounded && !ctl.swimming && !mapScroll.busy) mapScroll.toggle(ctl);
+      // (a weapon in hand is put away first, then the map comes out: the hands never fight over it)
+      if (mapScroll && input.hit('KeyM') && ctl.grounded && !ctl.swimming && !mapScroll.busy) {
+        if (weapons?.drawn || weapons?.drawAnim) mapPending = true;
+        else mapScroll.toggle(ctl);
+      }
+      if (mapPending && !weapons?.drawAnim) {
+        if (weapons?.drawn) weapons.toggleDraw();
+        else { mapPending = false; if (ctl.grounded && !mapScroll.busy) mapScroll.toggle(ctl); }
+      }
       const ax = input.axis();
       if (mapScroll?.open && (Math.abs(ax.x) + Math.abs(ax.y) > 0 || input.hit('Space'))) { mapScroll.close(); input.lock(); }
       if (walkTo || doorT) { if (walkTo) { ctl.pos.y = env.groundHeight(ctl.pos.x, ctl.pos.z); ctl.grounded = true; } }
@@ -552,6 +560,7 @@ async function start() {
       world.interact.splash(bx, bz, 0.5, 0.018 * Math.min(ctl.speed, 3));
     }
     weapons?.hold(input.down('Mouse0') && input.locked && mode === 'walk' && !delivery?.carrying, dt);
+    if (weapons) weapons.suspend = !!mapScroll?.busy;
     weapons?.update(dt, ctl, world.scorpions, (n, heavy) => { if (n) cam.shake = Math.max(cam.shake, heavy ? 0.9 : 0.5); });
     magic?.update(dt, input, mode === 'walk' && input.locked && !mapScroll?.busy && !tailor?.open && !book?.open && !doorT && !world.town?.inside && !delivery?.carrying);
     delivery?.update(dt, ctl);

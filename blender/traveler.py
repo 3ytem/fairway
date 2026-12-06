@@ -1232,53 +1232,55 @@ def leg_pose(ph, TH, KN, GR, TOE=None):
     return th, kn, ft, toe
 
 WALK = dict(
-    TH=[(0, 24), (0.15, 17), (0.35, 3), (0.55, -12), (0.62, -14), (0.75, 1), (0.88, 25), (1.0, 24)],
-    KN=[(0, -4), (0.1, -15), (0.3, -6), (0.5, -12), (0.62, -36), (0.72, -58), (0.85, -26), (0.95, -5), (1.0, -4)],
-    GR=[(0, 17), (0.08, 0), (0.45, 0), (0.58, -24), (0.66, -42), (0.78, -12), (0.9, 8), (1.0, 17)])
-RUN = dict(   # a long, light stride: less heel kick, the knee carried forward
-    TH=[(0, 30), (0.18, 8), (0.34, -20), (0.48, -12), (0.65, 22), (0.8, 42), (0.92, 36), (1.0, 30)],
-    KN=[(0, -14), (0.12, -30), (0.28, -16), (0.4, -30), (0.54, -70), (0.68, -84), (0.82, -56), (0.94, -20), (1.0, -14)],
-    GR=[(0, 6), (0.07, 0), (0.24, 0), (0.37, -38), (0.5, -48), (0.7, -18), (0.88, 8), (1.0, 6)])
+    TH=[(0, 25), (0.12, 19), (0.35, 2), (0.55, -14), (0.63, -15), (0.76, 2), (0.9, 27), (1.0, 25)],
+    KN=[(0, -3), (0.1, -17), (0.28, -7), (0.48, -10), (0.6, -38), (0.72, -62), (0.86, -24), (0.96, -4), (1.0, -3)],
+    GR=[(0, 18), (0.07, 0), (0.42, 0), (0.56, -22), (0.65, -46), (0.78, -12), (0.9, 9), (1.0, 18)])
+RUN = dict(   # an athletic stride: the knee driven forward and up, the heel folding under, a short flight
+    TH=[(0, 30), (0.16, 8), (0.33, -24), (0.46, -16), (0.62, 24), (0.78, 50), (0.9, 40), (1.0, 30)],
+    KN=[(0, -16), (0.11, -34), (0.27, -14), (0.4, -38), (0.53, -86), (0.66, -100), (0.8, -62), (0.93, -22), (1.0, -16)],
+    GR=[(0, 8), (0.07, 0), (0.22, 0), (0.35, -42), (0.48, -52), (0.68, -20), (0.86, 6), (1.0, 8)])
 
 def pose_walk(t, T, P=WALK, run=False):
-    """Locomotion with follow-through: the torso counter-rotates, shoulders lead the arms,
-    forearms and hands lag behind the upper arms, the head stays level."""
+    """Locomotion with weight and follow-through: the body sinks just after each heel strike and rises over the
+    standing leg, the pelvis shifts over it and drops on the free side, hips and chest twist against each other,
+    the shoulders lead the arms, forearms and hands trail a beat behind, the head stays level and looks ahead."""
     p = t / T
     out = {}
     for s, L in S.items():
         ph = p + (0.0 if s == 1 else 0.5)
         th, kn, ft, toe = leg_pose(ph, P['TH'], P['KN'], P['GR'])
-        out[f'thigh.{L}'] = (th, s * (2 if not run else 3) * math.sin(TAU * ph), s * (1.5 if not run else 1.0))
+        out[f'thigh.{L}'] = (th, s * (3 if not run else 4) * math.sin(TAU * ph), s * (1.5 if not run else 1.0))
         out[f'shin.{L}'] = (kn, 0, 0)
         out[f'foot.{L}'] = (ft, 0, s * -2 * math.sin(TAU * ph))
         out[f'toe.{L}'] = (toe, 0, 0)
-    c = math.cos(TAU * p); sn = math.sin(TAU * p); c2 = math.cos(2 * TAU * p)
+    c = math.cos(TAU * p); sn = math.sin(TAU * p)
+    c2l = math.cos(2 * TAU * (p - 0.07))          # the bob, lowest just after each strike
     if not run:
-        bob = -0.021 * c2 - 0.014
-        # upright and unhurried: the hips sway, the chest counters, the arms swing at the sides
-        out['hips'] = (1.0, -6.0 * c, 3.2 * sn)
-        out['spine'] = (1.5, 3.2 * c, -1.8 * sn)
-        out['chest'] = (0.5 + 0.8 * c2, 4.5 * math.cos(TAU * (p - 0.03)), -1.2 * sn)
-        out['neck'] = (-0.5 + 0.5 * c2, -2.0 * c, 0.6 * sn)
-        out['head'] = (-1.0 - 0.8 * c2, -1.5 * c, 0.8 * sn)
-        AMP, FA0, FAK, LAG = 15, 12, 14, 0.08
+        bob = -0.024 * c2l - 0.012
+        side = 0.02 * math.sin(TAU * (p + 0.04))  # over the standing foot
+        out['hips'] = (2.0, -8.0 * c, 4.2 * sn)
+        out['spine'] = (2.5 + 0.8 * c2l, 4.0 * c, -2.2 * sn)
+        out['chest'] = (1.5 + 1.0 * c2l, 6.0 * math.cos(TAU * (p - 0.04)), -1.6 * sn)
+        out['neck'] = (-1.5 - 0.6 * c2l, -3.5 * c, 0.9 * sn)
+        out['head'] = (-2.5 - 1.0 * c2l, -2.8 * c, 1.0 * sn)
+        AMP, FA0, FAK, LAG, ABD = 22, 16, 22, 0.09, 6
     else:
-        bob = -0.034 * math.cos(2 * TAU * (p - 0.12)) - 0.05
-        # a run with a small lean, the chest open, the arms swinging freely
-        out['hips'] = (5, -8 * c, 3.5 * sn)
-        out['spine'] = (3.5, 5.0 * c, -2.0 * sn)
-        out['chest'] = (2 + 1.8 * math.cos(2 * TAU * (p - 0.05)), 8 * math.cos(TAU * (p - 0.03)), -1.6 * sn)
-        out['neck'] = (-3 + 1.2 * c2, -3.0 * c, 0)
-        out['head'] = (-4 - 1.2 * c2, -2.5 * c, 0)
-        AMP, FA0, FAK, LAG = 30, 52, 20, 0.05
+        bob = -0.045 * math.cos(2 * TAU * (p - 0.13)) - 0.045
+        side = 0.012 * math.sin(TAU * (p + 0.05))
+        out['hips'] = (9, -10 * c, 4.0 * sn)
+        out['spine'] = (6 + 1.5 * math.cos(2 * TAU * (p - 0.1)), 6.0 * c, -2.4 * sn)
+        out['chest'] = (4 + 2.2 * math.cos(2 * TAU * (p - 0.06)), 11 * math.cos(TAU * (p - 0.03)), -2.0 * sn)
+        out['neck'] = (-7 + 1.4 * c2l, -4.5 * c, 0)
+        out['head'] = (-8 - 1.4 * c2l, -3.5 * c, 0)
+        AMP, FA0, FAK, LAG, ABD = 40, 76, 16, 0.05, 10
     for s, L in S.items():
         swing = -s * math.cos(TAU * (p - LAG))                 # +1 = arm forward
-        swing2 = -s * math.cos(TAU * (p - LAG - 0.08))         # forearm follows a beat later
-        out[f'shoulder.{L}'] = (swing * (3 if not run else 6), 0, s * (-1.5 if run else 0) + s * 1.0 * c2)
-        out[f'upper_arm.{L}'] = (AMP * swing + (2 if not run else 8), -s * 4 * swing, s * (-5 if not run else -9))
-        out[f'forearm.{L}'] = (FA0 + FAK * max(0.0, swing2) - (4 if run else 2) * max(0.0, -swing2), 0, 0)
-        out[f'hand.{L}'] = (5 + 6 * swing2 * (0.5 if not run else 0.3), 0, s * 3)
-    out['_loc'] = V((0, bob, 0))
+        swing2 = -s * math.cos(TAU * (p - LAG - 0.09))         # the forearm follows a beat later
+        out[f'shoulder.{L}'] = (swing * (4 if not run else 8), 0, s * (-1.5 if run else 0) + s * 1.2 * math.cos(2 * TAU * p))
+        out[f'upper_arm.{L}'] = (AMP * swing + (3 if not run else 10), -s * (5 if not run else 9) * swing, s * -ABD)
+        out[f'forearm.{L}'] = (FA0 + FAK * max(0.0, swing2) - (5 if run else 3) * max(0.0, -swing2), s * (-3 if not run else -8), 0)
+        out[f'hand.{L}'] = (6 + 7 * swing2 * (0.6 if not run else 0.3), 0, s * (4 if not run else 8))
+    out['_loc'] = V((side, bob, 0))
     out['skirt_B'] = (0, 0, 0)
     return out
 
