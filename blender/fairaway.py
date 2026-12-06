@@ -56,6 +56,13 @@ for n, (h, t) in FIT.items():
     eb.head, eb.tail = V(h), V(t)
     d = (eb.tail - eb.head).normalized()
     eb.align_roll(V((0, -1, 0)) if abs(d.z) > 0.6 or abs(d.x) > 0.6 else V((0, 0, 1)))
+# fingers: one curl bone for the four fingers (knuckles to tips) and one for the thumb, per hand
+for s_, L in ((1, 'L'), (-1, 'R')):
+    hb = arm.data.edit_bones[f'hand.{L}']
+    for n, h, t in ((f'fingers.{L}', (s_ * 0.273, -0.008, 0.862), (s_ * 0.272, -0.01, 0.77)),
+                    (f'thumb.{L}', (s_ * 0.262, -0.03, 0.905), (s_ * 0.255, -0.07, 0.86))):
+        eb = arm.data.edit_bones.new(n); eb.head, eb.tail = V(h), V(t); eb.parent = hb; eb.use_deform = True
+        eb.align_roll(V((0, -1, 0)))
 bpy.ops.object.mode_set(mode='OBJECT')
 BH = {b.name: (b.head_local.copy(), b.tail_local.copy()) for b in arm.data.bones}
 
@@ -153,6 +160,13 @@ def weights(p, r):
     if r == 'cowl':
         k = smoothstep(1.47, 1.6, z)
         return blend((k, {'neck': 1.0}), (1 - k, {'chest': 1.0}))
+    if r == 'skin' and z < 0.94:
+        # the hand: the palm on the hand bone, the fingers (past the knuckles) on the finger bone, the thumb on its own
+        w = chain(p, [f'forearm.{L}', f'hand.{L}'])
+        hx, hy = 0.273 * (1 if x > 0 else -1), -0.008
+        thumb = smoothstep(-0.018, -0.032, y - hy) * smoothstep(0.83, 0.85, z) * smoothstep(0.93, 0.9, z)
+        fing = smoothstep(0.872, 0.852, z) * (1 - thumb)
+        return blend((1 - fing - thumb, w), (fing, {f'fingers.{L}': 1.0}), (thumb, {f'thumb.{L}': 1.0}))
     if r in ('skin', 'under') or (r == 'wrap' and z > 0.7):
         return chain(p, [f'upper_arm.{L}', f'forearm.{L}', f'hand.{L}'])
     if r in LEG or r == 'wrap':

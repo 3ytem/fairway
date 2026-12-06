@@ -392,6 +392,16 @@ export class Character {
       if (h.q) this.setWorldQuat(`hand.${s}`, h.q, h.qw ?? h.w);
     }
     this.afterIK?.();          // e.g. the sword turns the hand so the blade points along the cut
+    // fingers (the wanderer has finger and thumb bones): relaxed and a little curled; closed round whatever the hand
+    // is holding (a weapon, the reins, a rung, the map's rods)
+    this.grip ||= { L: 0.2, R: 0.2 };
+    for (const s of ['L', 'R']) {
+      const f = this.bone(`fingers.${s}`); if (!f) continue;
+      const want = this.holding?.[s] ? 1.0 : (this.handIK[s]?.w ?? 0) > 0.3 ? 0.85 : 0.2;
+      this.grip[s] += (want - this.grip[s]) * Math.min(1, dt * 10);
+      f.rotation.set(this.grip[s] * 1.3, 0, 0);
+      const th = this.bone(`thumb.${s}`); if (th) th.rotation.set(this.grip[s] * 0.7, 0, 0);
+    }
 
     this.updateSkirt(dt);
     this.updateSprings(dt, ctl, ctx.wind);

@@ -252,6 +252,7 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
     // round with it, check the blow, draw the trail
     update(dt, ctl, scorpions, onHit) {
       cane.on = false;
+      hero.holding = { R: !!(W.drawn && W.model && !W.drawAnim?.draw === false || (W.drawn && W.model)) };
       if (W.suspend) { W.guardW = 0; W.aim = null; return; }      // the hands are busy (the map)
       this.update0(dt, ctl, scorpions, onHit);
       drawOverlay(dt);
