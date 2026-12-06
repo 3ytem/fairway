@@ -140,6 +140,9 @@ export class Controller {
     this.pos.y += this.vel.y * dt;
 
     const g = world.groundHeight(this.pos.x, this.pos.z);
+    // never under the world: if the ground ever comes up past him (sand heaved up by a worm, a hitch, a rebuilt
+    // floor) he is put back on top of it instead of falling forever
+    if (!this.swimming && this.pos.y < g - 0.9) { this.pos.y = g; this.vel.y = Math.max(0, this.vel.y); this.grounded = true; this.airT = 0; }
     if (this.grounded) {
       // stick to the ground when walking down slopes, unless it drops away (ledge)
       if (this.pos.y - g < 0.45 && !this.swimming) { this.pos.y = g; this.vel.y = 0; }

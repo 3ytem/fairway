@@ -251,17 +251,22 @@ export async function makeWorms(asset, scene, world, audio) {
   // (direct) down onto them - leaving a crater where it came out and another where it went back in.
   const PRE = 1.9;
   const planBreach = (px, pz, direct) => {
-    const from = Math.atan2(W.pos.z - pz, W.pos.x - px);
-    const dist = direct ? 62 : 82, side = direct ? 0 : (Math.random() < 0.5 ? -1 : 1) * 44;
-    const E = new THREE.Vector3(px + Math.cos(from) * dist + Math.cos(from + Math.PI / 2) * side, 0, pz + Math.sin(from) * dist + Math.sin(from + Math.PI / 2) * side);
-    E.y = G(E.x, E.z);
-    const toP = new THREE.Vector3(px - E.x, 0, pz - E.z).normalize();
-    const L = E.clone().addScaledVector(toP, 22); L.y = E.y + 100 + Math.random() * 22;
-    const target = direct ? new THREE.Vector3(px, G(px, pz), pz) : new THREE.Vector3(px, G(px, pz), pz).addScaledVector(new THREE.Vector3(-toP.z, 0, toP.x), side * 0.8);
-    const D = target.clone().addScaledVector(toP, 120); D.y = G(D.x, D.z) - 85;
-    W.pos.set(E.x - toP.x * 34, E.y - 60, E.z - toP.z * 34);
-    W.breach = { t: -PRE, E, L, D, target, toP, direct, rise: 3.2, loom: 2.7, dive: 3.6, dug: 0, dug2: 0, dive2: null };
-    W.mode = 'breach'; W.roared = false; W.burst = false; W.heading = Math.atan2(toP.z, toP.x);
+    // it does not come for you: it surfaces along its own way and arcs through the air in one long leap, like a
+    // whale, and goes back down. Dangerous only if you happen to stand where it comes up or where it goes in.
+    let dir = new THREE.Vector3(Math.cos(W.heading), 0, Math.sin(W.heading));
+    // pass somewhere in sight: a line 30-140 m to one side of the traveler (or, now and then, right over them)
+    const side = direct ? 0 : (Math.random() < 0.5 ? -1 : 1) * (30 + Math.random() * 110);
+    const perp = new THREE.Vector3(-dir.z, 0, dir.x);
+    const R = 230 + Math.random() * 90, H = 70 + Math.random() * 40;
+    const mid = new THREE.Vector3(px, 0, pz).addScaledVector(perp, side).addScaledVector(dir, (Math.random() - 0.5) * 60);
+    const E = mid.clone().addScaledVector(dir, -R / 2); E.y = G(E.x, E.z);
+    const D = mid.clone().addScaledVector(dir, R / 2); D.y = G(D.x, D.z);
+    const toP = dir.clone();
+    // is the traveler under it (where it comes up, or where it goes in)?
+    const dE = Math.hypot(px - E.x, pz - E.z), dD = Math.hypot(px - D.x, pz - D.z);
+    W.pos.set(E.x - dir.x * 40, E.y - 60, E.z - dir.z * 40);
+    W.breach = { t: -PRE, E, D, toP, R, H, direct: Math.min(dE, dD) < 30, dug: 0, dug2: 0, dive2: null, rise: 1.6, loom: 0.01, dive: 6.4, arc: 8.0 };
+    W.mode = 'breach'; W.roared = false; W.burst = false; W.heading = Math.atan2(dir.z, dir.x);
   };
   // a crater's profile (metres of height to add at distance d), centre depth h, radius R, a rim of sand thrown up round it
   const crater = (R, h, rim) => (d) => { const q = d / R; return (q < 1 ? -h * (1 - q * q) * (1 - q * q) : 0) + rim * Math.exp(-(((q - 1.12) / 0.28) ** 2)); };
@@ -329,7 +334,7 @@ export async function makeWorms(asset, scene, world, audio) {
         }
       } else if (W.mode === 'breach') {
         const B = W.breach; B.t += dt;
-        const r1 = B.rise, r2 = r1 + B.loom, r3 = r2 + B.dive;
+        const r1 = B.rise, r2 = r1 + B.loom, r3 = B.arc + 1.5;
         const start = B.E.clone().addScaledVector(B.toP, -34); start.y = B.E.y - 60;
         if (B.t < 0) {
           // the sand gives way: a funnel sinks into the dunes, sand sliding down its sides into the middle
@@ -341,26 +346,17 @@ export async function makeWorms(asset, scene, world, audio) {
             emit(x, G(x, z) + 0.5, z, -Math.cos(an) * (4 + 6 * k), -1, -Math.sin(an) * (4 + 6 * k), 3 + Math.random() * 4, 1.6, 0.3, 0.4);
           }
           if (Math.random() < 0.3 * k) emit(B.E.x + (Math.random() - 0.5) * 10, B.E.y + 1, B.E.z + (Math.random() - 0.5) * 10, 0, 3 + 6 * k, 0, 8 + Math.random() * 6, 3, 0.05, 0.6);
-        } else if (B.t < r1) {
-          // up out of the sand, steeply, leaning toward the traveler
-          const k = THREE.MathUtils.smootherstep(B.t / r1, 0, 1);
-          W.pos.copy(bez(start, B.E.clone().add(new THREE.Vector3(0, 55, 0)), B.L, k));
+        } else {
+          // the arc: out of the funnel, up and over in one long leap, down into the sand ahead
+          const u = Math.min(1.14, -0.14 + 1.28 * (B.t / B.arc));
+          const gy = B.E.y + (B.D.y - B.E.y) * THREE.MathUtils.clamp(u, 0, 1);
+          W.pos.copy(B.E).addScaledVector(B.toP, B.R * u); W.pos.y = gy + B.H * 4 * u * (1 - u);
           // the funnel blown open into a crater with a rim of thrown sand
           const want = 0.45 + 0.55 * THREE.MathUtils.smoothstep(B.t, 0, 1.2);
           dig(B.E.x, B.E.z, BODY_R * 1.6, crater(BODY_R * 1.6, 14, 0), want - B.dug); B.dug = want;
           const wr = THREE.MathUtils.smoothstep(B.t, 0, 1.0); dig(B.E.x, B.E.z, BODY_R * 1.6, crater(BODY_R * 1.6, 0, 5.5), wr - B.dug2); B.dug2 = wr;
-        } else if (B.t < r2) {
-          // looming: it hangs over them, swaying, drifting a little closer
-          const k = (B.t - r1) / B.loom, sw = Math.sin(B.t * 1.4);
-          W.pos.copy(B.L).addScaledVector(B.toP, 8 * k).add(new THREE.Vector3(-B.toP.z * sw * 4, Math.sin(B.t * 1.9) * 2 - 5 * k, B.toP.x * sw * 4));
-        } else {
-          // the strike: over and down, through where they stand (or beside them), on into the sand
-          const k = THREE.MathUtils.smoothstep((B.t - r2) / B.dive, 0, 1);
-          const L2 = B.L.clone().addScaledVector(B.toP, 8); L2.y -= 5;
-          const mid = B.target.clone().add(new THREE.Vector3(0, 46, 0));
-          W.pos.copy(k < 0.55 ? bez(L2, L2.clone().addScaledVector(B.toP, 20).add(new THREE.Vector3(0, 10, 0)), mid, k / 0.55) : bez(mid, B.target.clone().addScaledVector(B.toP, 14), B.D, (k - 0.55) / 0.45));
           // where the head goes back into the ground: an impact, a second crater
-          if (!B.dive2 && k > 0.5 && W.pos.y < G(W.pos.x, W.pos.z) + 2) {
+          if (!B.dive2 && u > 0.9 && W.pos.y < G(W.pos.x, W.pos.z) + 2) {
             B.dive2 = { x: W.pos.x, z: W.pos.z, t: 0, d: 0 };
             blast(W.pos.x, G(W.pos.x, W.pos.z), W.pos.z, 0.75, B.toP);
             audio?.shot('sand_burst', { vol: Math.max(0.2, 1.1 - dP / 900), rate: 0.8 });
@@ -374,7 +370,7 @@ export async function makeWorms(asset, scene, world, audio) {
         }
         if (!W.roared && B.t > r1 - 0.4) { W.roared = true; audio?.shot('worm_roar', { vol: Math.max(0.5, 1.4 - dP / 1200), rate: 0.78 + Math.random() * 0.08 }); }
         // sand pours from its jaws while it hangs there
-        if (B.t > r1 * 0.7 && B.t < r2 + 0.5) for (let q = 0; q < 3; q++) {
+        if (B.t > 0.3 && B.t < B.arc * 0.55) for (let q = 0; q < 3; q++) {
           const hp = headRoot.localToWorld(new THREE.Vector3((8 + Math.random() * 5) * SCALE, (Math.random() - 0.6) * 5 * SCALE, (Math.random() - 0.5) * 7 * SCALE));
           emit(hp.x, hp.y, hp.z, (Math.random() - 0.5) * 2, -2, (Math.random() - 0.5) * 2, 1.0 + Math.random() * 1.5, 4, 1.0, 0.15, 2);
         }
@@ -393,11 +389,6 @@ export async function makeWorms(asset, scene, world, audio) {
       bu.uHeadIdx.value = W.trailIdx; bu.uHeadFrac.value = dd; bu.uHead.value.copy(W.pos);
       // ---- head: at the front of the trail, facing along it
       const back = trailAt(6), fwd = W.pos.clone().sub(back).normalize();
-      if (W.mode === 'breach' && W.breach.t !== undefined) {
-        const B = W.breach, look = new THREE.Vector3(player.x, G(player.x, player.z) + 1.5, player.z).sub(W.pos).normalize();
-        const w = THREE.MathUtils.smoothstep(B.t, B.rise * 0.6, B.rise) * (1 - THREE.MathUtils.smoothstep(B.t, B.rise + B.loom, B.rise + B.loom + 0.6)) * 0.85;
-        fwd.lerp(look, w).normalize();
-      }
       headRoot.position.copy(W.pos);
       const upv = Math.abs(fwd.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
       const zx = new THREE.Vector3().crossVectors(fwd, upv).normalize(), yx = new THREE.Vector3().crossVectors(zx, fwd);

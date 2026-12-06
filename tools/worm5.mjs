@@ -13,11 +13,11 @@ await p.evaluate(() => {
   f.world.scorpions && (f.world.scorpions.paused = true);
   f.ctl.spawn(z[0], z[1], f.world, 0); f.cam.focus.copy(f.ctl.pos);
   w.breachAt(f.ctl.pos.x, f.ctl.pos.z, false); w.W.cool = 999;
-  const E = w.W.breach.E, T = w.W.breach.target;
-  window.__tgt = { x: (E.x + T.x) / 2, y: E.y + 25, z: (E.z + T.z) / 2 };
+  const E = w.W.breach.E, T = w.W.breach.D;
+  window.__tgt = { x: (E.x + T.x) / 2, y: E.y + 45, z: (E.z + T.z) / 2 };
 });
 for (let i = 0; i < 9; i++) {
-  await p.evaluate((i) => { const f = window.__fw, t = window.__tgt; f.cam.override = { target: { clone: () => new f.camera.position.constructor(t.x, t.y, t.z) } }; f.cam.distT = f.cam.dist = 90; f.cam.pitch = 0.2; f.cam.yaw = 0.9; f.cam.idleT = -1e9; f.dbg.holdCam = true; }, i);
+  await p.evaluate((i) => { const f = window.__fw, t = window.__tgt; f.cam.override = { target: { clone: () => new f.camera.position.constructor(t.x, t.y, t.z) } }; f.cam.distT = f.cam.dist = 300; f.cam.pitch = 0.12; f.cam.yaw = 0.9; f.cam.idleT = -1e9; f.dbg.holdCam = true; }, i);
   await W(1200);
   await p.screenshot({ path: `tools/out/worm5_${tag}_${i}.png` });
 }

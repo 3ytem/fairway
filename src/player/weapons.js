@@ -179,16 +179,17 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
     const stride = (lead === 'run' ? 0.72 * 4.6 : 1.04 * 1.5) * 0.85;
     const PL = 0.58;
     let tz, lift = 0;
-    if (ph < PL) tz = 0.14 + stride * (PL * 0.5 - ph);
-    else { const u = (ph - PL) / (1 - PL), e = u * u * (3 - 2 * u); tz = 0.14 + stride * (-PL * 0.5 + PL * e); lift = Math.sin(u * Math.PI) * 0.13; }
-    tz = lerp(0.24, tz, mv); lift *= mv;
+    // planted out in front of him, a little to the right of his line
+    if (ph < PL) tz = 0.46 + stride * (PL * 0.5 - ph) * 0.8;
+    else { const u = (ph - PL) / (1 - PL), e = u * u * (3 - 2 * u); tz = 0.46 + stride * (-PL * 0.5 + PL * e) * 0.8; lift = Math.sin(u * Math.PI) * 0.14; }
+    tz = lerp(0.5, tz, mv); lift *= mv;
     // the ground under the staff's foot, in the body's frame
-    const tx = -0.36, fw = new V3(Math.sin(ctl.yaw), 0, Math.cos(ctl.yaw)), lf = new V3(Math.cos(ctl.yaw), 0, -Math.sin(ctl.yaw));
+    const tx = -0.17, fw = new V3(Math.sin(ctl.yaw), 0, Math.cos(ctl.yaw)), lf = new V3(Math.cos(ctl.yaw), 0, -Math.sin(ctl.yaw));
     const gx = ctl.pos.x + fw.x * tz + lf.x * tx, gz = ctl.pos.z + fw.z * tz + lf.z * tx;
     const gy = Math.max(-0.3, Math.min(0.4, world.groundHeight(gx, gz) - ctl.pos.y));
     const tip = new V3(tx, gy + lift + 0.01, tz);
     const L = -(spec[W.held].butt ?? -1.1) - 0.02;
-    const hx = -0.27, hz = 0.1 + tz * 0.4, dxz = (hx - tx) ** 2 + (hz - tz) ** 2;
+    const hx = -0.2, hz = 0.2 + tz * 0.32, dxz = (hx - tx) ** 2 + (hz - tz) ** 2;
     const hand = new V3(hx, tip.y + Math.sqrt(Math.max(0.25, L * L - dxz)), hz).sub(cane.err.clone().multiplyScalar(1 - run));
     const dir = hand.clone().sub(tip).normalize();
     // running: carried, slanting forward
