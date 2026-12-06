@@ -15,10 +15,10 @@ const CELL = 64;
 // kind: file, base height in metres (the model is exported at its nominal size), scale range, trunk radius (fraction
 // of height for collision), sway, the levels' ranges in metres (L0 < r0 < L1 < r1 < L2 < r2)
 export const KINDS = {
-  pine:      { file: 'tree_pine',      s: [0.7, 1.35], solid: 0.035, sway: 1.0, r: [70, 420, 1500] },
-  broadleaf: { file: 'tree_broadleaf', s: [0.75, 1.3], solid: 0.05,  sway: 0.8, r: [70, 420, 1500] },
-  dead:      { file: 'tree_dead',      s: [0.7, 1.3],  solid: 0.05,  sway: 0.15, r: [60, 360, 1200] },
-  boulder:   { file: 'rock_boulder',   s: [0.5, 1.8],  solid: 0.42,  sway: 0, r: [60, 360, 1300], sink: 0.12 },
+  pine:      { file: 'tree_pine',      s: [0.7, 1.35], solid: 0.035, sway: 1.0, r: [45, 220, 1400] },
+  broadleaf: { file: 'tree_broadleaf', s: [0.75, 1.3], solid: 0.05,  sway: 0.8, r: [45, 220, 1400] },
+  dead:      { file: 'tree_dead',      s: [0.7, 1.3],  solid: 0.05,  sway: 0.15, r: [50, 260, 1200] },
+  boulder:   { file: 'rock_boulder',   s: [0.5, 1.8],  solid: 0.42,  sway: 0, r: [40, 200, 900], sink: 0.12 },
   spire:     { file: 'rock_tall',      s: [0.7, 1.5],  solid: 0.22,  sway: 0, r: [120, 700, 2200], sink: 0.05 },
   stack:     { file: 'sea_stack',      s: [0.6, 1.4],  solid: 0.2,   sway: 0, r: [160, 900, 2600], sink: 0.0 },
 };
@@ -68,8 +68,15 @@ export async function makeScatter(asset, scene, world, opts = {}) {
   const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
   const slope = (x, z) => { const e = 1.5; return Math.hypot(D.h(x + e, z) - D.h(x - e, z), D.h(x, z + e) - D.h(x, z - e)) / (2 * e); };
   const Z = world.meta.zones || {};
-  const keepOut = [Z.spawn, Z.village, Z.outpost, Z.berth, Z.hoarfast, Z.mothcroft, Z.dusk, Z.redhollow, Z.frostholm, Z.drift, ...(opts.keepOut || [])].filter(Boolean);
-  const clear = (x, z, r) => { for (const p of keepOut) if (Math.hypot(x - p[0], z - p[1]) < r) return false; return true; };
+  // the town, the landing stage and the outpost keep an open ground round them; the settlements only keep their
+  // buildings clear (Mothcroft is meant to stand among its trees)
+  const keepOut = [Z.spawn, Z.village, Z.berth, Z.outpost, ...(opts.keepOut || [])].filter(Boolean);
+  const bSolids = (world.settlements?.list || []).flatMap((st) => st.solids);
+  const clear = (x, z, r) => {
+    for (const p of keepOut) if (Math.hypot(x - p[0], z - p[1]) < r) return false;
+    for (const o of bSolids) if (Math.abs(x - o.x) < o.r + 4 && Math.abs(z - o.z) < o.r + 4 && Math.hypot(x - o.x, z - o.z) < o.r + 3) return false;
+    return true;
+  };
   const buckets = {};      // `${kind}` -> Map(cellKey -> [x, y, z, yaw, s] * n)
   const solids = new Map(); // cellKey -> [{x, z, r, top}]
   const put = (k, x, z, sMul = 1) => {

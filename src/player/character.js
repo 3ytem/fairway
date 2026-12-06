@@ -197,7 +197,7 @@ export class Character {
     if (name === 'M_MaskGlyph') { nm.emissive = new THREE.Color(1.0, 0.72, 0.36); nm.emissiveIntensity = 1.2; this.maskGlyphMat = nm; }
     if (name === 'M_Skin') nm.roughness = 0.62;
     if (name === 'M_Brass') { nm.metalness = 1; nm.roughness = 0.38; }
-    if (name === 'M_Glass') { nm.emissive = new THREE.Color(1.0, 0.62, 0.28); nm.emissiveIntensity = 0.6; nm.roughness = 0.1; this.lanternMat = nm; }
+    if (name === 'M_Glass') { nm.emissive = new THREE.Color(1.0, 0.80, 0.52); nm.emissiveIntensity = 0.45; nm.roughness = 0.1; this.lanternMat = nm; }
     if (name === 'M_Eye') nm.roughness = 0.12;
     this.onMaterial?.(nm);
     ((this.matsByName ||= {})[name] ||= []).push(nm);
@@ -408,7 +408,7 @@ export class Character {
     this._world = ctx.world;
     if (!ctx.force) this.detectFootsteps(ctl);
     if (this.maskGemMat) { const t = performance.now() * 0.001, mg = this.magicGlow || 0; this.maskGemMat.emissiveIntensity = 1.6 + 0.6 * Math.sin(t * 1.7) + 4 * mg; if (this.maskGlyphMat) this.maskGlyphMat.emissiveIntensity = 0.6 + 0.4 * Math.sin(t * 1.1 + 1) + 3 * mg; }
-    if (this.lanternMat) { const t = performance.now(); this.lanternMat.emissiveIntensity = (0.55 + 0.08 * Math.sin(t * 0.013) * Math.sin(t * 0.0071)) * (this.lampK ?? 1); }
+    if (this.lanternMat) { const t = performance.now(); this.lanternMat.emissiveIntensity = (0.38 + 0.06 * Math.sin(t * 0.013) * Math.sin(t * 0.0071)) * (this.lampK ?? 1); }
   }
 
   // crouch: hips down, knees folded with the leg IK so the feet stay where the clip puts them, the back bent

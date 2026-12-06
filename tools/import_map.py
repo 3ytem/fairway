@@ -175,7 +175,7 @@ def massif(mask, top, scale, seed, sx=1.0, terr=0.0):
     return np.where(mask, m, 0)
 # north: a snowy range of long east-west ridges, highest where the painting is whitest
 n_ = mask_of('north')
-h += massif(n_, 380, 600, 2, sx=0.55, terr=0.25) * (0.7 + 0.6 * whiteness) + n_ * 50 * sm(40, 260, din)
+h += massif(n_, 380, 600, 2, sx=0.55, terr=0.0) * (0.7 + 0.6 * whiteness)   # no terracing: it read as hard black bands + n_ * 50 * sm(40, 260, din)
 # central: the great white peak, its ridges running down from the summit, green hills round it
 c_ = mask_of('central')
 PKX, PKZ = (845 - W / 2) * MPP, (585 - H_ / 2) * MPP
@@ -204,7 +204,8 @@ h += e_ * (dunes + rim * sm(20, 120, din) + fins + 8)
 # southwest: a brown plateau with stepped cliffs
 s_ = mask_of('southwest')
 pl = 110 * sm(40, 140, din) + 18 * fbm(240, 3, 5)
-h += s_ * (np.floor(pl / 16) * 16 * 0.85 + pl * 0.15)
+q_ = pl / 16                                    # mesa steps with rounded shoulders (Redhollow keeps its cliffs), not knife edges
+h += s_ * ((np.floor(q_) + sm(0.62, 1.0, q_ % 1)) * 16 * 0.7 + pl * 0.3)
 # south: a snowy hill
 so_ = mask_of('south')
 h += massif(so_, 160, 380, 7) + so_ * sm(20, 160, din) * 30

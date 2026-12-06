@@ -72,7 +72,7 @@ sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
 const dayNight = new DayNight(params.has('hour') ? +params.get('hour') : 16.0);
 // the traveler's lantern actually lights the ground around them after dark
-const lampLight = new THREE.PointLight(0xffa860, 0, 11, 1.6);
+const lampLight = new THREE.PointLight(0xffd2a0, 0, 7.5, 2.0);   // a candle in a lantern: a small warm pool, not a bonfire
 scene.add(lampLight);
 
 const input = new Input(canvas);
@@ -354,7 +354,7 @@ async function start() {
       const lb = hero.bone?.('lantern');
       if (lb) { lb.getWorldPosition(lampLight.position); lampLight.position.y -= 0.12; }
       const ember = hero.runes?.mods.ember;     // the ember rune: a warm glow about you, the lantern brighter
-      lampLight.intensity = (ember ? Math.max(0.9, 4.6 * glow) : 3.2 * glow) * (mapScroll?.open ? 0.3 : 1);
+      lampLight.intensity = (ember ? Math.max(0.7, 3.2 * glow) : 1.9 * glow) * (mapScroll?.open ? 0.3 : 1);
       if (ember) hero.lampK = Math.max(hero.lampK, 0.15 + 5.5 * glow);
     }
     world.update(dt, camera.position, camera.getWorldDirection(_camDir), ctl.pos, camera);

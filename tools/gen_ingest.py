@@ -16,10 +16,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLENDER = '/Applications/Blender.app/Contents/MacOS/Blender'
 # name: height (m) or size (longest side, m), tris for L0, coarser levels, paints (flat colours), grade
 PRESETS = {
-    'tree_pine':      dict(height=14, tris=2400, lods=[500, 90], paints=7, sat=0.85),
-    'tree_broadleaf': dict(height=11, tris=2600, lods=[520, 100], paints=7, sat=0.85),
-    'tree_dead':      dict(height=7,  tris=1600, lods=[360, 80], paints=5, sat=0.8),
-    'rock_boulder':   dict(height=2.6, tris=1400, lods=[320, 70], paints=6, sat=0.8),
+    'tree_pine':      dict(height=14, tris=2000, lods=[340, 64], paints=7, sat=0.85),
+    'tree_broadleaf': dict(height=11, tris=2000, lods=[360, 64], paints=7, sat=0.85),
+    'tree_dead':      dict(height=7,  tris=1400, lods=[280, 60], paints=5, sat=0.8),
+    'rock_boulder':   dict(height=2.6, tris=900, lods=[220, 48], paints=6, sat=0.8),
     'rock_tall':      dict(height=22, tris=2200, lods=[500, 110], paints=6, sat=0.85),
     'sea_stack':      dict(height=44, tris=3000, lods=[700, 140], paints=7, sat=0.85),
     'horse':          dict(height=2.35, tris=6000, lods=[], paints=9, sat=0.9),

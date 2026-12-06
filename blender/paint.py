@@ -147,8 +147,10 @@ def cobbles(size, base, gap, seed, n=9):
     tones = rng.uniform(-1, 1, (n + 2, n + 2))
     for dx in (-1, 0, 1):
         for dy in (-1, 0, 1):
-            cx = np.clip(ix + dx, 0, n); cy = np.clip(iy + dy, 0, n)
-            px = cx + jx[cy, cx]; py = cy + jy[cy, cx]
+            # wrap the cells round the tile's edge so the texture repeats without a seam (a dark grid otherwise)
+            ux, uy = ix + dx, iy + dy
+            cx = ux % n; cy = uy % n
+            px = ux + jx[cy, cx]; py = uy + jy[cy, cx]
             dd = np.hypot(gx - px, gy - py)
             m = dd < best
             second = np.where(m, best, np.minimum(second, dd)); tone = np.where(m, tones[cy, cx], tone); best = np.where(m, dd, best)

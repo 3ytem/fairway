@@ -177,7 +177,8 @@ void main() {
   vec2 sp = uPlayer.xz - uSunDir.xz / max(uSunDir.y, 0.2) * max(vW.y - uPlayer.y + 0.9, 0.0) * 0.6;
   float cs = 1.0 - (1.0 - smoothstep(0.15, 0.55, length(vW.xz - sp))) * 0.55;
   float sh = bakeSh(vShadow) * cs;
-  vec3 amb = skyColor(vec3(0.0, 1.0, 0.0)) * 0.55 + vec3(0.11, 0.09, 0.05);
+  // the warm fill is daylight bounced off the ground: it goes with the sun, and moonlit grass is a cool grey-green
+  vec3 amb = skyColor(vec3(0.0, 1.0, 0.0)) * 0.55 + vec3(0.11, 0.09, 0.05) * (1.0 - 0.92 * uNight) + vec3(0.010, 0.016, 0.026) * uNight;
   vec3 col = vCol * (uSunColor * (ndl + trans * vUv.y) * sh * 0.32 + amb * vAO);
   gl_FragColor = vec4(applyAtmos(col, vW), 1.0);
 }`;
