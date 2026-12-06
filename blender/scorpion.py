@@ -32,8 +32,8 @@ def mat(name, col, rough, metal=0.0, coat=0.0, emit=None):
         if 'Emission Strength' in b.inputs: b.inputs['Emission Strength'].default_value = 0.6
     return m
 # glossy near-black chitin, dark red-brown joints, a dark amber sting with a bead of glowing venom, red eyes
-M = {'shell': mat('Scorp Chitin', (0.020, 0.017, 0.015), 0.2), 'edge': mat('Scorp Joint', (0.11, 0.045, 0.025), 0.4),
-     'sting': mat('Scorp Sting', (0.16, 0.07, 0.025), 0.18), 'eye': mat('Scorp Eye', (0.05, 0.0, 0.0), 0.04, emit=(1.0, 0.06, 0.02)),
+M = {'shell': mat('Scorp Chitin', (0.020, 0.017, 0.015), 0.2), 'edge': mat('Scorp Joint', (0.42, 0.30, 0.17), 0.55),
+     'sting': mat('Scorp Sting', (0.30, 0.03, 0.02), 0.2), 'eye': mat('Scorp Eye', (0.05, 0.0, 0.0), 0.04, emit=(1.0, 0.42, 0.05)),
      'venom': mat('Scorp Venom', (0.5, 0.85, 0.2), 0.1, emit=(0.55, 0.95, 0.2)), 'hair': mat('Scorp Setae', (0.09, 0.06, 0.04), 0.7)}
 import random; random.seed(7)
 def cone(name, base, tip, r, m, n=6):
@@ -59,23 +59,24 @@ def bristles(name, a, b, r, count, length, m, out=None):
 def obj_from_bm(name, bm, m):
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     me.materials.append(m)
-    for p in me.polygons: p.use_smooth = True
+    for p in me.polygons: p.use_smooth = False      # faceted armour plates (stylized), not smooth capsules
     ob = bpy.data.objects.new(name, me); COLL.objects.link(ob); return ob
 
-def segment(name, a, b, r0, r1, m, flat=0.75, ridge=0.0, n=12, rings=8, cap=True):
-    """A chitin segment from a to b: an elongated shell, a bit flattened, swelling in the middle."""
+def segment(name, a, b, r0, r1, m, flat=0.75, ridge=0.0, n=7, rings=5, cap=True):
+    """A chitin segment from a to b: an angular armoured shell (few sides, flat-shaded), a flared lip at its front
+    that overlaps the plate before it, a keel along its back."""
     a, b = V(a), V(b); d = b - a; L = d.length; t = d.normalized()
     side = t.cross(V((0, 0, 1))); side = side.normalized() if side.length > 1e-4 else V((0, 1, 0))
     up = side.cross(t).normalized()
     bm = bmesh.new(); rows = []
     for i in range(rings + 1):
         u = i / rings
-        rr = (r0 + (r1 - r0) * u) * (0.75 + 0.35 * math.sin(math.pi * u) ** 0.6)
+        rr = (r0 + (r1 - r0) * u) * (0.8 + 0.3 * math.sin(math.pi * u) ** 0.6) * (1.16 if i == 0 else 1.0)
         c = a + d * u
         row = []
         for k in range(n):
             q = k / n * TAU
-            ex = 1.0 + ridge * max(0.0, math.sin(q)) ** 6
+            ex = 1.0 + (ridge + 0.35) * max(0.0, math.sin(q)) ** 8
             p = c + side * math.cos(q) * rr + up * math.sin(q) * rr * flat * ex
             row.append(bm.verts.new(p))
         rows.append(row)
@@ -87,7 +88,7 @@ def segment(name, a, b, r0, r1, m, flat=0.75, ridge=0.0, n=12, rings=8, cap=True
     ob = obj_from_bm(name, bm, m)
     return ob
 
-def ellipsoid(name, c, r, m, seg=20, ring=12, f=None):
+def ellipsoid(name, c, r, m, seg=12, ring=7, f=None):
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=ring, radius=1.0)
     for v in bm.verts:
@@ -142,6 +143,13 @@ for s in (-1, 1):   # eyes: a pair on the crest, clusters at the front corners
     for q in range(5): parts.append(ellipsoid(f'EyeS_{s}_{q}', (0.78 - q * 0.025, s * (0.16 + q * 0.018), H + 0.17 - 0.004 * q), (0.014, 0.014, 0.012), M['eye']))
 # chelicerae (little front pincers at the mouth)
 for s in (-1, 1): parts.append(segment(f'Chel_{s}', (0.78, s * 0.05, H + 0.10), (0.88, s * 0.06, H + 0.07), 0.035, 0.02, M['shell']))
+# a serrated rim round the carapace, horns over the eyes
+for q in range(16):
+    a = -1.2 + q * 0.16
+    for s3 in (-1, 1):
+        x = 0.48 + 0.32 * math.cos(a); y = s3 * 0.29 * abs(math.sin(a)) + s3 * 0.02
+        parts.append(cone(f'Rim_{q}_{s3}', (x, y, H + 0.11), (x + 0.03 * math.cos(a), y + s3 * 0.06, H + 0.13), 0.016, M['edge'], 4))
+for s3 in (-1, 1): parts.append(cone(f'Horn_{s3}', (0.62, s3 * 0.08, H + 0.22), (0.74, s3 * 0.12, H + 0.33), 0.03, M['edge'], 5))
 body = join(parts, 'Scorp_Body'); set_origin(body, (0, 0, 0))
 
 # ---------------------------------------------------------------- tail: five segments and the sting, straight back at rest
@@ -179,8 +187,9 @@ for s, L in ((1, 'L'), (-1, 'R')):
     arm1 = segment(f'Scorp_Arm_{L}_1', a0, a1, 0.06, 0.055, M['shell']); set_origin(arm1, a0); parent(arm1, body)
     arm2 = segment(f'Scorp_Arm_{L}_2', a1, a2, 0.06, 0.07, M['shell'], ridge=0.2); set_origin(arm2, a1); parent(arm2, arm1)
     # the claw: a great swollen hand with a fixed finger, and a movable finger hinged at its tip
-    hand = ellipsoid('Hand', a2 + V((0.17, 0, 0)), (0.22, 0.13, 0.095), M['shell'], f=lambda p: V((p.x, p.y, p.z * (1 + 0.3 * max(0, p.y * s) / 0.1))))
-    gran = [ellipsoid(f'HandGran_{q}', a2 + V((0.04 + 0.03 * q, s * (0.05 + 0.04 * math.sin(q * 2.3)), 0.07 + 0.02 * math.cos(q * 1.7))), (0.013, 0.013, 0.01), M['edge'], seg=6, ring=4) for q in range(9)]
+    hand = ellipsoid('Hand', a2 + V((0.17, 0, 0)), (0.27, 0.16, 0.12), M['shell'], f=lambda p: V((p.x, p.y, p.z * (1 + 0.3 * max(0, p.y * s) / 0.1))))
+    gran = [cone(f'HandSpike_{q}', a2 + V((0.02 + 0.06 * q, s * 0.13, 0.04)), a2 + V((0.05 + 0.06 * q, s * 0.21, 0.09)), 0.02, M['edge'], 4) for q in range(5)]
+    gran += [ellipsoid(f'HandGran_{q}', a2 + V((0.04 + 0.03 * q, s * (0.05 + 0.04 * math.sin(q * 2.3)), 0.07 + 0.02 * math.cos(q * 1.7))), (0.013, 0.013, 0.01), M['edge'], seg=6, ring=4) for q in range(9)]
     fixed = segment('FixedF', a2 + V((0.34, -s * 0.035, 0)), a2 + V((0.66, -s * 0.08, -0.01)), 0.055, 0.01, M['shell'])
     teeth = [cone(f'Tooth_{q}', a2 + V((0.39 + q * 0.035, -s * 0.03, 0)), a2 + V((0.39 + q * 0.035 + 0.01, s * 0.0, 0)), 0.01, M['edge'], 5) for q in range(7)]
     claw = join([hand, fixed] + teeth + gran, f'Scorp_Arm_{L}_Claw'); set_origin(claw, a2); parent(claw, arm2)

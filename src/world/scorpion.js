@@ -10,7 +10,8 @@ const TAU = Math.PI * 2;
 // the sting's tip in the sting part's own frame (blender/scorpion.py: telson curve end, Blender (x, y, z) -> three (x, z, -y))
 const STING_TIP = new THREE.Vector3(-0.37, -0.234, 0);
 // big now (about twice a man's length): reach and spacing scale with it
-const NOTICE = 36, GIVE_UP = 60, CHASE = 4.4, WANDER = 1.1, REACH = 3.6;
+// the wastes are the deadliest place in Fairway: they see you from far, and come in numbers
+const NOTICE = 48, GIVE_UP = 80, CHASE = 4.7, WANDER = 1.1, REACH = 3.6;
 
 export async function makeScorpions(asset, scene, world, audio) {
   const nests = world.meta2?.nests || [];
@@ -24,7 +25,7 @@ export async function makeScorpions(asset, scene, world, audio) {
   const G = (x, z) => world.groundHeight(x, z);
   let seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  for (const [nx, nz] of nests) for (let k = 0; k < 2; k++) {
+  for (const [nx, nz] of nests) for (let k = 0; k < 4; k++) {
     const root = gltf.scene.clone(true);
     const J = (n) => root.getObjectByName(n);
     const s = {
