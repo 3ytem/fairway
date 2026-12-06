@@ -32,7 +32,9 @@ PAINTS = opt('--paints', 9, int)
 SAT = opt('--sat', 0.9)
 SATFLOOR = opt('--satfloor', 0.0)
 SATMAX = opt('--satmax', 1.0)
-TINT = opt('--tint', '', str)       # multiply every paint by this colour (sRGB hex), e.g. ochre for desert rock
+TINT = opt('--tint', '', str)
+TRUNK = opt('--trunk', '', str)     # 'hex,zfrac': faces below zfrac of the height take this flat colour (a trunk)
+TINTHUE = [float(x) for x in opt('--tinthue', '', str).split(',') if x]   # tint only paints with a hue in [h0, h1] degrees       # multiply every paint by this colour (sRGB hex), e.g. ochre for desert rock
 VAL = opt('--val', 1.0)
 YAW = opt('--yaw', 0)
 PREVIEW = opt('--preview', '', str)
@@ -205,10 +207,18 @@ for c in cent:
 paints = np.array(paints)
 if TINT:
     tc = np.array([int(TINT.lstrip('#')[i:i + 2], 16) / 255 for i in (0, 2, 4)])
-    paints = np.clip(paints * tc, 0, 1)
+    for i_, pc in enumerate(paints):
+        hue = colorsys.rgb_to_hls(*pc)[0] * 360
+        if not TINTHUE or TINTHUE[0] <= hue <= TINTHUE[1]: paints[i_] = np.clip(pc * tc, 0, 1)
 print('PAINTS', ['#%02x%02x%02x' % tuple(int(round(x * 255)) for x in p) for p in paints],
       'share', [round(float(area[lab == k].sum() / area.sum()), 3) for k in range(K)])
 lin = np.where(paints <= 0.04045, paints / 12.92, np.power((paints + 0.055) / 1.055, 2.4))
+if TRUNK:
+    th, zf = TRUNK.split(','); tc_ = np.array([int(th.lstrip('#')[i:i + 2], 16) / 255 for i in (0, 2, 4)])
+    tl = np.where(tc_ <= 0.04045, tc_ / 12.92, np.power((tc_ + 0.055) / 1.055, 2.4))
+    lin = np.vstack([lin, tl]); TI = len(lin) - 1
+    cz = np.empty(tris * 3, np.float32); me.polygons.foreach_get('center', cz); cz = cz.reshape(-1, 3)[:, 2]
+    lab = np.where(cz < float(zf) * float(hi[2] - lo[2]) + float(lo[2]), TI, lab)
 face_lin = lin[lab]
 
 # write as a face-corner colour (flat per face)

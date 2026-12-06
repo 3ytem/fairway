@@ -17,7 +17,7 @@ BLENDER = '/Applications/Blender.app/Contents/MacOS/Blender'
 # name: height (m) or size (longest side, m), tris for L0, coarser levels, paints (flat colours), grade
 PRESETS = {
     'tree_pine':      dict(height=14, tris=2000, lods=[700, 150], paints=7, sat=1.25, val=1.05, satmax=0.42, tint='#f2dccc'),
-    'tree_broadleaf': dict(height=11, tris=2000, lods=[700, 150], paints=7, sat=1.25, val=1.05, tint='#bcd6a4'),
+    'tree_broadleaf': dict(height=11, tris=2000, lods=[700, 150], paints=10, tinthue='38,150', trunk='#6e4a2c,0.38', sat=1.25, val=1.05, tint='#a6d290'),
     'tree_dead':      dict(height=7,  tris=1400, lods=[500, 120], paints=5, sat=1.25, val=1.12),
     'rock_boulder':   dict(height=2.6, tris=900, lods=[300, 80], paints=6, sat=1.25, val=1.12, satfloor=0.05, satk=1.6, satmax=0.24),
     'rock_tall':      dict(height=22, tris=2200, lods=[900, 300], paints=6, sat=1.25, val=1.0, tint='#f4d2a4', satfloor=0.05, satk=1.6, satmax=0.24),
@@ -55,6 +55,8 @@ def main():
     if P['lods']: cmd += ['--lods', ','.join(map(str, P['lods'])), '--name', name]
     if 'yaw' in P: cmd += ['--yaw', str(P['yaw'])]
     if 'tint' in P: cmd += ['--tint', P['tint']]
+    if 'tinthue' in P: cmd += ['--tinthue', P['tinthue']]
+    if 'trunk' in P: cmd += ['--trunk', P['trunk']]
     r = subprocess.run(cmd, capture_output=True, text=True)
     log = [l for l in r.stdout.splitlines() if l.split(' ')[0] in ('SOURCE', 'SIZE', 'PAINTS', 'FINAL', 'LOD1', 'LOD2', 'EXPORTED', 'TEXTURE', 'WARNING:')]
     print('\n'.join(log))
