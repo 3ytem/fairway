@@ -238,6 +238,9 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
       W.combo = W.comboT > 0 ? (W.combo + 1) % set.length : 0;
       W.atk = { sw: set[W.combo], t: 0, hit: false };
       W.lunge = set[W.combo].heavy ? 4.2 : 2.6;      // a step into the blow
+      // soft lock: the swing turns to the nearest foe in front and the step closes the gap to it
+      const tg = ctl && W.scorps?.nearest?.(ctl.pos, 6, ctl.yaw, 1.35);
+      if (tg) { ctl.yaw = Math.atan2(tg.dx, tg.dz); W.lunge = THREE.MathUtils.clamp((tg.d - 1.4) * 2.4, 1.2, 7); }
     },
     // the attack button held: after a swing (or from guard) the blade is drawn back and gathers; let go to thrust
     hold(down, dt) {
@@ -258,7 +261,7 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
       drawOverlay(dt);
     },
     update0(dt, ctl, scorpions, onHit) {
-      W.ctl = ctl;
+      W.ctl = ctl; W.scorps = scorpions;
       W.comboT -= dt; ringT += dt;
       if (ringT < 0.9) { ring.visible = true; const k = ringT / 0.9; ring.scale.setScalar(0.5 + 5 * k); ring.material.opacity = 0.55 * (1 - k); } else ring.visible = false;
       if (W.hitStop > 0) W.hitStop -= dt / 0.08;      // (main slows time while it lasts; dt is already slowed)
@@ -359,7 +362,7 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
         }
         if (n) audio?.shot('m_impact', { vol: 0.5, rate: W.kind === 'great' ? 0.75 : 1.3 });
         if (W.kind === 'staff') { ringT = 0; ring.position.set(ctl.pos.x + fwd.x * 0.9, world.groundHeight(ctl.pos.x + fwd.x * 0.9, ctl.pos.z + fwd.z * 0.9) + 0.06, ctl.pos.z + fwd.z * 0.9); audio?.shot('sand_burst', { vol: 0.35, rate: 1.6 }); }
-        if (n) W.hitStop = A.sw.heavy ? 0.11 : 0.07;                   // the blow bites: time catches for a moment
+        if (n) W.hitStop = A.sw.plunge || A.sw.thrust ? 0.17 : A.sw.heavy || A.sw.spin ? 0.13 : 0.08;   // the blow bites: time catches for a moment
         onHit?.(n, A.sw.heavy);
       }
       // the trail: the blade from guard to tip, the last few frames

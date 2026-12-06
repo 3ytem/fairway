@@ -7,11 +7,13 @@ import { patchMaterial } from './atmosphere.js';
 // fast on the sand but a little slower than a running traveler. Caught, you are thrown by a claw or
 // the sting. Animation is procedural on the model's joints (blender/scorpion.py).
 const TAU = Math.PI * 2;
+const TELL = new THREE.Color(1.0, 0.22, 0.05), FLASH = new THREE.Color(1, 0.95, 0.9);
 // the sting's tip in the sting part's own frame (blender/scorpion.py: telson curve end, Blender (x, y, z) -> three (x, z, -y))
 const STING_TIP = new THREE.Vector3(-0.37, -0.234, 0);
 // big now (about twice a man's length): reach and spacing scale with it
 // the wastes are the deadliest place in Fairway: they see you from far, and come in numbers
 const NOTICE = 48, GIVE_UP = 80, CHASE = 4.7, WANDER = 1.1, REACH = 3.6;
+const CLAW_HIT = 0.55, CLAW_T = 0.95, STING_HIT = 0.78, STING_T = 1.3;   // wind-ups you can read
 
 export async function makeScorpions(asset, scene, world, audio) {
   const nests = world.meta2?.nests || [];
@@ -38,6 +40,10 @@ export async function makeScorpions(asset, scene, world, audio) {
     };
     for (const L of ['L', 'R']) for (let i = 1; i <= 4; i++) s.legs.push({ f: J(`Scorp_Leg_${L}${i}_1`), t: J(`Scorp_Leg_${L}${i}_2`), side: L === 'L' ? 1 : -1, i, ph: ((i + (L === 'L' ? 0 : 1)) % 2) * 0.5 });
     root.scale.setScalar(s.scale);
+    // its own materials, so it can glow on its own: ember-red while it gathers for a blow, white when struck
+    s.mats = [];
+    root.traverse((c) => { if (c.isMesh && c.material?.isMeshStandardMaterial) { c.material = c.material.clone(); s.mats.push({ m: c.material, e: c.material.emissive.clone().multiplyScalar(c.material.emissiveIntensity || 1) }); c.material.emissiveIntensity = 1; } });
+    s.flash = 0; s.squash = 0; s.tell = 0;
     s.pos.y = G(s.pos.x, s.pos.z);
     scene.add(root); root.visible = false;
     list.push(s);
@@ -47,6 +53,19 @@ export async function makeScorpions(asset, scene, world, audio) {
     list,
     // player: Controller; returns a hit {dir, force} when one connects
     paused: false,
+    // the scorpion a swing should turn to: nearest alive within maxD and within maxAng of the facing
+    nearest(P, maxD, yaw, maxAng) {
+      let best = null, bd = maxD;
+      for (const s of list) {
+        if (!s.root.visible || s.mode === 'dead') continue;
+        const dx = s.pos.x - P.x, dz = s.pos.z - P.z, d = Math.hypot(dx, dz) - s.scale * 0.6;
+        if (d > bd) continue;
+        let da = Math.atan2(dx, dz) - yaw; da = Math.atan2(Math.sin(da), Math.cos(da));
+        if (Math.abs(da) > maxAng) continue;
+        bd = d; best = { s, dx, dz, d };
+      }
+      return best;
+    },
     // debug: bring the nearest scorpion to a spot near the traveler
     bring(P) {
       let best = null, bd = 1e18; for (const s of list) { const d = s.pos.distanceToSquared(P); if (d < bd) { bd = d; best = s; } }
@@ -63,7 +82,8 @@ export async function makeScorpions(asset, scene, world, audio) {
         if (d > reach + s.scale * 0.8 || (dx * dir.x + dz * dir.z) / Math.max(d, 1e-3) < arc) continue;
         n++; s.hp = (s.hp ?? 3) - power;
         s.kb = { x: dx / Math.max(d, 1e-3) * 7 * power, z: dz / Math.max(d, 1e-3) * 7 * power };
-        s.mode = s.hp <= 0 ? 'dead' : 'stunned'; s.t = 0; s.atkT = 0;
+        s.mode = s.hp <= 0 ? 'dead' : 'stunned'; s.t = 0; s.atkT = 0; s.flash = 1; s.squash = 1; s.tell = 0;
+        if (s.mode === 'dead') api.onKill?.(s);
         audio?.shot('scorp_snap', { vol: 0.9, rate: 0.6 }); audio?.shot('scorp_hiss', { vol: 0.8, rate: 1.4 });
       }
       return n;
@@ -104,7 +124,10 @@ export async function makeScorpions(asset, scene, world, audio) {
           s.hissT -= dt; if (s.hissT <= 0) { s.hissT = 3 + rnd() * 4; audio?.shot('scorp_hiss', { vol: 0.5 * (1 - d / 60), rate: 1.0 + rnd() * 0.3 }); }
         } else if (s.mode === 'attack') {
           s.atkT += dt;
-          const hitAt = s.atk === 'claw' ? 0.32 : 0.5;
+          // the blow is told before it comes: the claws rear back / the tail draws up, and it glows ember-red as it
+          // gathers - long enough to see it and dash out of the way
+          const hitAt = s.atk === 'claw' ? CLAW_HIT : STING_HIT;
+          s.tell = THREE.MathUtils.smoothstep(s.atkT, 0.05, hitAt) * (s.atkT < hitAt + 0.05 ? 1 : 0);
           if (!s.hitDone && s.atkT > hitAt) {
             s.hitDone = true;
             // the claw catches you if you are within reach; the sting only if its tip actually gets to you
@@ -112,7 +135,7 @@ export async function makeScorpions(asset, scene, world, audio) {
             if (landed && onFoot) hit = { dir: new THREE.Vector3(dx, 0, dz).normalize(), force: s.atk === 'sting' ? 1.0 : 0.75, sting: s.atk === 'sting' };
             audio?.shot('scorp_snap', { vol: 0.8, rate: s.atk === 'sting' ? 0.8 : 1.1 });
           }
-          if (s.atkT > (s.atk === 'claw' ? 0.7 : 1.05)) { s.mode = 'chase'; s.cool = 1.4 + rnd(); }
+          if (s.atkT > (s.atk === 'claw' ? CLAW_T : STING_T)) { s.mode = 'chase'; s.cool = 1.4 + rnd(); s.tell = 0; }
         }
         // ---- body: turn and walk
         let wantYaw = s.yaw, wantSpeed = 0;
@@ -144,6 +167,11 @@ export async function makeScorpions(asset, scene, world, audio) {
         s.root.position.set(s.pos.x, s.pos.y + Math.abs(Math.sin(s.gait * TAU)) * 0.02 * moving, s.pos.z);
         // model forward is +X: yaw so +X points along the heading
         s.root.rotation.set(roll * 0.8, s.yaw - Math.PI / 2, pitch * 0.8, 'YXZ');
+        // struck: a squash and a white flash; gathering: an ember glow
+        s.flash *= Math.exp(-dt * 9); s.squash *= Math.exp(-dt * 10);
+        const sq = s.squash * Math.sin(s.squash * 9);
+        s.root.scale.set(s.scale * (1 + 0.12 * sq), s.scale * (1 - 0.14 * sq), s.scale * (1 + 0.12 * sq));
+        for (const M of s.mats) M.m.emissive.copy(M.e).add(TELL.clone().multiplyScalar(s.tell * 0.32 * (0.7 + 0.3 * Math.sin(s.atkT * 40)))).add(FLASH.clone().multiplyScalar(s.flash * 1.0));
         for (const L of s.legs) {
           const ph = (s.gait + L.ph) * TAU;
           const swing = Math.sin(ph) * 0.38 * moving, lift = Math.max(0, Math.cos(ph)) * 0.45 * moving;
@@ -154,7 +182,7 @@ export async function makeScorpions(asset, scene, world, audio) {
         const breathe = Math.sin(s.t * 1.7) * 0.04;
         // the tail: carried low and curled when calm, high and coiled over the back when roused; the sting lashes forward to strike
         let strike = 0;
-        if (s.mode === 'attack' && s.atk === 'sting') { const u = s.atkT / 1.05; strike = THREE.MathUtils.smoothstep(u, 0.1, 0.45) * (1 - THREE.MathUtils.smoothstep(u, 0.62, 1.0)); }
+        if (s.mode === 'attack' && s.atk === 'sting') { const u = s.atkT / STING_T; strike = THREE.MathUtils.smoothstep(u, 0.1, 0.45) * (1 - THREE.MathUtils.smoothstep(u, 0.62, 1.0)); }
         s.tail.forEach((seg, k) => {
           const curl = THREE.MathUtils.lerp(0.22, 0.7, s.alert) + breathe + Math.sin(s.t * 2.3 + k) * 0.03 + (s.alert > 0.5 ? Math.sin(s.t * 13 + k) * 0.015 : 0);
           seg.rotation.set(0, Math.sin(s.t * 0.9 + k * 0.6) * 0.06 * (1 - s.alert * 0.5), -(k === 0 ? curl * 0.8 : curl));
@@ -187,7 +215,7 @@ export async function makeScorpions(asset, scene, world, audio) {
         s.tipDist = tipW().distanceTo(chest);
         // claws: held forward, opening when roused, snapping on a claw attack
         let snap = 0;
-        if (s.mode === 'attack' && s.atk === 'claw') { const u = s.atkT / 0.7; snap = Math.sin(Math.min(1, u * 1.4) * Math.PI); }
+        if (s.mode === 'attack' && s.atk === 'claw') { const u = s.atkT / CLAW_T; snap = u < CLAW_HIT / CLAW_T ? -0.6 * Math.sin(Math.min(1, u / (CLAW_HIT / CLAW_T)) * Math.PI * 0.5) : Math.sin(Math.min(1, (u - CLAW_HIT / CLAW_T) * 4) * Math.PI); }
         for (const A of s.arms) {
           A.a1.rotation.set(0, A.side * (0.15 - 0.35 * snap), -0.1 * s.alert);
           A.a2.rotation.set(0, A.side * (-0.25 + 0.4 * snap) + Math.sin(s.t * 1.3 + A.side) * 0.05, 0.05 * s.alert);

@@ -78,5 +78,15 @@
   ],
   "lods": 1,
   "source": "Triverse (CC BY 4.0)"
+ },
+ "villager_veil": {
+  "height": 2.2,
+  "size": [
+   0.82,
+   0.56,
+   2.2
+  ],
+  "lods": 1,
+  "source": "Triverse (CC BY 4.0)"
  }
 }

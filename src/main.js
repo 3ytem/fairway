@@ -268,6 +268,13 @@ async function start() {
   try {
     magic = makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audio, post, weapons });
     glider = new Glider(scene, hero, magic.fx);
+    // a scorpion's death: it bursts in a plume of sand and a spray of embers
+    if (world.scorpions) world.scorpions.onKill = (sc) => {
+      const p = sc.pos.clone(); p.y = world.groundHeight(p.x, p.z) + 0.6;
+      for (let i = 0; i < 20; i++) { const a = Math.random() * 6.283, r = 3 + Math.random() * 5; magic.fx.smoke({ p: p.clone(), v: new THREE.Vector3(Math.cos(a) * r, 1.2 + Math.random() * 2.5, Math.sin(a) * r), life: 0.8 + Math.random() * 0.4, size: [0.35, 1.3], col: [0.7, 0.56, 0.38, 0.75], col1: [0.7, 0.56, 0.38, 0], drag: 2.2 }); }
+      for (let i = 0; i < 30; i++) magic.fx.spark({ p: p.clone(), v: new THREE.Vector3(Math.random() - 0.5, Math.random() * 1.2, Math.random() - 0.5).normalize().multiplyScalar(8 + Math.random() * 8), life: 0.5 + Math.random() * 0.4, size: [0.08, 0.01], col: [5, 2, 0.6, 1], col1: [2, 0.4, 0.1, 0], grav: 9, drag: 1 });
+      magic.fx.flash(p, [1, 0.5, 0.2], 25, 0.25); cam.shake = Math.max(cam.shake, 0.8);
+    };
     book = new Spellbook(magic);
     book.onOpen = () => document.exitPointerLock?.();
     book.onClose = () => input.lock();
@@ -426,7 +433,12 @@ async function start() {
     if (world.scorpions) {
       const onFoot = mode === 'walk' && ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z) < 3;
       const hit = world.scorpions.update(dt, ctl, onFoot);
-      if (hit && !dbg.fly && !magic?.absorb()) {
+      if (hit && ctl.dashT > 0) {
+        // dashed through it: the blow goes by (a shimmer where it would have landed)
+        const p = ctl.pos.clone(); p.y += 1;
+        for (let i = 0; i < 14; i++) magic?.fx.glowP({ p: p.clone(), v: new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.6, Math.random() - 0.5).multiplyScalar(5), life: 0.4, size: [0.12, 0.02], col: [0.8, 0.95, 1.3, 0.8], col1: [0.5, 0.7, 1, 0], drag: 3 });
+        audio.shot('m_rush', { vol: 0.4, rate: 1.6 });
+      } else if (hit && !dbg.fly && !magic?.absorb()) {
         delivery?.drop(ctl);                        // the parcel is knocked out of his arms
         // thrown by a claw or the sting
         const sk = 1 - 0.65 * (hero.runes?.mods.stone || 0);   // the stone rune keeps your feet
@@ -704,7 +716,7 @@ async function start() {
     }
     weapons?.hold(input.down('Mouse0') && input.locked && mode === 'walk' && !delivery?.carrying, dt);
     if (weapons) weapons.suspend = !!mapScroll?.busy;
-    weapons?.update(dt, ctl, world.scorpions, (n, heavy) => { if (n) cam.shake = Math.max(cam.shake, heavy ? 0.9 : 0.5); });
+    weapons?.update(dt, ctl, world.scorpions, (n, heavy) => { if (n) { cam.shake = Math.max(cam.shake, heavy ? 1.15 : 0.6); cam.fovKick = Math.max(cam.fovKick || 0, heavy ? 4 : 2); } });
     magic?.update(dt, input, mode === 'walk' && input.locked && !mapScroll?.busy && !tailor?.open && !book?.open && !doorT && !world.town?.inside && !delivery?.carrying);
     delivery?.update(dt, ctl);
     life?.update(dt, cam);
