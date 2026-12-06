@@ -30,6 +30,9 @@ HEIGHT = opt('--height', 0)
 SIZE = opt('--size', 0)
 PAINTS = opt('--paints', 9, int)
 SAT = opt('--sat', 0.9)
+SATFLOOR = opt('--satfloor', 0.0)
+SATMAX = opt('--satmax', 1.0)
+TINT = opt('--tint', '', str)       # multiply every paint by this colour (sRGB hex), e.g. ochre for desert rock
 VAL = opt('--val', 1.0)
 YAW = opt('--yaw', 0)
 PREVIEW = opt('--preview', '', str)
@@ -73,6 +76,22 @@ bm = bmesh.new(); bm.from_mesh(me)
 bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
 bmesh.ops.triangulate(bm, faces=bm.faces)
 bm.to_mesh(me); bm.free()
+# colours are read from the FULL-detail mesh: after decimation a big face's UVs stretch over many unrelated atlas
+# charts and its colour averages to grey. Every hi-res face's colour (texture at its centroid) + a BVH of them.
+from mathutils.bvhtree import BVHTree
+def tex_px():
+    W, H = img.size
+    px = np.empty(W * H * 4, np.float32); img.pixels.foreach_get(px); return W, H, px.reshape(H, W, 4)[:, :, :3]
+hi_fc = None
+if img is not None and me.uv_layers.active is not None:
+    W_, H_, PX = tex_px()
+    T0 = len(me.polygons)
+    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
+    ls = np.empty(T0, np.int64); me.polygons.foreach_get('loop_start', ls)
+    c = (uv[ls] + uv[ls + 1] + uv[ls + 2]) / 3
+    hi_fc = PX[np.clip(((c[:, 1] % 1) * (H_ - 1)).astype(np.int64), 0, H_ - 1), np.clip(((c[:, 0] % 1) * (W_ - 1)).astype(np.int64), 0, W_ - 1)]
+    hi_bvh = BVHTree.FromObject(ob, bpy.context.evaluated_depsgraph_get())
+    print('HI-RES colours', T0)
 n = len(me.polygons)
 if n > TRIS:
     mod = ob.modifiers.new('dec', 'DECIMATE'); mod.decimate_type = 'COLLAPSE'; mod.ratio = TRIS / n
@@ -93,6 +112,21 @@ for f in bm.faces:
     if len(isl) < 12: crumbs += isl
 if crumbs: bmesh.ops.delete(bm, geom=list(set(crumbs)), context='FACES')
 bm.to_mesh(me); bm.free()
+fc_final = None
+if hi_fc is not None:
+    Tn = len(me.polygons)
+    vco = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', vco); vco = vco.reshape(-1, 3)
+    vi = np.empty(Tn * 3, np.int64); me.polygons.foreach_get('vertices', vi); tri = vco[vi.reshape(-1, 3)]
+    bary = np.array([[1/3, 1/3, 1/3], [4/6, 1/6, 1/6], [1/6, 4/6, 1/6], [1/6, 1/6, 4/6], [0.5, 0.25, 0.25], [0.25, 0.5, 0.25], [0.25, 0.25, 0.5]], np.float32)
+    pts = np.einsum('sk,tkd->tsd', bary, tri)
+    fc_final = np.zeros((Tn, 3), np.float32)
+    for i in range(Tn):
+        acc = np.zeros(3, np.float32); k = 0
+        for q in pts[i]:
+            hit = hi_bvh.find_nearest(V(q.tolist()))
+            if hit[2] is not None: acc += hi_fc[hit[2]]; k += 1
+        fc_final[i] = acc / max(k, 1)
+    del hi_bvh
 
 # ---- orient, place and size
 if YAW: ob.data.transform(Matrix.Rotation(math.radians(YAW), 4, 'Z'))
@@ -110,7 +144,9 @@ print('SIZE', [round(float(x), 2) for x in (hi - lo)])
 # ---- paint: texture colour per face -> k-means paints -> neighbour vote
 tris = len(me.polygons)
 uvl = me.uv_layers.active
-if img is not None and uvl is not None:
+if fc_final is not None:
+    fc = fc_final
+elif img is not None and uvl is not None:
     W, H = img.size
     px = np.empty(W * H * 4, np.float32); img.pixels.foreach_get(px); px = px.reshape(H, W, 4)[:, :, :3]
     # image pixels are linear floats if the image is non-colour, sRGB-decoded otherwise; Blender gives linear for sRGB
@@ -161,9 +197,15 @@ import colorsys
 paints = []
 for c in cent:
     h, l, sat = colorsys.rgb_to_hls(*np.clip(c, 0, 1))
-    r, g, b = colorsys.hls_to_rgb(h, min(1, l * VAL), min(1, sat * SAT))
+    # generated albedos are muted (the lighting makes the colour in their previews): keep each paint's hue and
+    # lift its saturation to a floor, so the flat paints read like the wanderer's (madder red, teal, linen, umber)
+    sat2 = min(SATMAX, SATFLOOR + sat * SAT) if sat > 0.012 else sat
+    r, g, b = colorsys.hls_to_rgb(h, min(1, l * VAL), sat2)
     paints.append((r, g, b))
 paints = np.array(paints)
+if TINT:
+    tc = np.array([int(TINT.lstrip('#')[i:i + 2], 16) / 255 for i in (0, 2, 4)])
+    paints = np.clip(paints * tc, 0, 1)
 print('PAINTS', ['#%02x%02x%02x' % tuple(int(round(x * 255)) for x in p) for p in paints],
       'share', [round(float(area[lab == k].sum() / area.sum()), 3) for k in range(K)])
 lin = np.where(paints <= 0.04045, paints / 12.92, np.power((paints + 0.055) / 1.055, 2.4))
@@ -199,10 +241,18 @@ lod_obs = [ob]
 if LODS:
     bvh = BVHTree.FromObject(ob, bpy.context.evaluated_depsgraph_get())
     for li, tgt in enumerate(LODS, 1):
-        cp = ob.copy(); cp.data = ob.data.copy(); bpy.context.collection.objects.link(cp)
+        prev = lod_obs[-1]
+        cp = prev.copy(); cp.data = prev.data.copy(); bpy.context.collection.objects.link(cp)
         cp.name = cp.data.name = f'{NAME}_L{li}'
         bpy.ops.object.select_all(action='DESELECT'); cp.select_set(True); bpy.context.view_layer.objects.active = cp
-        m2 = cp.modifiers.new('dec', 'DECIMATE'); m2.decimate_type = 'COLLAPSE'; m2.ratio = min(1, tgt / len(cp.data.polygons)); m2.use_collapse_triangulate = True
+        if li >= 2:
+            # the far level: one closed voxel shell first (keeps thin trunks the collapse would eat), then reduce
+            vs = float((hi - lo).max()) / 44
+            so = cp.modifiers.new('sol', 'SOLIDIFY'); so.thickness = vs * 2.2; so.offset = 0.0   # thin sheets (branch tiers) survive the voxels
+            bpy.ops.object.modifier_apply(modifier=so.name)
+            rm = cp.modifiers.new('rem', 'REMESH'); rm.mode = 'VOXEL'; rm.voxel_size = vs
+            bpy.ops.object.modifier_apply(modifier=rm.name)
+        m2 = cp.modifiers.new('dec', 'DECIMATE'); m2.decimate_type = 'COLLAPSE'; m2.ratio = min(1, tgt / sum(len(p.vertices) - 2 for p in cp.data.polygons)); m2.use_collapse_triangulate = True
         bpy.ops.object.modifier_apply(modifier=m2.name)
         cm = cp.data; T2 = len(cm.polygons)
         cen = np.empty(T2 * 3, np.float32); cm.polygons.foreach_get('center', cen); cen = cen.reshape(-1, 3)

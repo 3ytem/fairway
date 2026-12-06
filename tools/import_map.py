@@ -270,6 +270,7 @@ meta = {
     'kind': 'fairway', 'version': 1, 'n': N, 'mn': N, 'size': SIZE, 'cx': 0, 'cz': 0,
     'spawn': [sx, float(H[int((sz + SIZE / 2) / CELL), int((sx + SIZE / 2) / CELL)]) + 0.5, sz],
     'streams': [], 'waterfalls': [], 'pool': {'x': 0, 'z': 0, 'r': 0, 'level': -1e9},
+    'stacks': [[round(float(a), 1), round(float(b), 1), round(float(c), 1), round(float(d), 1)] for (a, b, c, d) in stacks],
     'wormGrounds': [ZONES['dunes']], 'nests': [w(1210, 640), w(1360, 600), w(1180, 520), w(1330, 470)], 'floaters': floaters,
     'moor': {'x': ZONES['berth'][0], 'z': ZONES['berth'][1], 'yaw': 0},
     'zones': ZONES, 'swatches': [], 'ramps': [], 'snowLine': 175, 'source': os.path.basename(SRC),

@@ -15,8 +15,8 @@ const CELL = 64;
 // kind: file, base height in metres (the model is exported at its nominal size), scale range, trunk radius (fraction
 // of height for collision), sway, the levels' ranges in metres (L0 < r0 < L1 < r1 < L2 < r2)
 export const KINDS = {
-  pine:      { file: 'tree_pine',      s: [0.7, 1.35], solid: 0.035, sway: 1.0, r: [45, 220, 1400] },
-  broadleaf: { file: 'tree_broadleaf', s: [0.75, 1.3], solid: 0.05,  sway: 0.8, r: [45, 220, 1400] },
+  pine:      { file: 'tree_pine',      s: [0.7, 1.35], solid: 0.035, sway: 1.0, r: [45, 170, 1100] },
+  broadleaf: { file: 'tree_broadleaf', s: [0.75, 1.3], solid: 0.05,  sway: 0.8, r: [45, 170, 1100] },
   dead:      { file: 'tree_dead',      s: [0.7, 1.3],  solid: 0.05,  sway: 0.15, r: [50, 260, 1200] },
   boulder:   { file: 'rock_boulder',   s: [0.5, 1.8],  solid: 0.42,  sway: 0, r: [40, 200, 900], sink: 0.12 },
   spire:     { file: 'rock_tall',      s: [0.7, 1.5],  solid: 0.22,  sway: 0, r: [120, 700, 2200], sink: 0.05 },
@@ -59,6 +59,16 @@ export async function makeScatter(asset, scene, world, opts = {}) {
             transformed.z += cos(uSwayT * 0.7 + ph) * hk * uSway * uSwayH * 0.012;
           }
           #endif`);
+      // whatever is right in front of the camera dissolves (a stipple), so a crown never fills the screen
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', `void main() {
+        {
+          float cd = distance(vFwWorld, uCamPos);
+          if (cd < 3.2) {
+            vec2 q = floor(gl_FragCoord.xy);
+            float th = fract(dot(q, vec2(0.0671, 0.00583)) * 52.98);
+            if (th > smoothstep(1.2, 3.2, cd)) discard;
+          }
+        }`);
     } });
     R[k] = { K, H, mat, geos: lv.map((m) => m.geometry), meshes: [] };
   }));
@@ -79,17 +89,17 @@ export async function makeScatter(asset, scene, world, opts = {}) {
   };
   const buckets = {};      // `${kind}` -> Map(cellKey -> [x, y, z, yaw, s] * n)
   const solids = new Map(); // cellKey -> [{x, z, r, top}]
-  const put = (k, x, z, sMul = 1) => {
+  const put = (k, x, z, sMul = 1, fixed = null) => {
     if (!R[k]) return;
     const K = R[k].K, r = hash(x * 0.37, z * 0.91);
-    const s = (K.s[0] + (K.s[1] - K.s[0]) * r) * sMul;
-    const y = D.h(x, z) - (K.sink || 0.03) * R[k].H * s;
+    const s = fixed ? fixed.s : (K.s[0] + (K.s[1] - K.s[0]) * r) * sMul, sy = fixed ? fixed.sy : s;
+    const y = fixed ? fixed.y : D.h(x, z) - (K.sink || 0.03) * R[k].H * s;
     const yaw = hash(z * 1.3, x * 0.7) * TAU;
     const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
     const B = buckets[k] || (buckets[k] = new Map());
-    (B.get(key) || B.set(key, []).get(key)).push(x, y, z, yaw, s);
+    (B.get(key) || B.set(key, []).get(key)).push(x, y, z, yaw, s, sy);
     const sr = K.solid * R[k].H * s;
-    if (sr > 0.15) (solids.get(key) || solids.set(key, []).get(key)).push({ x, z, r: sr, top: y + R[k].H * s * (k === 'boulder' ? 0.8 : 0.95) });
+    if (sr > 0.15) (solids.get(key) || solids.set(key, []).get(key)).push({ x, z, r: sr, top: y + R[k].H * sy * (k === 'boulder' ? 0.8 : 0.95) });
   };
   let count = 0;
   const step = 7;
@@ -109,7 +119,7 @@ export async function makeScatter(asset, scene, world, opts = {}) {
       if (!near) continue;
       if (sl < 0.75 && forest > 0.45) {
         // the woods: dense, broadleaf in the lower and pines in the higher ground, a clearing here and there
-        if (roll < 0.62 * Math.min(1, forest * 1.4) * (0.55 + 0.6 * grove)) { put(h > 60 + 40 * patch || pick < 0.3 ? 'pine' : 'broadleaf', x, z); count++; }
+        if (roll < 0.46 * Math.min(1, forest * 1.4) * (0.45 + 0.7 * grove)) { put(h > 60 + 40 * patch || pick < 0.3 ? 'pine' : 'broadleaf', x, z); count++; }
         else if (roll > 0.985) { put('boulder', x, z, 0.6); count++; }
         continue;
       }
@@ -138,6 +148,16 @@ export async function makeScatter(asset, scene, world, opts = {}) {
       }
     }
   }
+  // the Drift's pillars (raised in the terrain, tools/import_map.py) wear the sea-stack model: scaled to each one's
+  // radius and height, its top a little under the terrain's flat top so the huts stand on real ground
+  if (R.stack && world.meta.stacks) {
+    const T = manifest[KINDS.stack.file], w = Math.max(T.size[0], T.size[1]);
+    for (const [x, z, r, h] of world.meta.stacks) {
+      const base = Math.min(D.h(x + r * 1.6, z), D.h(x, z + r * 1.6), -6) - 4;
+      put('stack', x, z, 1, { y: base, s: (2 * r * 1.12) / w, sy: (D.h(x, z) - 0.4 - base) / T.height });
+      count++;
+    }
+  }
   // sea stacks: off the coasts, in clusters, many round the Drift
   if (R.stack && D.sd) {
     for (let gz = -half + 40; gz < half - 40; gz += 36) {
@@ -156,7 +176,7 @@ export async function makeScatter(asset, scene, world, opts = {}) {
   const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), SC = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   for (const [k, r] of Object.entries(R)) {
     const B = buckets[k]; let total = 0;
-    if (B) for (const a of B.values()) total += a.length / 5;
+    if (B) for (const a of B.values()) total += a.length / 6;
     if (!total) continue;
     const caps = [Math.min(total, 1500), Math.min(total, 5000), total];
     r.meshes = r.geos.map((g, i) => {
@@ -166,6 +186,7 @@ export async function makeScatter(asset, scene, world, opts = {}) {
       m.name = `scatter_${k}_L${i}`; group.add(m); return m;
     });
     r.caps = caps; r.total = total;
+    world.noReflect?.push(r.meshes[2]);     // far trees and rocks are not worth a second draw in the water
   }
   let last = null;
   const fill = (cam) => {
@@ -176,12 +197,12 @@ export async function makeScatter(asset, scene, world, opts = {}) {
       const c0 = Math.floor((cx - r2) / CELL), c1 = Math.floor((cx + r2) / CELL), d0 = Math.floor((cz - r2) / CELL), d1 = Math.floor((cz + r2) / CELL);
       for (let j = d0; j <= d1; j++) for (let i = c0; i <= c1; i++) {
         const a = B.get(`${i},${j}`); if (!a) continue;
-        for (let q = 0; q < a.length; q += 5) {
+        for (let q = 0; q < a.length; q += 6) {
           const dx = a[q] - cx, dz = a[q + 2] - cz, d = Math.hypot(dx, dz);
           if (d > r2) continue;
           const L = d < r0 ? 0 : d < r1 ? 1 : 2;
           if (n[L] >= r.caps[L]) continue;
-          Q.setFromAxisAngle(UP, a[q + 3]); P.set(a[q], a[q + 1], a[q + 2]); SC.setScalar(a[q + 4]);
+          Q.setFromAxisAngle(UP, a[q + 3]); P.set(a[q], a[q + 1], a[q + 2]); SC.set(a[q + 4], a[q + 5], a[q + 4]);
           M4.compose(P, Q, SC); r.meshes[L].setMatrixAt(n[L]++, M4);
         }
       }
@@ -205,6 +226,30 @@ export async function makeScatter(asset, scene, world, opts = {}) {
           if (d < m && d > 1e-5) { pos.x = o.x + dx / d * m; pos.z = o.z + dz / d * m; }
         }
       }
+    },
+    // the follow camera stays out of trunks and rocks: pulled in toward the traveler along its line
+    cameraClip(f, cam) {
+      // a trunk or rock between the traveler and the camera: the camera comes in to just in front of it
+      const dx = cam.x - f.x, dz = cam.z - f.z, L2 = dx * dx + dz * dz; if (L2 < 1e-6) return;
+      const x0 = Math.min(f.x, cam.x) - 8, x1 = Math.max(f.x, cam.x) + 8, z0 = Math.min(f.z, cam.z) - 8, z1 = Math.max(f.z, cam.z) + 8;
+      let tMin = 1;
+      for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) {
+        const a = solids.get(`${i},${j}`); if (!a) continue;
+        for (const o of a) {
+          if (o.x < x0 || o.x > x1 || o.z < z0 || o.z > z1) continue;
+          const r = o.r + 0.3, ox = f.x - o.x, oz = f.z - o.z;
+          // |f + t d - o|^2 = r^2
+          const b = ox * dx + oz * dz, c = ox * ox + oz * oz - r * r;
+          if (c < 0) continue;                       // the traveler is (pressed) against it: leave the camera be
+          const disc = b * b - L2 * c; if (disc < 0) continue;
+          const t = (-b - Math.sqrt(disc)) / L2;
+          if (t > 0 && t < tMin) {
+            const y = f.y + (cam.y - f.y) * t;
+            if (y < o.top) tMin = t;
+          }
+        }
+      }
+      if (tMin < 1) { const k = Math.max(0.08, tMin - 0.04); cam.set(f.x + dx * k, f.y + (cam.y - f.y) * k, f.z + dz * k); }
     },
     stats() { const o = {}; for (const [k, r] of Object.entries(R)) o[k] = r.meshes.map((m) => m.count); return o; },
     has(kind) { return !!R[kind]; },

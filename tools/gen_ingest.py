@@ -16,27 +16,27 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLENDER = '/Applications/Blender.app/Contents/MacOS/Blender'
 # name: height (m) or size (longest side, m), tris for L0, coarser levels, paints (flat colours), grade
 PRESETS = {
-    'tree_pine':      dict(height=14, tris=2000, lods=[340, 64], paints=7, sat=0.85),
-    'tree_broadleaf': dict(height=11, tris=2000, lods=[360, 64], paints=7, sat=0.85),
-    'tree_dead':      dict(height=7,  tris=1400, lods=[280, 60], paints=5, sat=0.8),
-    'rock_boulder':   dict(height=2.6, tris=900, lods=[220, 48], paints=6, sat=0.8),
-    'rock_tall':      dict(height=22, tris=2200, lods=[500, 110], paints=6, sat=0.85),
-    'sea_stack':      dict(height=44, tris=3000, lods=[700, 140], paints=7, sat=0.85),
-    'horse':          dict(height=2.35, tris=6000, lods=[], paints=9, sat=0.9),
-    'villager_hat':   dict(height=1.95, tris=3500, lods=[], paints=8, sat=0.9),
-    'villager_veil':  dict(height=2.2, tris=3500, lods=[], paints=8, sat=0.9),
-    'villager_hood':  dict(height=1.8, tris=3500, lods=[], paints=8, sat=0.9),
-    'turtle':         dict(size=1.0, tris=9000, lods=[], paints=9, sat=0.85),
-    'scorpion':       dict(size=3.2, tris=7000, lods=[], paints=8, sat=0.9),
-    'longhouse':      dict(size=14, tris=5000, lods=[900], paints=8, sat=0.85),
-    'stilt_house':    dict(height=11, tris=5000, lods=[900], paints=8, sat=0.85),
-    'tent':           dict(size=6, tris=2500, lods=[500], paints=7, sat=0.85),
-    'dome_hut':       dict(size=6, tris=2500, lods=[500], paints=7, sat=0.85),
-    'bell_tower':     dict(height=16, tris=4500, lods=[800], paints=8, sat=0.85),
-    'bed':            dict(size=2.1, tris=2500, lods=[], paints=7, sat=0.9),
-    'table_set':      dict(size=2.2, tris=3000, lods=[], paints=7, sat=0.9),
-    'fireplace':      dict(height=2.4, tris=3000, lods=[], paints=7, sat=0.9),
-    'cupboard':       dict(height=2.0, tris=3000, lods=[], paints=8, sat=0.9),
+    'tree_pine':      dict(height=14, tris=2000, lods=[700, 150], paints=7, sat=1.25, val=1.05, satmax=0.42, tint='#f2dccc'),
+    'tree_broadleaf': dict(height=11, tris=2000, lods=[700, 150], paints=7, sat=1.25, val=1.05, tint='#bcd6a4'),
+    'tree_dead':      dict(height=7,  tris=1400, lods=[500, 120], paints=5, sat=1.25, val=1.12),
+    'rock_boulder':   dict(height=2.6, tris=900, lods=[300, 80], paints=6, sat=1.25, val=1.12, satfloor=0.05, satk=1.6, satmax=0.24),
+    'rock_tall':      dict(height=22, tris=2200, lods=[900, 300], paints=6, sat=1.25, val=1.0, tint='#f4d2a4', satfloor=0.05, satk=1.6, satmax=0.24),
+    'sea_stack':      dict(height=44, tris=3000, lods=[1200, 400], paints=7, sat=1.25, val=1.15, satfloor=0.05, satk=1.6, satmax=0.24),
+    'horse':          dict(height=2.35, tris=6000, lods=[], paints=9, sat=1.25, val=1.12),
+    'villager_hat':   dict(height=1.95, tris=3500, lods=[], paints=8, sat=1.25, val=1.12),
+    'villager_veil':  dict(height=2.2, tris=3500, lods=[], paints=8, sat=1.25, val=1.12),
+    'villager_hood':  dict(height=1.8, tris=3500, lods=[], paints=8, sat=1.25, val=1.12),
+    'turtle':         dict(size=1.0, tris=9000, lods=[], paints=9, sat=1.25, val=1.12),
+    'scorpion':       dict(size=3.2, tris=7000, lods=[], paints=8, sat=1.25, val=1.12),
+    'longhouse':      dict(size=14, tris=5000, lods=[900], paints=8, sat=1.25, val=1.12),
+    'stilt_house':    dict(height=11, tris=5000, lods=[900], paints=8, sat=1.25, val=1.12),
+    'tent':           dict(size=6, tris=2500, lods=[500], paints=7, sat=1.25, val=1.15),
+    'dome_hut':       dict(size=6, tris=2500, lods=[500], paints=7, sat=1.25, val=1.15),
+    'bell_tower':     dict(height=16, tris=4500, lods=[800], paints=8, sat=1.25, val=1.12),
+    'bed':            dict(size=2.1, tris=2500, lods=[], paints=7, sat=1.25, val=1.12),
+    'table_set':      dict(size=2.2, tris=3000, lods=[], paints=7, sat=1.25, val=1.12),
+    'fireplace':      dict(height=2.4, tris=3000, lods=[], paints=7, sat=1.25, val=1.12),
+    'cupboard':       dict(height=2.0, tris=3000, lods=[], paints=8, sat=1.25, val=1.12),
 }
 
 def main():
@@ -49,11 +49,12 @@ def main():
     out = os.path.join(ROOT, 'public', 'models', 'gen', f'{name}.glb')
     prev = os.path.join(ROOT, 'blender', 'preview', f'gen_{name}.png')
     cmd = [BLENDER, '-b', '--factory-startup', '-P', os.path.join(ROOT, 'blender', 'gen_process.py'), '--', src, out,
-           '--tris', str(P['tris']), '--paints', str(P['paints']), '--sat', str(P['sat']), '--preview', prev]
+           '--tris', str(P['tris']), '--paints', str(P['paints']), '--sat', str(P.get('satk', 3.2)), '--satfloor', str(P.get('satfloor', 0.18)), '--satmax', str(P.get('satmax', 0.6)), '--val', str(P.get('val', 1.0)), '--preview', prev]
     if 'height' in P: cmd += ['--height', str(P['height'])]
     if 'size' in P: cmd += ['--size', str(P['size'])]
     if P['lods']: cmd += ['--lods', ','.join(map(str, P['lods'])), '--name', name]
     if 'yaw' in P: cmd += ['--yaw', str(P['yaw'])]
+    if 'tint' in P: cmd += ['--tint', P['tint']]
     r = subprocess.run(cmd, capture_output=True, text=True)
     log = [l for l in r.stdout.splitlines() if l.split(' ')[0] in ('SOURCE', 'SIZE', 'PAINTS', 'FINAL', 'LOD1', 'LOD2', 'EXPORTED', 'TEXTURE', 'WARNING:')]
     print('\n'.join(log))

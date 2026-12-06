@@ -42,6 +42,7 @@ import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
 import { makeScatter } from './world/scatter.js';
 import { loadGen } from './world/genmodels.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { makeTown } from './world/town.js';
 import { makeCloakStands } from './world/cloakstands.js';
 import { DYES } from './player/character.js';
@@ -246,7 +247,13 @@ async function start() {
   // the Veiled: people in the settlements (and on Ommoth's back)
   try { world.people = makePeople(scene, world, { ommoth: world.ommoth }); } catch (e) { console.warn('people', e); }
   // horses at the stables, sleds on the high snow
-  try { world.mounts = makeMounts(scene, world); } catch (e) { console.warn('mounts', e); }
+  // the generated, rigged horse if it has been made (models/gen/horse_rig.glb), else the built one
+  let horseRig = null;
+  if (world.gen?.horse) {
+    horseRig = await new GLTFLoader().loadAsync(asset('models/gen/horse_rig.glb')).catch(() => null);
+    if (horseRig) { const bb = new THREE.Box3().setFromObject(horseRig.scene); horseRig.seatY = (bb.max.y - bb.min.y) * 0.66; }
+  }
+  try { world.mounts = makeMounts(scene, world, { rig: horseRig }); } catch (e) { console.warn('mounts', e); }
   if (world.town) {
     const zc = world.meta.zones?.cloaks || [-40, -32], st = world.town.kit('Town_Tailor');
     if (st) { const y = world.groundHeight(zc[0] + 14, zc[1] + 2); st.position.set(zc[0] + 14, y, zc[1] + 2); st.rotation.y = 0; scene.add(st); tailorStall = { x: zc[0] + 14, y, z: zc[1] + 2, hx: 2.0, hz: 1.4 }; }
@@ -282,7 +289,7 @@ async function start() {
     addEventListener('keydown', (e) => { if ((e.code === 'Escape' || e.code === 'KeyF') && counter.open) { e.preventDefault(); counter.close(); counterShut = performance.now(); } });
   } catch (e) { console.warn('delivery', e); }
   reflHidden = [...world.noReflect, world.town?.group, world.town?.inner, world.worms?.body, world.worms?.head, world.worms?.sand].filter(Boolean);
-  cam.collideHook = (f, p) => { airship?.cameraClip(f, p); world.town?.cameraClip(f, p); };
+  cam.collideHook = (f, p) => { airship?.cameraClip(f, p); world.town?.cameraClip(f, p); world.scatter?.cameraClip(f, p); };
   scene.add(hero.root);
   mapScroll = new MapScroll(hero, world, camera, canvas);
   // (the chart is painted during the warm-up below)

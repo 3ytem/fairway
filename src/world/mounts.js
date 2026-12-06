@@ -1,5 +1,19 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { genMaterial } from './genmodels.js';
+// the generated, rigged horse (blender/gen_rig_horse.py): clips walk / trot / gallop / idle, made in place at these
+// ground speeds (m/s) - played at speed / clipSpeed so planted hooves keep still on the ground
+const RIG_SPEED = { walk: 1.8, trot: 4.2, gallop: 10.5 };
+function rigHorse(rig, world) {
+  const root = new THREE.Group();
+  const m = SkeletonUtils.clone(rig.scene);
+  m.traverse((o) => { if (o.isMesh) { o.material = genMaterial(world, 'skin'); o.castShadow = true; o.frustumCulled = false; } });
+  root.add(m);
+  const mixer = new THREE.AnimationMixer(m), act = {};
+  for (const c of rig.animations) { const a = mixer.clipAction(c); a.play(); a.weight = c.name === 'idle' ? 1 : 0; act[c.name] = a; }
+  return { root, mixer, act, rigged: true, seatY: rig.seatY };
+}
 
 // Mounts and sleds.
 //   Horses stand at the stables (the town, the outpost); F to buy one (or to mount your own). Ridden with the
@@ -68,7 +82,7 @@ export function makeMounts(scene, world, opts = {}) {
   const G = (x, z) => world.groundHeight(x, z);
   const addHorse = (x, z, price) => {
     const [coat, mane] = COATS[Math.floor(rnd() * COATS.length)];
-    const m = horseModel(coat, mane, ['#8a2a1e', '#2f4a63', '#b78a42'][Math.floor(rnd() * 3)]);
+    const m = opts.rig ? rigHorse(opts.rig, world) : horseModel(coat, mane, ['#8a2a1e', '#2f4a63', '#b78a42'][Math.floor(rnd() * 3)]);
     scene.add(m.root);
     const h = { ...m, pos: new V3(x, G(x, z), z), yaw: rnd() * TAU, speed: 0, ph: rnd(), owned: false, price, kind: 'horse', idleT: rnd() * 10 };
     horses.push(h); return h;
@@ -108,7 +122,7 @@ export function makeMounts(scene, world, opts = {}) {
     // where the rider sits (world), and which way they face
     seat() {
       const m = rider?.m; if (!m) return null;
-      const h = m.kind === 'horse' ? 1.76 : 0.3;
+      const h = m.kind === 'horse' ? (m.seatY || 1.76) : 0.3;
       return { p: new V3(0, h, m.kind === 'horse' ? 0.02 : -0.2).applyMatrix4(m.root.matrixWorld), yaw: m.yaw };
     },
     // ride: input (axis + run) relative to the camera's yaw
@@ -137,6 +151,20 @@ export function makeMounts(scene, world, opts = {}) {
         h.ph += dt * (gait === 'gallop' ? 2.3 : gait === 'trot' ? 1.9 : Math.max(0.15, sp * 0.55));
         const off = gait === 'gallop' ? [0.0, 0.1, 0.5, 0.6] : gait === 'trot' ? [0.0, 0.5, 0.5, 0.0] : [0.25, 0.75, 0.0, 0.5];
         const amp = Math.min(1, sp / 1.5) * (gait === 'gallop' ? 1.25 : 1);
+        if (h.rigged) {
+          // blend the clips by speed: idle -> walk -> trot -> gallop, each at the rate its hooves match the ground
+          const w = { idle: 1 - THREE.MathUtils.smoothstep(sp, 0.05, 0.5), walk: 0, trot: 0, gallop: 0 };
+          const mv = 1 - w.idle;
+          const t1 = THREE.MathUtils.smoothstep(sp, 2.3, 3.0), t2 = THREE.MathUtils.smoothstep(sp, 6.0, 7.2);
+          w.walk = mv * (1 - t1); w.trot = mv * t1 * (1 - t2); w.gallop = mv * t2;
+          for (const [n, a] of Object.entries(h.act)) { a.weight = w[n] ?? 0; if (RIG_SPEED[n]) a.timeScale = Math.max(0.3, sp / RIG_SPEED[n]); }
+          h.mixer.update(dt);
+          const n = slope(h.pos.x, h.pos.z);
+          h.root.position.set(h.pos.x, h.pos.y, h.pos.z);
+          h.root.rotation.set(Math.atan2(-(n.x * f.x + n.z * f.z), n.y) * 0.8, h.yaw, 0, 'YXZ');
+          h.root.updateMatrixWorld(true);
+          continue;
+        }
         h.legs.forEach((L, i) => {
           const a = (h.ph + off[i]) * TAU;
           L.hip.rotation.x = Math.sin(a) * 0.45 * amp;

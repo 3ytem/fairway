@@ -1,0 +1,62 @@
+{
+ "tree_pine": {
+  "height": 14.0,
+  "size": [
+   6.91,
+   6.49,
+   14.0
+  ],
+  "lods": 3,
+  "source": "Triverse (CC BY 4.0)"
+ },
+ "tree_broadleaf": {
+  "height": 11.0,
+  "size": [
+   10.77,
+   10.48,
+   11.0
+  ],
+  "lods": 3,
+  "source": "Triverse (CC BY 4.0)"
+ },
+ "tree_dead": {
+  "height": 7.0,
+  "size": [
+   4.55,
+   1.7,
+   7.0
+  ],
+  "lods": 3,
+  "source": "Triverse (CC BY 4.0)"
+ },
+ "rock_boulder": {
+  "height": 2.6,
+  "size": [
+   3.32,
+   3.35,
+   2.6
+  ],
+  "lods": 3,
+  "source": "Triverse (CC BY 4.0)"
+ },
+ "rock_tall": {
+  "height": 22.0,
+  "size": [
+   13.63,
+   15.18,
+   22.0
+  ],
+  "lods": 3,
+  "source": "Triverse (CC BY 4.0)"
+ },
+ "sea_stack": {
+  "height": 44.0,
+  "size": [
+   17.86,
+   21.09,
+   44.0
+  ],
+  "lods": 3,
+  "source": "Triverse (CC BY 4.0)"
+ }
+}
