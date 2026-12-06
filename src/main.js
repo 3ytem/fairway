@@ -28,6 +28,7 @@ import { makeDelivery } from './world/delivery.js';
 import { Counter } from './ui/counter.js';
 import { Mask } from './player/mask.js';
 import { Life } from './core/life.js';
+import { Wetness } from './player/wet.js';
 import { makeOmmoth } from './world/ommoth.js';
 import { makePeople } from './world/people.js';
 import { makeMounts } from './world/mounts.js';
@@ -284,6 +285,7 @@ async function start() {
   // health, death and the journey (src/core/life.js, by the chosen mode)
   life = new Life({ ctl, hero, world, scene, weapons, delivery, audio, fadeEl, toast: (t, s) => showToast(t, s) });
   window.__fw_life = life;
+  const wetness = new Wetness(hero, world, scene); window.__fw_wet = wetness;
   status.textContent = 'Warming up…';
   mapScroll.ensureArt();      // paint the chart now, not on the first frames of play
   await (async () => {
@@ -632,6 +634,7 @@ async function start() {
     magic?.update(dt, input, mode === 'walk' && input.locked && !mapScroll?.busy && !tailor?.open && !book?.open && !doorT && !world.town?.inside && !delivery?.carrying);
     delivery?.update(dt, ctl);
     life?.update(dt, cam);
+    wetness.update(dt, ctl);
     world.people?.update(dt, ctl.pos, world.dayNight?.night ?? 0);
     if (mode !== 'ride') world.mounts?.update(dt, input, cam.yaw, world.dayNight?.night ?? 0);
     if (life && ctl.events.includes('land') && !dbg.fly) life.landed(-(ctl.landV || 0));
