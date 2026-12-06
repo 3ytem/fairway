@@ -27,6 +27,9 @@ import { Spellbook } from './ui/spellbook.js';
 import { makeDelivery } from './world/delivery.js';
 import { Counter } from './ui/counter.js';
 import { Mask } from './player/mask.js';
+import { Life } from './core/life.js';
+import { showTitle } from './ui/title.js';
+import { readState } from './core/save.js';
 import { MaskCarver } from './ui/maskCarver.js';
 import { SandKick } from './world/sandkick.js';
 import { TerrainEditor } from './world/editor.js';
@@ -117,7 +120,8 @@ addEventListener('resize', () => {
   post?.resize(innerWidth, innerHeight, renderer.getPixelRatio());
 });
 const begin = () => { input.lock(); audio.init().then(() => applySettings(ui.s)); started = true; };
-overlay.addEventListener('click', begin);
+overlay.addEventListener('click', () => { if (!titleShown) begin(); });
+let titleShown = false, life = null;
 canvas.addEventListener('click', () => { if (!input.locked && !editor?.on && !dbgRef?.open && !mapScroll?.busy && !book?.open) begin(); });
 let started = false;
 const ui = new UI((s) => applySettings(s));
@@ -218,6 +222,7 @@ async function start() {
     delivery.onDeliver = reward; reward(delivery.count);
     if (weapons && magic) weapons.fx = magic.fx;      // sparks, flashes and shockwaves for blows
     world.delivery = delivery;
+    delivery.onPaid = (n) => life?.addGold(n * 5);
     counter = new Counter(delivery);
     counter.onOpen = () => document.exitPointerLock?.();
     counter.onClose = () => input.lock();
@@ -238,6 +243,7 @@ async function start() {
 
   const sp = world.meta.spawn;
   ctl.spawn(sp[0], sp[2], world, Math.PI * 0.95);
+  { const st = readState(); if (st?.pos && !params.has('fresh')) ctl.spawn(st.pos[0], st.pos[2], world, ctl.yaw); }
   if (params.has('x')) ctl.spawn(+params.get('x'), +params.get('z'), world, +(params.get('yaw') || 0));
   cam.yaw = ctl.yaw + Math.PI; cam.pitch = 0.08;
   cam.focus.copy(ctl.pos);
@@ -265,6 +271,9 @@ async function start() {
   // Compile every shader now, behind the loading screen: a program first used mid-game stalls the frame until the
   // GPU process has built it (up to a second on Metal). Everything is made visible and drawn once through every pass
   // (shadows, reflection, water, clouds, post), then put back the way it was.
+  // health, death and the journey (src/core/life.js, by the chosen mode)
+  life = new Life({ ctl, hero, world, scene, weapons, delivery, audio, fadeEl, toast: (t, s) => showToast(t, s) });
+  window.__fw_life = life;
   status.textContent = 'Warming up…';
   mapScroll.ensureArt();      // paint the chart now, not on the first frames of play
   await (async () => {
@@ -284,6 +293,8 @@ async function start() {
     renderer.setRenderTarget(null);
   })();
   status.textContent = 'Click';
+  titleShown = true;
+  showTitle(overlay, begin);
   applySettings(ui.s);
   let last = performance.now(), fpsT = 0, frames = 0, fps = 0;
   let perfT = 0, perfN = 0, perfSum = 0, wakeT = 0, idleT = 0, lookT = 0, whisperNow = null;
@@ -327,10 +338,10 @@ async function start() {
       const felt = !(hero.runes?.mods.still && !ctl.run && ctl.speed < 3);
       world.worms.update(dt, ctl.pos, mode === 'walk' && felt && ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z) < 6);
       cam.quake = W.shake;
-      if (W.swallowed && !swallow) {
-        // taken: the world goes dark, and the traveler wakes on the shore at the edge of the wastes
-        swallow = { t: 0 };
+      if (W.swallowed) {
+        // taken: under it when it came up or went down (death, by the journey's mode)
         W.swallowed = false;
+        if (!dbg.fly) life?.die('worm');
       }
     }
     if (world.scorpions) {
@@ -343,6 +354,7 @@ async function start() {
         ctl.vel.x += hit.dir.x * 7.5 * hit.force * sk; ctl.vel.z += hit.dir.z * 7.5 * hit.force * sk; ctl.vel.y = 4.2 * hit.force * sk;
         ctl.grounded = false; ctl.airT = 0.2; cam.shake = Math.max(cam.shake, 1.2 * hit.force);
         hurtT = 0.6;
+        life?.hurt(hit.sting ? 38 : 22, 'scorpion');
       }
     }
     if (hurtT > 0) { hurtT -= dt; hurtEl.style.opacity = String(Math.max(0, hurtT / 0.6) * 0.45); }
@@ -565,6 +577,8 @@ async function start() {
     weapons?.update(dt, ctl, world.scorpions, (n, heavy) => { if (n) cam.shake = Math.max(cam.shake, heavy ? 0.9 : 0.5); });
     magic?.update(dt, input, mode === 'walk' && input.locked && !mapScroll?.busy && !tailor?.open && !book?.open && !doorT && !world.town?.inside && !delivery?.carrying);
     delivery?.update(dt, ctl);
+    life?.update(dt, cam);
+    if (life && ctl.events.includes('land') && !dbg.fly) life.landed(-(ctl.landV || 0));
     // the map's clouds lift where he goes (further from up high: the airship, a peak)
     if (world.explore) { const up = Math.max(0, ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z)); world.explore.reveal(ctl.pos.x, ctl.pos.z, Math.min(650, 190 + up * 2.2 + Math.max(0, ctl.pos.y - 60) * 0.8)); world.explore.update(dt); }
     book?.update();

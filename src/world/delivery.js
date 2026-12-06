@@ -193,7 +193,7 @@ export function makeDelivery(scene, world, hero, { audio, score, fx } = {}) {
       const pay = this.payFor(p);
       p.position.set(0, 0.25 + P.pile.children.length * 0.2, 0); p.scale.setScalar(0.75); P.pile.add(p);
       while (P.pile.children.length > 5) P.pile.remove(P.pile.children[0]);
-      this.count++; this.threads += pay;
+      this.count++; this.threads += pay; this.onPaid?.(pay);
       localStorage.setItem('fairway.deliveries', String(this.count)); localStorage.setItem('fairway.threads', String(this.threads));
       this.paid = { n: pay, t: 3.5 };
       // light pours out of the waystone (more for a hard one), the score swells

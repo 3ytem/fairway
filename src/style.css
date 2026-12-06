@@ -35,3 +35,27 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
   font: italic 15px/1.7 'Iowan Old Style', Palatino, Georgia, serif; letter-spacing: 0.06em; opacity: 0; transition: opacity 2.5s ease;
   text-shadow: 0 1px 8px rgba(0,0,0,0.55); pointer-events: none; }
 #toast.on { opacity: 0.85; }
+
+/* the title: three lanterns (journeys), the modes as glyphs */
+#title { margin-top: 3vh; padding: 26px 60px 20px; border-radius: 40px; background: radial-gradient(ellipse at center, rgba(12,10,8,0.55), rgba(12,10,8,0) 70%); display: flex; flex-direction: column; align-items: center; gap: 2vh; animation: rise 3s ease both; }
+#title .lanterns { display: flex; gap: 70px; }
+#title .slot { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 150px; cursor: pointer; transition: transform .4s ease, opacity .4s ease; }
+#title .slot:hover { transform: translateY(-4px); }
+#title svg { stroke: #efe6d2; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#title .lantern { width: 72px; height: 72px; }
+#title .dark { opacity: 0.6; }
+#title .dark:hover { opacity: 0.8; }
+#title .lit .lantern .flame { fill: #ffcf7a; stroke: #ffcf7a; filter: drop-shadow(0 0 6px #ffb347); animation: flick 2.4s ease-in-out infinite; }
+#title .active .lantern { filter: drop-shadow(0 0 14px rgba(255, 190, 110, 0.55)); }
+#title .mode .glyph { width: 26px; height: 26px; opacity: 0.85; }
+#title .line { font-size: 15px; font-style: italic; letter-spacing: .06em; opacity: .9; white-space: nowrap; text-shadow: 0 1px 8px rgba(0,0,0,.7); }
+#title .snuff { position: absolute; top: -6px; right: 22px; font-size: 14px; opacity: 0; transition: opacity .3s; font-style: italic; }
+#title .slot:hover .snuff { opacity: .6; }
+#title .snuff:hover { opacity: 1 !important; }
+#title .modes { display: flex; gap: 46px; transition: opacity .6s; }
+#title .modes.hidden { display: none; }
+#title .m { display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; opacity: .8; text-shadow: 0 1px 8px rgba(0,0,0,.7); transition: opacity .3s, transform .3s; }
+#title .m:hover { opacity: 1; transform: translateY(-3px); }
+#title .m .n { font-size: 14px; letter-spacing: .14em; }
+#title .hint { min-height: 22px; font-size: 16px; font-style: italic; opacity: .9; text-shadow: 0 1px 8px rgba(0,0,0,.8); letter-spacing: .05em; }
+@keyframes flick { 0%, 100% { opacity: .85; } 45% { opacity: 1; } 60% { opacity: .7; } }

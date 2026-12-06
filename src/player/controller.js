@@ -153,7 +153,7 @@ export class Controller {
       }
     } else if (this.pos.y <= g && !this.swimming) {
       this.pos.y = g;
-      this.landImpact = THREE.MathUtils.clamp(-this.vel.y / 14, 0, 1);
+      this.landImpact = THREE.MathUtils.clamp(-this.vel.y / 14, 0, 1); this.landV = -this.vel.y;
       if (this.airT > 0.18 || this.vel.y < -4) {
         this.events.push('land');
         // momentum: a landing at speed bleeds some of it while the traveler catches their footing
