@@ -1,15 +1,29 @@
 import * as THREE from 'three';
 import { ATM } from './atmosphere.js';
 import { makeTestMap, bakeMap, shoreField } from './testmap.js';
-import { loadSavedMap } from './mapstore.js';
+import { loadSavedMap, unpackMap } from './mapstore.js';
 
 // Loads the baked island (tools/bake_world.mjs) and exposes it as GPU textures + CPU queries.
 // The world's land data. There is one map: the test ground (testmap.js), or the edited / imported map the
 // browser saved last time (mapstore.js). The old island and mainland are gone.
 export async function loadWorldData(asset, onProgress = () => {}) {
   onProgress(0.1, 'Laying out the ground');
-  const map = (new URLSearchParams(location.search).has('fresh') ? null : await loadSavedMap()) || makeTestMap();
+  // the world is the painted map (tools/import_map.py -> world/fairway.fwz); an edit of it saved in the browser wins;
+  // ?test gives the old test ground, ?fresh ignores the saved edit
+  const q = new URLSearchParams(location.search);
+  if (q.has('test')) return buildWorldData((q.has('fresh') ? null : await loadSavedMap((m) => m.meta.kind === 'test')) || makeTestMap());
+  const saved = q.has('fresh') ? null : await loadSavedMap((m) => m.meta.kind === 'fairway');
+  const map = saved || (await loadBuiltMap(asset)) || makeTestMap();
   return buildWorldData(map);
+}
+
+async function loadBuiltMap(asset) {
+  try {
+    const r = await fetch(asset('world/fairway.fwz'));
+    if (!r.ok) return null;
+    const buf = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    return unpackMap(buf);
+  } catch (e) { console.warn('world map', e); return null; }
 }
 
 export function buildWorldData(map) {

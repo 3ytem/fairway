@@ -14,11 +14,12 @@ export async function saveMap(map) {
   const d = await db();
   await new Promise((res, rej) => { const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(packMap(map), KEY); t.oncomplete = res; t.onerror = () => rej(t.error); });
 }
-export async function loadSavedMap() {
+export async function loadSavedMap(accept = () => true) {
   try {
     const d = await db();
     const buf = await new Promise((res, rej) => { const t = d.transaction(STORE, 'readonly'); const r = t.objectStore(STORE).get(KEY); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-    return buf ? unpackMap(buf) : null;
+    const m = buf ? unpackMap(buf) : null;
+    return m && accept(m) ? m : null;
   } catch (e) { console.warn('saved map', e); return null; }
 }
 export async function clearSavedMap() {
