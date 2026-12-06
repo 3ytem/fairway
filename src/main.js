@@ -30,6 +30,7 @@ import { Mask } from './player/mask.js';
 import { Life } from './core/life.js';
 import { makeOmmoth } from './world/ommoth.js';
 import { makePeople } from './world/people.js';
+import { makeMounts } from './world/mounts.js';
 import { showTitle } from './ui/title.js';
 import { readState } from './core/save.js';
 import { MaskCarver } from './ui/maskCarver.js';
@@ -107,7 +108,7 @@ const env = {
   },
   waterSurface(x, z) { return world.town?.inside ? -1e9 : world.waterSurface(x, z); },
   groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); if (world.town?.floorAt(x, z, ctl.pos.y) != null) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
-  collide(pos, r) { world.ommoth?.collide(pos, r); world.people?.collide(pos, r); airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r);
+  collide(pos, r) { world.ommoth?.collide(pos, r); world.people?.collide(pos, r); if (mode !== 'ride') world.mounts?.collide(pos, r); airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r);
     if (tailorStall) { const T = tailorStall, dx = pos.x - T.x, dz = pos.z - T.z, ex = T.hx + r - Math.abs(dx), ez = T.hz + r - Math.abs(dz); if (ex > 0 && ez > 0) { if (ex < ez) pos.x = T.x + Math.sign(dx || 1) * (T.hx + r); else pos.z = T.z + Math.sign(dz || 1) * (T.hz + r); } } },
   surfaceAt(x, z) { if (onTimber() || world.town?.inside) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
@@ -201,6 +202,8 @@ async function start() {
   try { world.ommoth = makeOmmoth(scene, world, (n) => world.town?.kit(n)); } catch (e) { console.warn('ommoth', e); }
   // the Veiled: people in the settlements (and on Ommoth's back)
   try { world.people = makePeople(scene, world, { ommoth: world.ommoth }); } catch (e) { console.warn('people', e); }
+  // horses at the stables, sleds on the high snow
+  try { world.mounts = makeMounts(scene, world); } catch (e) { console.warn('mounts', e); }
   if (world.town) {
     const zc = world.meta.zones?.cloaks || [-40, -32], st = world.town.kit('Town_Tailor');
     if (st) { const y = world.groundHeight(zc[0] + 14, zc[1] + 2); st.position.set(zc[0] + 14, y, zc[1] + 2); st.rotation.y = 0; scene.add(st); tailorStall = { x: zc[0] + 14, y, z: zc[1] + 2, hx: 2.0, hz: 1.4 }; }
@@ -475,7 +478,11 @@ async function start() {
     const door = !canDo && mode === 'walk' && ctl.grounded && !doorT ? world.town?.near(ctl.pos) : null;
     if (door) canDo = door.kind;
     if (walkTo || doorT) canDo = null;
-    ui.prompt(canDo && mode !== 'climb');
+    // a horse or a sled within reach: F to buy / mount it; riding: F to get down
+    const mountAt = !canDo && mode === 'walk' && ctl.grounded ? world.mounts?.near(ctl.pos) : null;
+    if (mountAt) canDo = 'mount';
+    if (mode === 'ride') canDo = 'dismount';
+    ui.prompt(canDo && mode !== 'climb' && mode !== 'ride');
     // trying on a cloak: a dip as it comes off the stand and goes round the shoulders, swapped at the bottom of it
     if (input.hit('KeyF') && canDo === 'dye') { hero.playOne('land', 0.5, 0.7); audio.shot('splash', { vol: 0.25, rate: 1.4 }); const dn = stand.name; setTimeout(() => { if (PALETTE[dn] && hero.wardrobe?.style[hero.cloak]) hero.wardrobe.set(hero.cloak, 'color', dn); else hero.setDye(dn); }, 300); }
     else if (input.hit('KeyF') && canDo === 'cloak') { hero.playOne('land', 0.7, 0.9); audio.shot('cloth', { vol: 0.7 }); const nm = stand.name; setTimeout(() => hero.setCloak(nm), 260); }
@@ -487,6 +494,18 @@ async function start() {
     // H: hood up / down (on a cloak that has one)
     if (input.hit('KeyH') && mode === 'walk' && !mapScroll?.busy && !doorT && hero.toggleHood()) audio.shot('cloth', { vol: 0.6, rate: 1.1 });
     else if (input.hit('KeyF') && canDo === 'weapon') { const r = rackAt; walkTo = { at: () => r.spot, yaw: () => Math.PI, done: () => { hero.playOne('land', 0.5, 0.6); weapons.take(r.name); if (weapons.held) showToast(weapons.spec[weapons.held].name + ' - R to draw, click to strike', 4); } }; }
+    else if (input.hit('KeyF') && canDo === 'mount') {
+      const M = mountAt;
+      if (M.kind === 'horse' && !M.owned && !(life?.mode === 'feather')) {
+        if ((life?.gold ?? 0) >= M.price) { life.addGold(-M.price); M.owned = true; showToast(`Yours now (${M.price} gold).`, 3); }
+        else { showToast(`${M.price} gold`, 2.5); M.refused = true; }
+      } else M.owned = true;
+      if (M.owned || M.kind === 'sled') { if (weapons?.drawn) weapons.toggleDraw(); world.mounts.mount(M); mode = 'ride'; cam.distT = M.kind === 'horse' ? 6 : 4.5; audio.shot('cloth', { vol: 0.6 }); }
+    }
+    else if (input.hit('KeyF') && canDo === 'dismount') {
+      const p = world.mounts.dismount(); mode = 'walk'; hero.drive = null; hero.handIK.L = hero.handIK.R = null;
+      if (p) { ctl.spawn(p.x, p.z, env, ctl.yaw); cam.focus.copy(ctl.pos); } cam.distT = 3.6;
+    }
     else if (input.hit('KeyF') && canDo === 'tailor') { const T = tailorStall; walkTo = { at: () => new THREE.Vector3(T.x, T.y, T.z + T.hz + 0.7), yaw: () => Math.PI, done: () => tailor.show() }; }
     else if (input.hit('KeyF') && canDo === 'parcel_take') { if (weapons?.drawn) weapons.toggleDraw(); hero.playOne('land', 0.4, 0.7); delivery.take(dl.post); }
     else if (input.hit('KeyF') && canDo === 'parcel_counter') { if (weapons?.drawn) weapons.toggleDraw(); counter.show(); }
@@ -527,7 +546,23 @@ async function start() {
       }
       ctl.events.length = 0;
     }
-    if (mode === 'climb') {
+    if (mode === 'ride' && world.mounts?.riding) {
+      // in the saddle (or the sled): the mount moves; he sits, legs round it, hands on the reins (or the sled's sides)
+      world.mounts.update(dt, input, cam.yaw, world.dayNight?.night ?? 0);
+      const M = world.mounts.riding, seat = world.mounts.seat();
+      ctl.yaw = seat.yaw; ctl.pos.set(seat.p.x, seat.p.y - 0.93, seat.p.z);
+      ctl.vel.set(0, 0, 0); ctl.speed = 0; ctl.grounded = true; ctl.events.length = 0;
+      const up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(Math.sin(ctl.yaw), 0, Math.cos(ctl.yaw)), left = new THREE.Vector3().crossVectors(up, fwd).normalize();
+      const sled = M.kind === 'sled', sp = world.mounts.speedOf(M), jolt = sled ? 0 : Math.sin(performance.now() * 0.012) * Math.min(0.08, sp * 0.008);
+      hero.drive = { rot: [
+        ['thigh.L', left, sled ? -1.45 : -1.25], ['thigh.R', left, sled ? -1.45 : -1.25],
+        ['thigh.L', fwd, sled ? 0.12 : 0.42], ['thigh.R', fwd, sled ? -0.12 : -0.42],
+        ['shin.L', left, sled ? 0.1 : 1.15], ['shin.R', left, sled ? 0.1 : 1.15],
+        ['spine', left, (sled ? -0.15 : 0.1 + Math.min(0.25, sp * 0.02)) + jolt],
+      ] };
+      hero.handIK.L = { local: sled ? [0.32, 0.55, 0.05] : [0.1, 1.08, 0.42], w: 1, poleLocal: [0.7, 0.6, -0.4] };
+      hero.handIK.R = { local: sled ? [-0.32, 0.55, 0.05] : [-0.1, 1.08, 0.42], w: 1, poleLocal: [-0.7, 0.6, -0.4] };
+    } else if (mode === 'climb') {
       // the rope ladder: hands and feet on the rungs, see player/ladder.js
       const done = ladder.update(dt, ctl);
       if (done === 'deck') mode = 'walk';
@@ -598,6 +633,7 @@ async function start() {
     delivery?.update(dt, ctl);
     life?.update(dt, cam);
     world.people?.update(dt, ctl.pos, world.dayNight?.night ?? 0);
+    if (mode !== 'ride') world.mounts?.update(dt, input, cam.yaw, world.dayNight?.night ?? 0);
     if (life && ctl.events.includes('land') && !dbg.fly) life.landed(-(ctl.landV || 0));
     // the map's clouds lift where he goes (further from up high: the airship, a peak)
     if (world.explore) { const up = Math.max(0, ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z)); world.explore.reveal(ctl.pos.x, ctl.pos.z, Math.min(650, 190 + up * 2.2 + Math.max(0, ctl.pos.y - 60) * 0.8)); world.explore.update(dt); }
@@ -622,7 +658,7 @@ async function start() {
     }
     hero.runes?.update(dt, ctl, { hurt: hurtT, inWastes: world.worms?.W && world.worms.W.near < 1200, hunted: world.worms?.W.hunting });
     if (warnToldT > 0) warnToldT -= dt;
-    hero.update(dt, ctl, { world: env, camYaw: cam.yaw, camPitch: cam.pitch, wind, force: mode === 'climb' ? ladder.ctx.force : null, forceTime: mode === 'climb' ? ladder.ctx.forceTime : undefined });
+    hero.update(dt, ctl, { world: env, camYaw: cam.yaw, camPitch: cam.pitch, wind, force: mode === 'climb' ? ladder.ctx.force : mode === 'ride' ? 'idle' : null, forceTime: mode === 'climb' ? ladder.ctx.forceTime : undefined });
     // below decks the camera comes in close (the hold is narrow); it goes back out on deck
     if (airship) {
       const hold = airship.inHold(ctl.pos);
