@@ -18,6 +18,7 @@ for (const [i, v] of VIEWS.entries()) {
     const f = window.__fw, Z = f.world.meta.zones;
     let x = v.x, z = v.z;
     if (v.zone) { x = Z[v.zone][0] + (v.dx || 0); z = Z[v.zone][1] + (v.dz || 0); }
+    if (v.on === 'ommoth' && f.world.ommoth) { const r = f.world.ommoth.root.position; x = r.x + (v.dx || 0); z = r.z + (v.dz || 0); }
     if (v.hour !== undefined && f.dayNight) { f.dayNight.hour = v.hour; f.dayNight.envT = 0; }
     f.ctl.spawn(x, z, f.world, v.face ?? 0); f.cam.focus.copy(f.ctl.pos);
     f.cam.yaw = (v.face ?? 0) + (v.yaw ?? Math.PI); f.cam.pitch = v.pitch ?? 0.12; f.cam.distT = f.cam.dist = v.dist ?? 4.5; f.cam.idleT = -1e9;

@@ -1,3 +1,38 @@
+# Fairway — session handover (2026-12-06, evening — read this first)
+
+## What this session did (see README changelog 2026-12-06)
+- **Generated models pipeline (Triverse MCP)**: create (text_to_model, high, 40 credits) -> export the item from
+  `list_retexture_sources` (the textured final; the other items fail with 4042) -> `get_export` until ready ->
+  `python3 tools/tv_fetch.py <name> <url> <sha256>` (download + verify + `tools/gen_ingest.py`) ->
+  `blender/gen_process.py` (size, decimate, 3 LODs with a voxel-remeshed far level, flat paints read from the
+  full-detail model, hue-keeping saturation floor + optional tint; presets in gen_ingest.py PRESETS) ->
+  `public/models/gen/<name>.glb` + `gen.json`. Credits: docs/ASSET_CREDITS.md (Free plan = CC BY 4.0).
+  Triverse quirks: ONE task at a time (a create while another runs fails, and that operation id is burned — use a
+  fresh UUID); conversions queue behind generations, so export + download BEFORE queuing the next generation.
+- In the game: `src/world/scatter.js` (trees/rocks/spires/sea stacks over the map, Drift pillars dressed, camera
+  clips on trunks, near foliage stipples away), `src/world/genmodels.js` (loadGen/genInstances), settlements use
+  generated buildings when present (longhouse, stilt_house, tent, dome_hut, bell_tower), people use villager_*,
+  Ommoth's trees are generated, the horse is generated + rigged (`blender/gen_rig_horse.py`, clips audited with the
+  keyframe-coach skill; speeds in horse_rig.json, mounts.js blends by speed).
+- Walk/wade rebuilt with foot-path IK in `blender/traveler.py` (keyframe-coach audit clean).
+- Night grade, cobbles seam, mountain terraces, lupines, far-object culling (main.js farCull), forest floor.
+- Skills installed by the user: keyframe-coach, threejs-game-skills (10 threejs-*; don't use its AI audio).
+
+## Generated so far (task ids in docs/ASSET_CREDITS.md)
+tree_pine, tree_broadleaf, tree_dead, rock_boulder, rock_tall, sea_stack, horse (all in game); villager_hat
+(task 4ea26f94, export 820ebdf5 converting), villager_veil (task 737f8cd0, generating).
+Still to generate (prompts in the session; same style suffix): villager_hood, turtle (plan: keep the walkable
+procedural shell, cut the model into head/neck, 4 flippers, tail by region outside the shell ellipse, each on a
+pivot), scorpion (needs Scorp_* joints: split by region), longhouse, stilt_house, tent, dome_hut, bell_tower,
+bed, table_set, fireplace, cupboard (interiors). ~750 credits left after the veil.
+
+## Still weak
+Town draw calls (~1000) and triangles (2-3 M with grass) are over the threejs skill budget; the oak crown is
+olive; boulders lost their moss colour; Ommoth's body is still primitive; the scorpion and buildings are still
+primitive until their models arrive.
+
+---
+
 # Fairway — session handover (2026-12-06, read this first)
 
 ## 0. Paste this into the new session to start
