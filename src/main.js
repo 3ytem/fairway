@@ -28,6 +28,7 @@ import { makeDelivery } from './world/delivery.js';
 import { Counter } from './ui/counter.js';
 import { Mask } from './player/mask.js';
 import { Life } from './core/life.js';
+import { makeOmmoth } from './world/ommoth.js';
 import { showTitle } from './ui/title.js';
 import { readState } from './core/save.js';
 import { MaskCarver } from './ui/maskCarver.js';
@@ -98,13 +99,14 @@ const env = {
   groundHeight(x, z) {
     let g = world.groundHeight(x, z);
     const fl = world.floating?.heightAt(x, z, ctl.pos.y); if (fl != null) g = Math.max(g, fl);
+    const om = world.ommoth?.heightAt(x, z, ctl.pos.y); if (om != null) g = Math.max(g, om);
     if (airship) { const d = airship.deckHeightAt(x, z, ctl.pos.y), k = airship.dockHeightAt(x, z, ctl.pos.y); if (d !== null) g = Math.max(g, d); if (k !== null) g = Math.max(g, k); }
     const hf = world.town?.floorAt(x, z, ctl.pos.y); if (hf != null) g = world.town.inside ? hf : Math.max(g, hf);
     return g;
   },
   waterSurface(x, z) { return world.town?.inside ? -1e9 : world.waterSurface(x, z); },
   groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); if (world.town?.floorAt(x, z, ctl.pos.y) != null) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
-  collide(pos, r) { airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r);
+  collide(pos, r) { world.ommoth?.collide(pos, r); airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r);
     if (tailorStall) { const T = tailorStall, dx = pos.x - T.x, dz = pos.z - T.z, ex = T.hx + r - Math.abs(dx), ez = T.hz + r - Math.abs(dz); if (ex > 0 && ez > 0) { if (ex < ez) pos.x = T.x + Math.sign(dx || 1) * (T.hx + r); else pos.z = T.z + Math.sign(dz || 1) * (T.hz + r); } } },
   surfaceAt(x, z) { if (onTimber() || world.town?.inside) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
@@ -194,6 +196,8 @@ async function start() {
   tailor.onSew = (r) => audio.shot('cloth', { vol: 0.6, rate: r ? 1.5 : 0.9 });
   addEventListener('keydown', (e) => { if ((e.code === 'Escape' || e.code === 'KeyF') && tailor.open) { e.preventDefault(); tailor.close(); } });
   world.town = await makeTown(asset, scene, world).catch((e) => { console.warn('town', e); return null; });
+  // the colossus Ommoth with Shellhold on its back (houses from the town's kit)
+  try { world.ommoth = makeOmmoth(scene, world, (n) => world.town?.kit(n)); } catch (e) { console.warn('ommoth', e); }
   if (world.town) {
     const zc = world.meta.zones?.cloaks || [-40, -32], st = world.town.kit('Town_Tailor');
     if (st) { const y = world.groundHeight(zc[0] + 14, zc[1] + 2); st.position.set(zc[0] + 14, y, zc[1] + 2); st.rotation.y = 0; scene.add(st); tailorStall = { x: zc[0] + 14, y, z: zc[1] + 2, hx: 2.0, hz: 1.4 }; }
@@ -330,6 +334,12 @@ async function start() {
       if (ember) hero.lampK = Math.max(hero.lampK, 0.15 + 5.5 * glow);
     }
     world.update(dt, camera.position, camera.getWorldDirection(_camDir), ctl.pos, camera);
+    // Ommoth swims on; standing on its back, you go with it
+    if (world.ommoth) {
+      const riding = ctl.grounded && world.ommoth.on(ctl.pos);
+      world.ommoth.update(dt, world.time ?? performance.now() * 0.001);
+      if (riding) { world.ommoth.carry(ctl.pos); ctl.yaw += world.ommoth.yawDelta; world.ommoth.carry(cam.focus); }
+    }
     world.D.tickDeform?.(dt);      // craters and trenches the worms dig reach the GPU, and slowly fill in
     // ---- the sandworm
     if (world.worms) {

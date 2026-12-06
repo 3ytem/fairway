@@ -122,6 +122,7 @@ export function createDebug(ctx) {
     const sL = section('Lore & map');
     const r = row(sL);
     btn('Map: uncover all', () => world.explore?.revealAll(), r);
+    btn('To Ommoth', () => { const o = world.ommoth; if (!o) return; const p = new THREE.Vector3(0, 0, 10).applyMatrix4(o.root.matrixWorld); ctl.spawn(p.x, p.z, world, ctl.yaw); ctl.pos.y = (o.heightAt(p.x, p.z) ?? ctl.pos.y) + 0.5; cam.focus.copy(ctl.pos); }, r);
     btn('Map: cloud it again', () => world.explore?.reset(), r);
     for (const [t, body] of LORE) {
       const d = mk('details', 'margin:3px 0', sL); mk('summary', 'cursor:pointer;color:#e8d9b0', d, t);

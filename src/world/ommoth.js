@@ -1,0 +1,196 @@
+import * as THREE from 'three';
+import { makeSimplex } from './noise.js';
+
+// Ommoth, the Wandering Isle (docs/LORE.md): a turtle the size of an island that swims a slow circle round the
+// archipelago. Its shell is a hill of moss, grass, boulders and trees with the town of Shellhold on top; you can
+// walk on it (it carries you as it swims), climb onto it from the water up the low back rim, or land the airship on
+// it. Its head rises out of the sea at the front, breathing; four great flippers row it along.
+// Built here from simple stylized shapes (flat-shaded, vertex colours), in its own frame: +z forward, y up, the
+// sea at y = 0.
+const A = 92, B = 120, HS = 40, RIM = 1.6;        // shell half-width, half-length, height over the rim, rim height
+const TAU = Math.PI * 2;
+
+export function makeOmmoth(scene, world, kit) {
+  const n = makeSimplex(4242);
+  const root = new THREE.Group(); root.name = 'Ommoth';
+  // ---- the shell's top: height over the sea at (x, z) in its own frame, or null off the shell
+  const bump = (x, z) => n(x * 0.03, z * 0.03) * 2.2 + n(x * 0.09 + 5, z * 0.09) * 0.7;
+  const flatAt = [];           // flattened pads for the houses
+  const top = (x, z) => {
+    const q = (x / A) ** 2 + (z / B) ** 2;
+    if (q > 1) return null;
+    let y = RIM + HS * Math.pow(1 - q, 0.62) + bump(x, z) * (1 - q);
+    for (const f of flatAt) { const d = Math.hypot(x - f.x, z - f.z); if (d < f.r + 6) y = THREE.MathUtils.lerp(f.y, y, THREE.MathUtils.smoothstep(d, f.r, f.r + 6)); }
+    return y;
+  };
+  // the town: a ring of houses round a little square near the top, a lantern tower at the crown
+  const HOUSES = [];
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * TAU + 0.3, r = 30 + (k % 3) * 9;
+    const x = Math.cos(a) * r * 0.85, z = Math.sin(a) * r + 6;
+    const q = (x / A) ** 2 + (z / B) ** 2;
+    const y = RIM + HS * Math.pow(1 - q, 0.62) + bump(x, z) * (1 - q);
+    flatAt.push({ x, z, y, r: 6.5 }); HOUSES.push({ x, z, y, yaw: -a + Math.PI / 2, kind: ['Town_House', 'Town_House_B', 'Town_House_C', 'Town_Bakery', 'Town_House3'][k % 5] });
+  }
+  flatAt.push({ x: 0, z: 6, y: RIM + HS - 1.5, r: 12 });
+
+  // ---- shell mesh: polar grid from the crown to the rim, then a skirt of plated shell down into the water
+  const RINGS = 70, SEG = 160;
+  const pos = [], col = [], idx = [];
+  const C = (c) => col.push(c[0], c[1], c[2]);
+  const moss = [0.26, 0.44, 0.14], grass = [0.42, 0.60, 0.18], dry = [0.66, 0.60, 0.28], plate = [0.32, 0.27, 0.20], plateDk = [0.18, 0.15, 0.12], wet = [0.10, 0.12, 0.10];
+  const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  for (let j = 0; j <= RINGS; j++) {
+    const t = j / RINGS;
+    for (let i = 0; i < SEG; i++) {
+      const a = (i / SEG) * TAU, rx = Math.cos(a) * A, rz = Math.sin(a) * B;
+      let x, y, z, c;
+      if (t <= 0.82) {
+        const s = t / 0.82;
+        x = rx * s * 0.999; z = rz * s * 0.999; y = top(x, z) ?? RIM;
+        const q = s * s;
+        // grass on the crown, moss lower down, the scutes showing through where the moss thins at the edge
+        const g = 0.5 + 0.5 * n(x * 0.05 + 3, z * 0.05);
+        c = mix3(mix3(moss, grass, g), dry, Math.max(0, n(x * 0.02, z * 0.02 + 7)) * 0.4);
+        const scute = 1 - Math.min(1, Math.abs(Math.sin(a * 7)) * 6) * 0 ;
+        const edge = THREE.MathUtils.smoothstep(q, 0.62, 0.98);
+        const hex = Math.abs(Math.sin(a * 9 + Math.sin(s * 6) * 0.5)) < 0.08 || Math.abs(Math.sin(s * 10)) < 0.07;
+        c = mix3(c, hex ? plateDk : plate, edge * (0.55 + 0.45 * scute));
+      } else {
+        // the skirt: the shell's rim curls down past the waterline, marked with growth lines and barnacles
+        const s = (t - 0.82) / 0.18;
+        const r = 1 + 0.06 * Math.sin(s * Math.PI);
+        x = rx * r; z = rz * r; y = RIM - s * 14;
+        const lines = Math.abs(Math.sin(y * 1.2)) < 0.15;
+        c = mix3(lines ? plateDk : plate, wet, THREE.MathUtils.smoothstep(y, 0.6, -1.5));
+        if (n(x * 0.4, y * 0.4) > 0.55) c = [0.62, 0.60, 0.52];      // barnacles
+      }
+      pos.push(x, y, z); C(c);
+    }
+  }
+  for (let j = 0; j < RINGS; j++) for (let i = 0; i < SEG; i++) {
+    const a = j * SEG + i, b = j * SEG + (i + 1) % SEG, c2 = (j + 1) * SEG + i, d = (j + 1) * SEG + (i + 1) % SEG;
+    idx.push(a, b, c2, b, d, c2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  const shellMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
+  const shell = new THREE.Mesh(g, shellMat); shell.castShadow = shell.receiveShadow = true; root.add(shell);
+
+  // ---- the body: head and neck, four flippers, a stub of tail (flat-shaded, deep sea-green with pale undersides)
+  const skin = new THREE.MeshStandardMaterial({ color: 0x3f5a4a, roughness: 0.85, flatShading: true });
+  const skinPale = new THREE.MeshStandardMaterial({ color: 0x8d9a7a, roughness: 0.9, flatShading: true });
+  const ell = (rx, ry, rz, mat, segs = 18) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, segs, Math.round(segs * 0.7)), mat); m.scale.set(rx, ry, rz); m.castShadow = true; return m; };
+  const neck = new THREE.Group(); neck.position.set(0, -2, B * 0.92); root.add(neck);
+  const neckM = ell(15, 12, 32, skin); neckM.position.set(0, 0, 18); neckM.rotation.x = -0.25; neck.add(neckM);
+  const head = new THREE.Group(); head.position.set(0, 9, 46); neck.add(head);
+  const skull = ell(16, 12, 20, skin); head.add(skull);
+  const jaw = ell(13, 5, 17, skinPale); jaw.position.set(0, -6, 4); head.add(jaw);
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(7, 12, 8), skin); beak.rotation.x = Math.PI / 2; beak.position.set(0, -2, 22); beak.scale.set(1.3, 1, 0.7); head.add(beak);
+  const eyeM = new THREE.MeshStandardMaterial({ color: 0x1a1410, roughness: 0.2, emissive: 0x332200, emissiveIntensity: 0.4 });
+  for (const s of [-1, 1]) { const eye = ell(2.6, 2.6, 2.6, eyeM, 10); eye.position.set(s * 12.5, 3, 9); head.add(eye); const lid = ell(3.4, 1.6, 3.6, skin, 10); lid.position.set(s * 12.2, 5, 9); head.add(lid); }
+  const flippers = [];
+  for (const [fx, fz, L, back] of [[1, 0.45, 74, false], [-1, 0.45, 74, false], [1, -0.62, 44, true], [-1, -0.62, 44, true]]) {
+    const pivot = new THREE.Group(); pivot.position.set(fx * A * 0.82, -6, fz * B); root.add(pivot);
+    const f = ell(L * 0.5, 3.2, L * 0.17, skin, 14); f.position.set(fx * L * 0.45, 0, -L * 0.08); f.rotation.y = fx * (back ? 0.55 : 0.25); pivot.add(f);
+    const under = ell(L * 0.48, 2.2, L * 0.15, skinPale, 14); under.position.set(fx * L * 0.45, -1.4, -L * 0.08); under.rotation.y = f.rotation.y; pivot.add(under);
+    flippers.push({ pivot, side: fx, back, ph: back ? Math.PI * 0.6 : 0 });
+  }
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(9, 30, 10), skin); tail.rotation.x = -Math.PI / 2; tail.position.set(0, -4, -B * 1.02); root.add(tail);
+  const belly = ell(A * 0.98, 14, B * 0.98, skinPale, 28); belly.position.y = -14; root.add(belly);
+
+  // ---- Shellhold: houses from the town kit, a lantern tower at the crown, trees on the shell
+  const houses = [];
+  for (const H of HOUSES) {
+    const m = kit?.(H.kind); if (!m) continue;
+    m.position.set(H.x, H.y, H.z); m.rotation.y = H.yaw; m.scale.setScalar(0.82);
+    m.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+    root.add(m); houses.push({ x: H.x, z: H.z, r: 5.2 });
+  }
+  const wood = new THREE.MeshStandardMaterial({ color: 0x5a3c26, roughness: 0.8, flatShading: true });
+  const tower = new THREE.Group(); tower.position.set(0, RIM + HS - 1.5, 6); root.add(tower);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 16, 6), wood); post.position.y = 8; tower.add(post);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(3.6, 4, 6), new THREE.MeshStandardMaterial({ color: 0x8a2c1e, roughness: 0.7, flatShading: true })); cap.position.y = 18.5; tower.add(cap);
+  const lampM = new THREE.MeshStandardMaterial({ color: 0xffe2a8, emissive: 0xffb050, emissiveIntensity: 2.2 });
+  const lamp = new THREE.Mesh(new THREE.OctahedronGeometry(1.4), lampM); lamp.position.y = 15.5; tower.add(lamp);
+  houses.push({ x: 0, z: 6, r: 1.8 });
+  const leaves = new THREE.MeshStandardMaterial({ color: 0x3e6a2a, roughness: 0.9, flatShading: true });
+  for (let k = 0; k < 46; k++) {
+    const a = k * 2.39996, r = 20 + ((k * 37) % 55);
+    const x = Math.cos(a) * r * 0.85, z = Math.sin(a) * r * 1.05; const y = top(x, z); if (y === null) continue;
+    if (houses.some((h) => Math.hypot(h.x - x, h.z - z) < h.r + 4)) continue;
+    const t = new THREE.Group(); t.position.set(x, y - 0.3, z);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 5, 5), wood); trunk.position.y = 2.5; t.add(trunk);
+    const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(3 + (k % 3), 0), leaves); crown.position.y = 6.5; crown.scale.y = 1.2; t.add(crown);
+    t.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    root.add(t); houses.push({ x, z, r: 0.8 });
+  }
+  scene.add(root);
+
+  // ---- its swim: a slow loop round the whole archipelago, always well out from every shore
+  const SPEED = 5.5;                     // metres per second
+  const NR = 72, ring = [];
+  for (let k = 0; k < NR; k++) {
+    const a = (k / NR) * TAU; let last = 0;
+    for (let r = 0; r < 3400; r += 20) if (world.D.h(Math.cos(a) * r, Math.sin(a) * r) > -2) last = r;
+    ring.push(last + 300);
+  }
+  for (let it = 0; it < 3; it++) for (let k = 0; k < NR; k++) ring[k] = Math.max(ring[k], (ring[(k + NR - 1) % NR] + ring[k] * 2 + ring[(k + 1) % NR]) / 4);
+  const radius = (a) => { const f = ((a / TAU) % 1 + 1) % 1 * NR, k = Math.floor(f), u = f - k, r0 = ring[k % NR], r1 = ring[(k + 1) % NR]; return r0 + (r1 - r0) * (u * u * (3 - 2 * u)); };
+  const around = (a) => new THREE.Vector3(Math.cos(a) * radius(a), 0, Math.sin(a) * radius(a));
+  let ang = 1.9;
+  const prev = new THREE.Matrix4();
+  const api = {
+    root, name: 'Ommoth, the Wandering Isle', yawDelta: 0,
+    // walking on it: the ground over (x, z) on its back in world space, or null
+    heightAt(x, z, py) {
+      const l = new THREE.Vector3(x, 0, z).applyMatrix4(api.inv);
+      const y = top(l.x, l.z); if (y === null) return null;
+      const wy = y + root.position.y;
+      if (py !== undefined && py < wy - 3) return null;
+      return wy;
+    },
+    on(p) { const h = api.heightAt(p.x, p.z, p.y); return h !== null && Math.abs(p.y - h) < 0.8; },
+    // carry a passenger from the old pose to the new
+    carry(p) { const l = p.clone().applyMatrix4(new THREE.Matrix4().copy(prev).invert()); p.copy(l.applyMatrix4(root.matrixWorld)); },
+    collide(pos, r) {
+      if (Math.abs(pos.x - root.position.x) > B + 40 || Math.abs(pos.z - root.position.z) > B + 40) return;
+      const l = pos.clone().applyMatrix4(api.inv);
+      for (const h of houses) {
+        const dx = l.x - h.x, dz = l.z - h.z, d = Math.hypot(dx, dz), m = h.r + r;
+        if (d < m && d > 1e-4) { l.x = h.x + dx / d * m; l.z = h.z + dz / d * m; }
+      }
+      const w = l.applyMatrix4(root.matrixWorld); pos.x = w.x; pos.z = w.z;
+    },
+    inv: new THREE.Matrix4(),
+    update(dt, t) {
+      prev.copy(root.matrixWorld);
+      const oldYaw = root.rotation.y;
+      const here = around(ang);
+      ang += (SPEED / Math.max(400, radius(ang))) * dt;
+      const p = around(ang), ahead = around(ang + 0.02).sub(p);
+      root.position.set(p.x, -0.4 + Math.sin(t * 0.35) * 0.5, p.z);
+      const want = Math.atan2(ahead.x, ahead.z);
+      let dy = want - root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      root.rotation.y += dy * Math.min(1, dt * 0.5 + (here.x === p.x ? 1 : 0));
+      root.rotation.z = Math.sin(t * 0.23) * 0.012;
+      root.updateMatrixWorld(true);
+      api.yawDelta = root.rotation.y - oldYaw;
+      api.inv.copy(root.matrixWorld).invert();
+      // the rowing flippers, the breathing head
+      for (const F of flippers) {
+        const s = Math.sin(t * 0.55 + F.ph);
+        F.pivot.rotation.y = F.side * (F.back ? 0.25 : 0.45) * s;
+        F.pivot.rotation.z = F.side * (0.18 + 0.12 * Math.cos(t * 0.55 + F.ph));
+      }
+      neck.rotation.x = -0.05 + Math.sin(t * 0.21) * 0.06;
+      neck.rotation.y = Math.sin(t * 0.13) * 0.12;
+      head.rotation.x = Math.sin(t * 0.3 + 1) * 0.05;
+      jaw.position.y = -6 - Math.max(0, Math.sin(t * 0.09)) * 2.2;
+      lampM.emissiveIntensity = 1.2 + 2.5 * (world.dayNight?.night ?? 0);
+    },
+  };
+  api.update(0, 0);
+  return api;
+}
