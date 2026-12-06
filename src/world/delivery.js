@@ -28,7 +28,7 @@ export function makeDelivery(scene, world, hero, { audio, score, fx } = {}) {
   const G = (x, z) => world.groundHeight(x, z);
   const zs = world.meta.zones || {};
   // ---- where the waystones stand: near each place, on level ground, clear of houses and water
-  const want = [['village', 'the town'], ['outpost', 'the outpost'], ['berth', 'the berth'], ['beach', 'the beach'], ['pond', 'the pond'], ['forest', 'the forest'], ['mountain', 'the mountain'], ['props', 'the yard']];
+  const want = [['village', 'the town'], ['outpost', 'the outpost'], ['berth', 'the berth'], ['beach', 'the beach'], ['pond', 'the pond'], ['forest', 'the forest'], ['mountain', 'the mountain'], ['props', 'the yard'], ['hoarfast', 'Hoarfast'], ['mothcroft', 'Mothcroft'], ['dusk', 'Dusk-of-Sails'], ['redhollow', 'Redhollow'], ['frostholm', 'Frostholm']];
   const flat = (x, z) => { const e = 1.5; return Math.hypot(G(x + e, z) - G(x - e, z), G(x, z + e) - G(x, z - e)) / (2 * e); };
   const clear = (x, z) => { if (G(x, z) < 1.2) return false; const p = new V3(x, 0, z); world.town?.collide?.(p, 1.6); world.props?.collide?.(p, 1.2); return Math.hypot(p.x - x, p.z - z) < 1e-3; };
   const spot = (cx, cz, toward) => {

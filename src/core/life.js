@@ -38,7 +38,7 @@ export class Life {
     this.hearths = () => {
       const z = world.meta.zones || {}, out = [];
       for (const P of delivery?.posts || []) out.push({ x: P.x, z: P.z, name: P.name });
-      for (const k of ['village', 'outpost', 'spawn']) if (z[k]) out.push({ x: z[k][0], z: z[k][1], name: k });
+      for (const k of ['village', 'outpost', 'spawn', 'hoarfast', 'mothcroft', 'dusk', 'redhollow', 'frostholm', 'drift']) if (z[k]) out.push({ x: z[k][0], z: z[k][1], name: k });
       return out;
     };
   }

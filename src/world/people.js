@@ -76,6 +76,10 @@ export function makePeople(scene, world, opts = {}) {
   if (Z.berth) add(Z.berth, 3, 'hearth', null, 8);         // the shipwrights at the landing stage
   if (Z.dunes) add([Z.dunes[0] - 260, Z.dunes[1] + 120], 5, 'dune', null, 24);
   if (opts.ommoth) add([0, 6], 12, 'shell', opts.ommoth.root, 34);
+  if (Z.hoarfast) add(Z.hoarfast, 6, 'hearth', null, 40);
+  if (Z.mothcroft) add(Z.mothcroft, 6, 'hearth', null, 45);
+  if (Z.dusk) add(Z.dusk, 8, 'dune', null, 30);
+  if (Z.frostholm) add(Z.frostholm, 4, 'shell', null, 10);
   // the ground under a person (in their parent's frame for Ommoth)
   const ground = (p) => {
     if (p.parent) { const w = p.pos.clone().applyMatrix4(p.parent.matrixWorld); const y = opts.ommoth.heightAt(w.x, w.z); return y === null ? null : new V3(w.x, y, w.z).applyMatrix4(opts.ommoth.inv).y; }

@@ -32,6 +32,7 @@ import { Wetness } from './player/wet.js';
 import { makeOmmoth } from './world/ommoth.js';
 import { makePeople } from './world/people.js';
 import { makeMounts } from './world/mounts.js';
+import { makeSettlements } from './world/settlements.js';
 import { Shipwright } from './ui/shipwright.js';
 import { showTitle } from './ui/title.js';
 import { readState } from './core/save.js';
@@ -110,7 +111,7 @@ const env = {
   },
   waterSurface(x, z) { return world.town?.inside ? -1e9 : world.waterSurface(x, z); },
   groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); if (world.town?.floorAt(x, z, ctl.pos.y) != null) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
-  collide(pos, r) { world.ommoth?.collide(pos, r); world.people?.collide(pos, r); if (mode !== 'ride') world.mounts?.collide(pos, r); airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r);
+  collide(pos, r) { world.settlements?.collide(pos, r); world.ommoth?.collide(pos, r); world.people?.collide(pos, r); if (mode !== 'ride') world.mounts?.collide(pos, r); airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r);
     if (tailorStall) { const T = tailorStall, dx = pos.x - T.x, dz = pos.z - T.z, ex = T.hx + r - Math.abs(dx), ez = T.hz + r - Math.abs(dz); if (ex > 0 && ez > 0) { if (ex < ez) pos.x = T.x + Math.sign(dx || 1) * (T.hx + r); else pos.z = T.z + Math.sign(dz || 1) * (T.hz + r); } } },
   surfaceAt(x, z) { if (onTimber() || world.town?.inside) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
@@ -201,6 +202,12 @@ async function start() {
   addEventListener('keydown', (e) => { if (e.code === 'Escape' && window.__fw_shipwright?.open) window.__fw_shipwright.close(); });
   addEventListener('keydown', (e) => { if ((e.code === 'Escape' || e.code === 'KeyF') && tailor.open) { e.preventDefault(); tailor.close(); } });
   world.town = await makeTown(asset, scene, world).catch((e) => { console.warn('town', e); return null; });
+  // the settlements of the other regions, each built its own way; they are places on the map too
+  try {
+    world.settlements = makeSettlements(scene, world);
+    const key = { Hoarfast: 'hoarfast', Mothcroft: 'mothcroft', 'Dusk-of-Sails': 'dusk', Redhollow: 'redhollow', Frostholm: 'frostholm', 'the Drift': 'drift' };
+    for (const st of world.settlements.list) world.meta.zones[key[st.name]] = [st.x, st.z];
+  } catch (e) { console.warn('settlements', e); }
   // the colossus Ommoth with Shellhold on its back (houses from the town's kit)
   try { world.ommoth = makeOmmoth(scene, world, (n) => world.town?.kit(n)); } catch (e) { console.warn('ommoth', e); }
   // the Veiled: people in the settlements (and on Ommoth's back)
@@ -645,6 +652,7 @@ async function start() {
     life?.update(dt, cam);
     wetness.update(dt, ctl);
     world.people?.update(dt, ctl.pos, world.dayNight?.night ?? 0);
+    world.settlements?.update(world.dayNight?.night ?? 0);
     if (mode !== 'ride') world.mounts?.update(dt, input, cam.yaw, world.dayNight?.night ?? 0);
     if (life && ctl.events.includes('land') && !dbg.fly) life.landed(-(ctl.landV || 0));
     // the map's clouds lift where he goes (further from up high: the airship, a peak)

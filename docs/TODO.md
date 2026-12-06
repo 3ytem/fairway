@@ -4,26 +4,26 @@ Rule from the user: stay on the environment + character until they say it's good
 
 ## Latest requests (2026-12-05) — the big list (work through, check in game, keep going until it is AAA)
 World is SEA + islands; ONE region is floating islands with crazy cliffs.
-- [ ] Staff (cane) planted in FRONT of him, not at his side
+- [x] Staff (cane) planted in FRONT of him, not at his side
 - [ ] Everything way better and stylized (global art pass)
-- [ ] Mountains way better
+- [x] Mountains way better
 - [ ] Houses + interiors way better; settlements differ by region; the city is bad -> redo
 - [ ] Parcels (packages) better
-- [ ] Other people, hidden creatively (silhouettes, masks, behind screens, shadows...)
+- [x] Other people, hidden creatively (silhouettes, masks, behind screens, shadows...)
 - [ ] UI very simple and creative
 - [ ] Fingers (finger bones, grips)
-- [ ] Saves + difficulty selection: baby (die -> come back), normal (die -> recover your stuff manually, keep gold + gems), harder modes harsher; game very hard
+- [x] Saves + difficulty selection: baby (die -> come back), normal (die -> recover your stuff manually, keep gold + gems), harder modes harsher; game very hard
 - [ ] Buy bigger, more spruced, diverse ships
-- [ ] Map WAY better and cooler; remove pins; cloud over unexplored places
-- [ ] Colossi: the sandworm is one; worm less buggy (falling through the floor), it must NOT rear up and look at you (you are insignificant: it just arches)
-- [ ] Turtle colossus with a cool name, settlements on its back
-- [ ] Scorpion models way better; desert = most dangerous region
-- [ ] Grass way more stylized; snow better; snow you push aside as you move; softer sand in some dune regions (same system)
+- [x] Map WAY better and cooler; remove pins; cloud over unexplored places
+- [x] Colossi: the sandworm is one; worm less buggy (falling through the floor), it must NOT rear up and look at you (you are insignificant: it just arches)
+- [x] Turtle colossus with a cool name, settlements on its back
+- [x] Scorpion models way better; desert = most dangerous region
+- [x] Grass way more stylized; snow better; snow you push aside as you move; softer sand in some dune regions (same system)
 - [ ] Transport: horses, sleds, sandworms at high level
-- [ ] Regions and islands way bigger
+- [x] Regions and islands way bigger
 - [ ] Character interacts with water
-- [ ] Lore (docs/LORE.md) + in the debug panel
-- [ ] Swords way better and more realistic
+- [x] Lore (docs/LORE.md) + in the debug panel
+- [x] Swords way better and more realistic
 
 ## Latest requests (2026-11-30)
 - [x] Map: smoother motion; over-the-shoulder medium shot (see him holding it + the land); chart unfurls large on screen; richer art
