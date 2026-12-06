@@ -565,6 +565,8 @@ async function start() {
     weapons?.update(dt, ctl, world.scorpions, (n, heavy) => { if (n) cam.shake = Math.max(cam.shake, heavy ? 0.9 : 0.5); });
     magic?.update(dt, input, mode === 'walk' && input.locked && !mapScroll?.busy && !tailor?.open && !book?.open && !doorT && !world.town?.inside && !delivery?.carrying);
     delivery?.update(dt, ctl);
+    // the map's clouds lift where he goes (further from up high: the airship, a peak)
+    if (world.explore) { const up = Math.max(0, ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z)); world.explore.reveal(ctl.pos.x, ctl.pos.z, Math.min(650, 190 + up * 2.2 + Math.max(0, ctl.pos.y - 60) * 0.8)); world.explore.update(dt); }
     book?.update();
     hero.mask?.update(dt);
     if (carver?.open) {

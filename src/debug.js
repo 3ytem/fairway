@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TOOLS, MATERIALS } from './world/editor.js';
 import { downloadMap, unpackMap, saveMap, clearSavedMap } from './world/mapstore.js';
+import { LORE } from './lore.js';
 
 // Debug panel: F3 (or `) to toggle; the mouse is free while it is open. Collapsible sections:
 // stats + fps graph, teleports, the terrain editor, the look of the materials, creatures, the airship,
@@ -116,6 +117,17 @@ export function createDebug(ctx) {
   check(sCh, 'Foot IK', () => hero.ikEnabled !== false, (v) => (hero.ikEnabled = v));
   check(sCh, 'Head look', () => hero.lookEnabled !== false, (v) => (hero.lookEnabled = v));
   check(sCh, 'Fly mode (no physics; Space up, C down)', () => state.fly, (v) => (state.fly = v));
+  // the world's lore, and the map's clouds
+  {
+    const sL = section('Lore & map');
+    const r = row(sL);
+    btn('Map: uncover all', () => world.explore?.revealAll(), r);
+    btn('Map: cloud it again', () => world.explore?.reset(), r);
+    for (const [t, body] of LORE) {
+      const d = mk('details', 'margin:3px 0', sL); mk('summary', 'cursor:pointer;color:#e8d9b0', d, t);
+      mk('div', 'white-space:pre-wrap;opacity:.85;margin:2px 0 6px 8px;font:11px/1.5 Georgia,serif', d, body.replace(/\n/g, ' '));
+    }
+  }
   if (hero.cloaks?.length) {
     mk('div', 'opacity:.6', sCh, 'Cloak'); radio(sCh, hero.cloaks, () => hero.cloak, (v) => hero.setCloak(v));
     mk('div', 'opacity:.6', sCh, 'Dye (the cloak you wear)'); radio(sCh, ['undyed', 'crimson', 'ember', 'ochre', 'forest', 'teal', 'indigo', 'plum', 'ash', 'midnight', 'snow'], () => hero.dyes?.[hero.cloak] || 'undyed', (v) => hero.setDye(v));

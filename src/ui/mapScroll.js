@@ -6,7 +6,7 @@ import { paintMap, composeMap, clampView, uvToMap, mapToWorld, toMap, MAP_W, MAP
 // free edge in the left hand and pulls the sheet open sideways (a landscape chart, the shape of the screen),
 // then raises it. The view eases in over the hat until the chart fills the eyes.
 // Reading: the mouse is free. Drag to pan, wheel to zoom toward the cursor, click to stick a pin in,
-// right-click a pin to pull it out. M, Escape or walking off puts it away (back into the case).
+// click a pin (or right-click it) to pull it out. M, Escape or walking off puts it away (back into the case).
 // Positions are in the traveler's own frame: +x left, +y up, +z forward (character.local()).
 // overlapping stages: reach, draw out of the case, swing round, the left hand comes in, open, raise; the view follows
 const T_REACH = 0.55, T_DRAW = 1.25, T_FRONT = 1.85, T_GRIP = 2.05, T_OPEN = 2.75, T_READ = 3.3;
@@ -78,7 +78,7 @@ export class MapScroll {
     addEventListener('pointerup', (e) => {
       if (e.button !== 0 || !this.drag) return;
       const uv = this.sheetUV();
-      if (!this.moved && this.open && uv) { const [mx, my] = uvToMap(this.view, uv.x, uv.y); const [x, z] = mapToWorld(mx, my); this.pins.push({ x, z }); this.savePins(); }
+      if (!this.moved && this.open && uv) { if (this.hover) { this.pins.splice(this.pins.indexOf(this.hover), 1); this.hover = null; this.savePins(); return; } const [mx, my] = uvToMap(this.view, uv.x, uv.y); const [x, z] = mapToWorld(mx, my); this.pins.push({ x, z }); this.savePins(); }
       this.drag = null;
     });
     canvas.addEventListener('contextmenu', (e) => { if (this.open) e.preventDefault(); });
@@ -133,8 +133,10 @@ export class MapScroll {
     if (this.t <= 0 && this.dir < 0) {
       this.dir = 0; this.open = false; this.hero.handIK.L = this.hero.handIK.R = null; this.group.visible = false; cam.manual = null; this.hero.model.visible = true; for (const m of HEAD_MATS) this.hero.fadeMaterial(m, 1); this.hero.hideHead?.(false); this.hero.drive = null; this.hero.lookEnabled = true; this.domCanvas.style.cursor = ''; return false;
     }
+    if (this.world.explore && this.fogV !== this.world.explore.version) this.dirty = true;
     if (this.dirty && this.ctl) {
-      this.canvas = composeMap(this.base, this.view, this.ctl.pos.x, this.ctl.pos.z, this.ctl.yaw, this.pins, this.canvas, this.hover, (this.world.delivery?.posts || []).map((P) => ({ x: P.x, z: P.z, glyph: P.glyph, name: P.name })));
+      this.canvas = composeMap(this.base, this.view, this.ctl.pos.x, this.ctl.pos.z, this.ctl.yaw, this.pins, this.canvas, this.hover, (this.world.delivery?.posts || []).map((P) => ({ x: P.x, z: P.z, glyph: P.glyph, name: P.name })), this.world.explore);
+      this.fogV = this.world.explore?.version;
       this.tex.image = this.canvas; this.tex.needsUpdate = true; this.dirty = false;
     }
     const t = this.t, H = this.hero;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeFloating } from './floating.js';
+import { Explore } from './explore.js';
 import { loadWorldData } from './data.js';
 import { makeTerrain } from './terrain.js';
 import { makeOcean } from './ocean.js';
@@ -30,6 +31,7 @@ export class World {
     const w = new World();
     w.D = await loadWorldData(asset, onProgress);
     w.meta = w.D.meta; w.meta2 = w.D.meta2;
+    w.explore = new Explore(w.meta);      // where the traveler has been (the map is clouded elsewhere)
     w.interact = new Interaction(renderer);
     onProgress?.(0.7, 'Laying the sand');
     const wn = await new THREE.TextureLoader().loadAsync(asset('textures/water/waternormals.jpg'));

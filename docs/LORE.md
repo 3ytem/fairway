@@ -1,34 +1,15 @@
-# Fairway — notes on the world
+# Fairway — the world's lore
 
-Kept for the people building it; the game itself never explains any of this.
+The game tells almost none of this; the debug panel (F3 → Lore & map) lists it all. Source of truth: `src/lore.js`.
 
-## The Swelling
-Long ago, where every other world's beasts grew smaller over the ages, something happened here and
-they grew larger. Much larger. No one living knows what it was. The old peoples left ruins sized for
-people; the creatures now walking the land would not fit through their doors.
+The world is the archipelago of the user's painted map (`docs/Fairwaymap.png`): Hearthmere (centre, Mount Vael,
+Vaelhaven), the Pale Teeth (north snow range, Hoarfast), Wyrdwood (west forest, Mothcroft), the Sunscar Wastes
+(east desert, the Maw, Dusk-of-Sails; the most dangerous), the Ochre Steps (south-west plateau, Redhollow),
+Frostholm (south snowy isle, bell monastery), the Drift (north-east floating isles over sea stacks, the Tethered).
 
-## The Isle of First Light
-Where the traveler wakes. A small green island with a long beach, cliffs, two waterfalls, a plateau,
-and an airship moored at a timber landing stage. Across the Narrows to the north lies the mainland.
+People are **the Veiled**: everyone hides their face (a colossus never forgets a face), so people in the game are
+masked, veiled, hooded, behind screens and lattices, known by masks, lanterns and voices.
 
-## The Sundering Wastes
-An ocean of megadunes in the south-west of the mainland, crests a hundred metres and more, star
-dunes, salt pans in the hollows. It is sandworm country.
-
-- **Sandworms** — the first of the giant creatures. Four hundred metres of ringed, armoured body; a
-  head twenty metres across with jaws that open into a throat lined with rings of teeth. They swim
-  beneath the dunes and come for anything that walks on their sand, breaching a hundred metres into
-  the air before diving again.
-- **Giant scorpions** — human-sized, hunting the rocky margins of the desert near their nests.
-- **People of the Wastes** — no cities can stand here; the worms take whatever stays still too long.
-  Only wanderers cross the sand, and only small towns cling to the rock at its edges.
-
-## The Broken Stair
-Mesas and rock spires along the border between the dunes and the mountains.
-
-## The Hollow Teeth
-Snow-capped peaks to the east and north of the mainland, pine forest on their lower slopes.
-
-## The Drifting Isles
-Islands that float in the sky over the divide, roots and vines hanging beneath them, some pouring
-waterfalls into the open air.
+Colossi: **Sharrak, the Dune-Maw** (the sandworm: indifferent, leaps in whale-like arcs; ridable at great renown),
+**Ommoth, the Wandering Isle** (a turtle the size of an island circling the archipelago, the town of Shellhold on its
+shell), rumoured: the Gale-Whale, the Old Stag, the thing under the Pale Teeth's ice.

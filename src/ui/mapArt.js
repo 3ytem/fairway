@@ -26,7 +26,44 @@ function toWorld(px, py) {
   return [B.x0 + (px / MAP_W) * (B.x1 - B.x0), B.z0 + (py / MAP_H) * (B.z1 - B.z0)];
 }
 
+// the world's own chart: the painting the islands were raised from (public/ui/worldmap.jpg, the user's map),
+// with the names of the lands lettered over it
+const PAINTED = typeof Image !== 'undefined' ? new Image() : null;
+if (PAINTED) PAINTED.src = `${import.meta.env?.BASE_URL ?? '/'}ui/worldmap.jpg`;
+export const REGION_NAMES = [
+  ['Hearthmere', 'mountain', 0, 160, 34], ['Mount Vael', 'mountain', 0, -40, 22], ['The Pale Teeth', 'north', 0, -60, 34],
+  ['Wyrdwood', 'forest', 60, 120, 32], ['The Sunscar Wastes', 'desert', 0, 260, 30], ['The Maw', 'crater', 0, 0, 20],
+  ['The Ochre Steps', 'plateau', 0, -160, 24], ['Frostholm', null, -1150, 1010, 22], ['The Drift', 'floating', 0, 140, 30],
+];
+function paintPainted(world) {
+  const cv = document.createElement('canvas'); cv.width = MAP_W; cv.height = MAP_H;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#1f1c1a'; g.fillRect(0, 0, MAP_W, MAP_H);
+  const half = world.meta.size / 2, hz = half * (PAINTED.height / PAINTED.width);
+  const [ax, ay] = toMap(-half, -hz), [bx, by] = toMap(half, hz);
+  g.drawImage(PAINTED, ax, ay, bx - ax, by - ay);
+  // names, lettered in pale ink with a dark halo so they read on the dark sea
+  const Z = world.meta.zones || {};
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const [nm, zone, dx, dz, size] of REGION_NAMES) {
+    const at = zone ? Z[zone] : [0, 0]; if (zone && !at) continue;
+    const [mx, my] = toMap(at[0] + dx, at[1] + dz);
+    g.font = `italic ${size * 1.6}px Georgia, 'Times New Roman', serif`;
+    if ('letterSpacing' in g) g.letterSpacing = `${size * 0.12}px`;
+    g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = 'rgba(20,16,12,0.75)'; g.strokeText(nm, mx, my);
+    g.fillStyle = 'rgba(236,222,190,0.92)'; g.fillText(nm, mx, my);
+  }
+  if ('letterSpacing' in g) g.letterSpacing = '0px';
+  return cv;
+}
+
 export function paintMap(world) {
+  if (world.meta?.kind === 'fairway') {
+    // the chart covers the whole sea: 16:9 round the 4 km world
+    const half = world.meta.size / 2 * 1.055;
+    Object.assign(MAP_BOUNDS, { x0: -half, x1: half, z0: -half * 9 / 16, z1: half * 9 / 16 });
+    if (PAINTED?.complete && PAINTED.naturalWidth) return paintPainted(world);
+  }
   const cv = document.createElement('canvas'); cv.width = MAP_W; cv.height = MAP_H;
   const g = cv.getContext('2d');
   const D = world.D, H = (x, z) => D.h(x, z), M = (x, z, c) => D.m(x, z, c);
@@ -269,7 +306,72 @@ export function clampView(view) {
 // sheet uv (0..1, v up) -> map pixel, and back
 export function uvToMap(view, u, v) { const [x0, y0, w, h] = viewRect(view); return [x0 + u * w, y0 + (1 - v) * h]; }
 export function mapToWorld(px, py) { return toWorld(px, py); }
-export function composeMap(base, view, px, pz, yaw, pins, out, hover, marks = []) {
+// the clouds over the places not yet seen: a bank of painted cloud (made once, in map space) cut by where the
+// traveler has been (src/world/explore.js), with soft lit edges
+let CLOUD = null, fogC = null, fogV = -1, fogTmp = null;
+function cloudTex() {
+  if (CLOUD) return CLOUD;
+  // a sea of painted cumulus in the chart's dusky tones: banks of merged puffs with flat bellies, drawn row by
+  // row back to front, a flat body tone, a lit crown and a shadowed underside (no gloss: painted, not shiny)
+  const w = 1200, h = 675; CLOUD = document.createElement('canvas'); CLOUD.width = w; CLOUD.height = h;
+  const g = CLOUD.getContext('2d');
+  g.fillStyle = '#4d463f'; g.fillRect(0, 0, w, h);
+  let seed = 11; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const rows = 17;
+  for (let row = -1; row < rows + 1; row++) {
+    const y0 = (row / rows) * h, depth = row / rows;
+    const body = `rgb(${132 + 40 * depth | 0},${121 + 37 * depth | 0},${106 + 32 * depth | 0})`;
+    const lit = `rgba(${226},${214},${190},${0.5 + 0.3 * depth})`;
+    for (let k = 0; k < 9; k++) {
+      const cx = (k / 9) * w + rnd() * 120 - 30 + (row % 2) * 60, cy = y0 + rnd() * 16, W = 110 + rnd() * 150, n = 4 + Math.floor(rnd() * 4);
+      const puffs = [];
+      for (let i = 0; i < n; i++) { const t = i / (n - 1) - 0.5; puffs.push([cx + t * W, cy - (1 - Math.abs(t) * 2) * 14 - rnd() * 8, 16 + (1 - Math.abs(t) * 1.6) * 22 + rnd() * 8]); }
+      // underside shadow, body (puffs + a flat belly), lit crowns
+      g.fillStyle = 'rgba(38,32,27,0.45)';
+      g.beginPath(); g.ellipse(cx + 6, cy + 12, W * 0.62, 12, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = body; g.beginPath();
+      for (const [x, y, r] of puffs) { g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2); }
+      g.rect(cx - W * 0.55, cy - 4, W * 1.1, 12); g.fill();
+      g.strokeStyle = lit; g.lineWidth = 3; g.lineCap = 'round';
+      for (const [x, y, r] of puffs) { g.beginPath(); g.arc(x, y, r - 2.5, Math.PI * 1.15, Math.PI * 1.7); g.stroke(); }
+      g.strokeStyle = 'rgba(34,28,22,0.5)'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(cx - W * 0.55, cy + 8); g.lineTo(cx + W * 0.55, cy + 8); g.stroke();
+    }
+  }
+  return CLOUD;
+}
+function fogCanvas(explore) {
+  const fw = 800, fh = 450;
+  if (!fogC) { fogC = document.createElement('canvas'); fogC.width = fw; fogC.height = fh; }
+  if (fogV === explore.version) return fogC;
+  fogV = explore.version;
+  const n = explore.n, m = document.createElement('canvas'); m.width = m.height = n;
+  const mg = m.getContext('2d'), id = mg.createImageData(n, n);
+  for (let k = 0; k < n * n; k++) id.data[k * 4 + 3] = 255 - explore.grid[k];
+  mg.putImageData(id, 0, 0);
+  const g = fogC.getContext('2d');
+  g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, fw, fh);
+  g.fillStyle = '#000'; g.fillRect(0, 0, fw, fh);
+  const [ax, ay] = toMap(-explore.half, -explore.half), [bx, by] = toMap(explore.half, explore.half);
+  const sx = fw / MAP_W, sy = fh / MAP_H;
+  g.clearRect(ax * sx, ay * sy, (bx - ax) * sx, (by - ay) * sy);
+  g.imageSmoothingEnabled = true; g.drawImage(m, ax * sx, ay * sy, (bx - ax) * sx, (by - ay) * sy);
+  return fogC;
+}
+function drawFog(g, explore, x0, y0, w, h) {
+  const [SX, SY] = SHEET_PX;
+  if (!fogTmp) { fogTmp = document.createElement('canvas'); fogTmp.width = SX; fogTmp.height = SY; }
+  const t = fogTmp.getContext('2d'), C = cloudTex(), F = fogCanvas(explore);
+  t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, SX, SY);
+  const cx = C.width / MAP_W, cy = C.height / MAP_H;
+  t.drawImage(C, x0 * cx, y0 * cy, w * cx, h * cy, 0, 0, SX, SY);
+  t.globalCompositeOperation = 'destination-in';
+  t.filter = 'blur(10px)';
+  const fx = F.width / MAP_W, fy = F.height / MAP_H;
+  t.drawImage(F, x0 * fx, y0 * fy, w * fx, h * fy, 0, 0, SX, SY);
+  t.filter = 'none'; t.globalCompositeOperation = 'source-over';
+  g.save(); g.shadowColor = 'rgba(20,14,8,0.6)'; g.shadowBlur = 22; g.drawImage(fogTmp, 0, 0); g.restore();
+}
+export function composeMap(base, view, px, pz, yaw, pins, out, hover, marks = [], explore = null) {
   out = out || document.createElement('canvas'); out.width = SHEET_PX[0]; out.height = SHEET_PX[1];
   const g = out.getContext('2d');
   const [x0, y0, w, h] = viewRect(view), sx = SHEET_PX[0] / w, sy = SHEET_PX[1] / h;
@@ -287,6 +389,7 @@ export function composeMap(base, view, px, pz, yaw, pins, out, hover, marks = []
     g.fillStyle = INK; g.font = 'italic 15px Georgia, serif'; g.textAlign = 'center'; g.fillText(m.name, 0, 44);
     g.restore();
   }
+  if (explore) drawFog(g, explore, x0, y0, w, h);
   // where they stand, and which way they face
   const [x, y] = T(px, pz);
   g.save(); g.translate(x, y);
