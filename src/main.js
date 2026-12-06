@@ -40,6 +40,7 @@ import { MaskCarver } from './ui/maskCarver.js';
 import { SandKick } from './world/sandkick.js';
 import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
+import { makeScatter } from './world/scatter.js';
 import { makeTown } from './world/town.js';
 import { makeCloakStands } from './world/cloakstands.js';
 import { DYES } from './player/character.js';
@@ -111,7 +112,7 @@ const env = {
   },
   waterSurface(x, z) { return world.town?.inside ? -1e9 : world.waterSurface(x, z); },
   groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); if (world.town?.floorAt(x, z, ctl.pos.y) != null) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
-  collide(pos, r) { world.settlements?.collide(pos, r); world.ommoth?.collide(pos, r); world.people?.collide(pos, r); if (mode !== 'ride') world.mounts?.collide(pos, r); airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r);
+  collide(pos, r) { world.scatter?.collide(pos, r); world.settlements?.collide(pos, r); world.ommoth?.collide(pos, r); world.people?.collide(pos, r); if (mode !== 'ride') world.mounts?.collide(pos, r); airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r);
     if (tailorStall) { const T = tailorStall, dx = pos.x - T.x, dz = pos.z - T.z, ex = T.hx + r - Math.abs(dx), ez = T.hz + r - Math.abs(dz); if (ex > 0 && ez > 0) { if (ex < ez) pos.x = T.x + Math.sign(dx || 1) * (T.hx + r); else pos.z = T.z + Math.sign(dz || 1) * (T.hz + r); } } },
   surfaceAt(x, z) { if (onTimber() || world.town?.inside) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
@@ -214,6 +215,8 @@ async function start() {
   try { world.people = makePeople(scene, world, { ommoth: world.ommoth }); } catch (e) { console.warn('people', e); }
   // horses at the stables, sleds on the high snow
   try { world.mounts = makeMounts(scene, world); } catch (e) { console.warn('mounts', e); }
+  // trees, rocks and sea stacks over the whole map (generated models, models/gen)
+  world.scatter = await makeScatter(asset, scene, world).catch((e) => { console.warn('scatter', e); return null; });
   if (world.town) {
     const zc = world.meta.zones?.cloaks || [-40, -32], st = world.town.kit('Town_Tailor');
     if (st) { const y = world.groundHeight(zc[0] + 14, zc[1] + 2); st.position.set(zc[0] + 14, y, zc[1] + 2); st.rotation.y = 0; scene.add(st); tailorStall = { x: zc[0] + 14, y, z: zc[1] + 2, hx: 2.0, hz: 1.4 }; }
@@ -355,6 +358,7 @@ async function start() {
       if (ember) hero.lampK = Math.max(hero.lampK, 0.15 + 5.5 * glow);
     }
     world.update(dt, camera.position, camera.getWorldDirection(_camDir), ctl.pos, camera);
+    world.scatter?.update(dt, camera.position);
     // Ommoth swims on; standing on its back, you go with it
     if (world.ommoth) {
       const riding = ctl.grounded && world.ommoth.on(ctl.pos);

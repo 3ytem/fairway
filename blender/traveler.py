@@ -1317,6 +1317,164 @@ def lerp_pose(a, b, t):
         else: out[k] = tuple(x + (y - x) * t for x, y in zip(va, vb))
     return out
 
+# ---------------------------------------------------------------- leg IK (keyframe-coach audit fixes, 2026-12-06)
+# The legs of the walk and wade are driven from a planned FOOT PATH instead of keyed angles: in stance the part of
+# the foot on the ground (heel at the strike, the whole sole, then the ball at the push-off) slides back at exactly
+# the ground speed the game plays the clip at, so in-place feet never skate; in swing the ankle travels forward on an
+# arc. The thigh and knee angles come from a numeric 2-bone IK on the rig's own rest matrices (no sign guessing),
+# then the foot is turned so its pitch is the planned roll. One-shots (jump, land, land_run) use the same solver to
+# keep the soles on the floor.
+_FK_CHAIN = {}
+def _rest(n): return arm.data.bones[n].matrix_local
+def _basis(pose, n):
+    r = pose.get(n, (0, 0, 0))
+    m = Euler([math.radians(x) for x in r], 'XYZ').to_matrix().to_4x4()
+    if n == 'hips' and '_loc' in pose: m = Matrix.Translation(pose['_loc']) @ m
+    return m
+def fk_leg(pose, L):
+    """armature-space pose matrices of hips, thigh, shin, foot for side L"""
+    Mh = _rest('root') @ (_rest('root').inverted() @ _rest('hips')) @ _basis(pose, 'hips')
+    out = {'hips': Mh}; par, pm = 'hips', Mh
+    for n in (f'thigh.{L}', f'shin.{L}', f'foot.{L}'):
+        m = pm @ (_rest(par).inverted() @ _rest(n)) @ _basis(pose, n)
+        out[n] = m; par, pm = n, m
+    return out
+def _pitch(m):
+    d = m.to_3x3() @ V((0, 1, 0))
+    return math.degrees(math.atan2(d.z, -d.y))   # angle of the foot bone above the forward horizontal (+ toe up)
+_FOOT_REST = {}
+def foot_geom(L):
+    """rest ankle, heel and ball contact points (armature space) and the foot's rest pitch"""
+    if L not in _FOOT_REST:
+        A = _rest(f'foot.{L}').translation.copy()
+        ball = _rest(f'toe.{L}').translation.copy(); ball.z = 0.0
+        heel = V((A.x, A.y + 0.045, 0.0))
+        _FOOT_REST[L] = (A, heel, ball, _pitch(_rest(f'foot.{L}')))
+    return _FOOT_REST[L]
+def _rot_sag(v, deg):
+    """rotate (y, z) of v by deg in the sagittal plane, + = toe up (forward is -y)"""
+    a = math.radians(deg); c, s = math.cos(a), math.sin(a)
+    return V((v.x, v.y * c + v.z * s, -v.y * s + v.z * c))
+def ik_leg(pose, L, target, pitch_deg=None, iters=12):
+    """set thigh/shin X so the ankle reaches target (y, z), then foot X so the foot's pitch over rest = pitch_deg"""
+    th = list(pose.get(f'thigh.{L}', (0, 0, 0))); kn = list(pose.get(f'shin.{L}', (0, 0, 0)))
+    def err(a, b):
+        p = dict(pose); p[f'thigh.{L}'] = (a, th[1], th[2]); p[f'shin.{L}'] = (b, kn[1], kn[2])
+        A = fk_leg(p, L)[f'foot.{L}'].translation
+        return (A.y - target.y, A.z - target.z)
+    a, b = th[0], min(kn[0], -2.0)
+    for _ in range(iters):
+        e = err(a, b)
+        if abs(e[0]) + abs(e[1]) < 2e-4: break
+        h = 0.4
+        ea, eb = err(a + h, b), err(a, b + h)
+        J = ((ea[0] - e[0]) / h, (eb[0] - e[0]) / h, (ea[1] - e[1]) / h, (eb[1] - e[1]) / h)
+        det = J[0] * J[3] - J[1] * J[2]
+        if abs(det) < 1e-9: break
+        da = (J[3] * e[0] - J[1] * e[1]) / det; db = (-J[2] * e[0] + J[0] * e[1]) / det
+        lim = 12.0; da = max(-lim, min(lim, da)); db = max(-lim, min(lim, db))
+        a -= da; b -= db
+        b = min(b, -1.0)                      # never bend the knee backwards
+    pose[f'thigh.{L}'] = (a, th[1], th[2]); pose[f'shin.{L}'] = (b, kn[1], kn[2])
+    if pitch_deg is not None:
+        ft = list(pose.get(f'foot.{L}', (0, 0, 0)))
+        rest_p = foot_geom(L)[3]
+        def fp(x):
+            p = dict(pose); p[f'foot.{L}'] = (x, ft[1], ft[2]); return _pitch(fk_leg(p, L)[f'foot.{L}']) - rest_p
+        f0, f1 = fp(0.0), fp(10.0); k = (f1 - f0) / 10.0 if abs(f1 - f0) > 1e-6 else 1.0
+        pose[f'foot.{L}'] = ((pitch_deg - f0) / k, ft[1], ft[2])
+    e = err(a, b)
+    return math.hypot(*e)
+
+def sole_low(pose, L):
+    """lowest of the heel and ball points of a posed foot (armature z)"""
+    A, heel, ball, _ = foot_geom(L)
+    M = fk_leg(pose, L)[f'foot.{L}'] @ _rest(f'foot.{L}').inverted()
+    return min((M @ heel).z, (M @ ball).z)
+
+def floor_fix(pose, lock=None, w=1.0):
+    """keep both soles on or above the floor; lock = {L: (y, pitch)} holds that foot flat at that y (planted)"""
+    for s, L in S.items():
+        if w <= 0: break
+        f = fk_leg(pose, L)[f'foot.{L}']
+        A = f.translation.copy()
+        low = sole_low(pose, L)
+        if lock and L in lock:
+            y, pitch = lock[L]
+            A0, heel, ball, _ = foot_geom(L)
+            tgt = V((A.x, A.y + (y - A.y) * w, A.z + (A0.z - A.z) * w))
+            ik_leg(pose, L, tgt, pitch)
+        elif low < 0.0:
+            ik_leg(pose, L, V((A.x, A.y, A.z - low)), None)
+    return pose
+
+def foot_path(ph, T, v, P):
+    """planned ankle target and foot pitch for leg phase ph (heel strike at 0) of an in-place cycle of T seconds at
+    ground speed v; P: duty, heel-rock end, heel-off start, strike pitch, push-off pitch, lift, y offset"""
+    D, a1, a2 = P['duty'], P['rock'], P['heeloff']
+    Ls = v * T * D                                    # how far the planted foot travels back in one stance
+    L = P['side']; A, heel, ball, _ = foot_geom(L)
+    y_strike = P['y0'] - Ls * P['front']              # heel position at the strike (forward is -y)
+    def stance(q):                                    # q in [0, D]
+        g = y_strike + v * T * q                      # the contact moves back at exactly v
+        if q < a1:                                    # heel down, toe coming down
+            phi = P['strike'] * (1 - smooth(0.0, a1, q))
+            return V((A.x, g, 0)) + _rot_sag(A - heel, phi) * 1.0 + V((0, 0, 0)), phi, 0.0
+        if q < a2:
+            return V((A.x, g + (A.y - heel.y), A.z)), 0.0, 0.0
+        phi = -P['push'] * smooth(a2, D, q)            # heel lifting, rolling over the ball
+        gb = g + (ball.y - heel.y)                    # the ball's ground point keeps the same speed
+        return V((A.x, gb, 0)) + _rot_sag(A - ball, phi), phi, -phi * 0.85
+    ph %= 1.0
+    if ph < D:
+        tgt, phi, toe = stance(ph)
+        return tgt, phi, max(0.0, toe)
+    # swing: Hermite in y from the push-off to the next strike, matching the stance speed at both ends a little
+    u = (ph - D) / (1 - D)
+    p0, phi0, _ = stance(D - 1e-6); p1, phi1, _ = stance(0.0)
+    sw = (1 - D) * T
+    v0 = v * sw * P['vk']; v1 = v * sw * P['vk'] * 0.5
+    h00, h10, h01, h11 = 2*u**3 - 3*u**2 + 1, u**3 - 2*u**2 + u, -2*u**3 + 3*u**2, u**3 - u**2
+    y = h00 * p0.y + h10 * v0 + h01 * p1.y + h11 * v1
+    lift = P['lift'] * math.sin(math.pi * min(1.0, u / 0.92)) ** 1.3 * (1 + 0.4 * math.sin(math.pi * u) * (1 - u))
+    z = p0.z + (p1.z - p0.z) * smooth(0.0, 1.0, u) + lift
+    phi = phi0 + (phi1 - phi0) * smooth(0.05, 0.95, u)
+    toe = max(0.0, -phi0 * 0.85) * (1 - smooth(0.0, 0.4, u))
+    return V((p0.x, y, z)), phi, toe
+
+WALK_IK = dict(duty=0.6, rock=0.09, heeloff=0.32, strike=20, push=50, lift=0.075, vk=0.25, front=0.52, y0=0.0)
+WADE_IK = dict(duty=0.62, rock=0.08, heeloff=0.36, strike=12, push=40, lift=0.2, vk=0.2, front=0.5, y0=0.0)
+WALK_V, WADE_V = 1.5, 1.15                         # = CLIP_SPEED in src/player/character.js
+
+def pose_walk_ik(t, T, v=WALK_V, P=WALK_IK, base=None):
+    o = base(t, T) if base else pose_walk(t, T, WALK, False)
+    p = t / T
+    # weight: the body is lowest at each double support (the strikes) and rides up over the standing leg
+    c2 = math.cos(2 * TAU * (p - 0.05))
+    loc = o['_loc']; o['_loc'] = V((loc.x, -0.012 - 0.012 * c2, loc.z))
+    tg = {}
+    for s, L in S.items():
+        ph = p + (0.0 if s == 1 else 0.5)
+        tg[L] = foot_path(ph, T, v, dict(P, side=L))
+    # if a target is out of reach, the body sinks just enough (deepest at the long double-support strides)
+    if 'Lmax' not in _FK_CHAIN:
+        _FK_CHAIN['Lmax'] = arm.data.bones['thigh.L'].length + arm.data.bones['shin.L'].length
+    Lr = _FK_CHAIN['Lmax'] * 0.985
+    drop = 0.0
+    for L, (tgt, _, _) in tg.items():
+        hj = fk_leg(o, L)[f'thigh.{L}'].translation
+        dy, dz = tgt.y - hj.y, hj.z - tgt.z
+        if dy * dy < Lr * Lr: drop = max(drop, dz - math.sqrt(Lr * Lr - dy * dy))
+    if drop > 0: loc = o['_loc']; o['_loc'] = V((loc.x, loc.y - drop, loc.z))
+    worst = 0.0
+    for L, (tgt, phi, toe) in tg.items():
+        worst = max(worst, ik_leg(o, L, tgt, phi))
+        o[f'toe.{L}'] = (toe, 0, 0)
+    key = 'worst_' + ('wade' if base else 'walk')
+    _FK_CHAIN[key] = max(_FK_CHAIN.get(key, 0), worst)
+    _FK_CHAIN['drop_' + key[6:]] = max(_FK_CHAIN.get('drop_' + key[6:], 0), drop)
+    return o
+
 def P_air(tuck=0.0, arms=0.0, wob=0.0):
     out = {'hips': (4 - 6 * tuck, 0, 0), 'spine': (6 * tuck, 0, 0), 'chest': (4 * tuck - 3 * arms, 0, 0),
            'neck': (-3, 0, 0), 'head': (-4 - 4 * tuck, 0, 0), 'skirt_B': (0, 0, 0)}
@@ -1502,18 +1660,18 @@ def pose_climb_top(t, T):
 
 CLIPS = [  # name, duration (s), pose fn, loop
     ('idle', 4.0, pose_idle, True),
-    ('walk', 1.04, lambda t, T: pose_walk(t, T, WALK, False), True),
+    ('walk', 0.88, lambda t, T: pose_walk_ik(t, T), True),
     ('run', 0.72, lambda t, T: pose_walk(t, T, RUN, True), True),
-    ('wade', 1.3, pose_wade, True),
-    ('jump', 0.42, pose_jump, False),
+    ('wade', 1.12, lambda t, T: pose_walk_ik(t, T, WADE_V, WADE_IK, base=pose_wade), True),
+    ('jump', 0.42, lambda t, T: floor_fix(pose_jump(t, T), {'L': (foot_geom('L')[0].y, 0.0), 'R': (foot_geom('R')[0].y, 0.0)}, 1 - smooth(0.3, 0.5, t / T)), False),
     ('fall', 0.9, pose_fall, True),
-    ('land', 0.5, pose_land, False),
+    ('land', 0.5, lambda t, T: floor_fix(pose_land(t, T), {'L': (foot_geom('L')[0].y, 0.0), 'R': (foot_geom('R')[0].y, 0.0)}, smooth(0.0, 0.12, t / T)), False),
     ('swim', 1.7, pose_swim, True),
     ('swim_idle', 2.2, pose_swim_idle, True),
     ('climb', 1.1, pose_climb, True),
     ('climb_top', 1.6, pose_climb_top, False),
     ('jump_run', 0.4, pose_jump_run, False),
-    ('land_run', 0.55, pose_land_run, False),
+    ('land_run', 0.55, lambda t, T: floor_fix(pose_land_run(t, T)), False),
     ('run_stop', 0.7, pose_run_stop, False),
 ]
 
@@ -1548,6 +1706,7 @@ for name, dur, fn, loop in CLIPS:
     st = tr.strips.new(name, 1, act); tr.mute = True
 arm.animation_data.action = None
 apply_pose({})
+print('LEG IK', {k: round(v, 4) for k, v in _FK_CHAIN.items()})
 
 def tri_count(ob):
     return sum(len(p.vertices) - 2 for p in ob.data.polygons)
