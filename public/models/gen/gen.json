@@ -58,5 +58,15 @@
   ],
   "lods": 3,
   "source": "Triverse (CC BY 4.0)"
+ },
+ "horse": {
+  "height": 2.35,
+  "size": [
+   0.81,
+   2.44,
+   2.35
+  ],
+  "lods": 1,
+  "source": "Triverse (CC BY 4.0)"
  }
 }

@@ -48,7 +48,13 @@ assert (hi[1] - lo[1]) >= (hi[0] - lo[0]) * 0.9, 'horse should be long along Y (
 # ---- read the body
 belly = lo[2] + H * 0.40
 low = co[co[:, 2] < belly * 0.85 + lo[2] * 0.15]
-ymid = np.median(low[:, 1])
+# fore / hind split: two clusters along the body (a median is dragged by dense hind legs and the tail)
+c0, c1 = np.percentile(low[:, 1], 10), np.percentile(low[:, 1], 90)
+for _ in range(20):
+    lab = np.abs(low[:, 1] - c0) < np.abs(low[:, 1] - c1)
+    c0, c1 = low[lab, 1].mean(), low[~lab, 1].mean()
+ymid = (c0 + c1) / 2
+print('HORSE fore/hind', round(float(c0), 2), round(float(c1), 2))
 legs = {}
 for side, sx in (('L', 1), ('R', -1)):
     for end, front in (('F', True), ('H', False)):
@@ -95,7 +101,7 @@ for k, L in legs.items():
     eb(f'leg_lo.{k}', knee, fet, f'leg_up.{k}')
     eb(f'hoof.{k}', fet, hoof, f'leg_lo.{k}')
     # IK target and pole (not deform)
-    t = eb(f'ik.{k}', hoof, hoof + V((0, -H * 0.08, 0)), 'root'); t.use_deform = False
+    t = eb(f'ik.{k}', fet, hoof, 'root'); t.use_deform = False     # the target sits at the fetlock and holds the hoof's rest attitude
     pl = eb(f'pole.{k}', knee + V((0, (-0.6 if k[0] == 'F' else 0.6) * H, 0)), knee + V((0, (-0.6 if k[0] == 'F' else 0.6) * H, H * 0.05)), 'root'); pl.use_deform = False
 bpy.ops.object.mode_set(mode='OBJECT')
 
@@ -108,10 +114,15 @@ vg = {n: mesh.vertex_groups.new(name=n) for n in bones}
 for v in mesh.data.vertices:
     p = v.co
     cand = trunk
-    if p.z < belly + H * 0.04:
-        k = ('F' if p.y < ymid else 'H') + ('L' if p.x > 0 else 'R')
+    k = ('F' if p.y < ymid else 'H') + ('L' if p.x > 0 else 'R')
+    lt = legs[k]['top']
+    col = math.hypot(p.x - lt.x, p.y - lt.y)          # how far from this leg's column (top view)
+    hind_y = max(legs['HL']['top'].y, legs['HR']['top'].y)
+    if abs(p.x) < H * 0.07 and p.y > hind_y - H * 0.02 and p.z > lo[2] + H * 0.15:
+        cand = ['tail_1', 'tail_2', 'hips']               # the tail hangs between the hocks: it is tail, not leg
+    elif p.z < belly + H * 0.02 and (col < H * 0.13 or p.z < belly - H * 0.12):
         legset = [f'leg_up.{k}', f'leg_lo.{k}', f'hoof.{k}']
-        cand = legset + (['chest'] if k[0] == 'F' else ['hips']) if p.z > belly - H * 0.08 else legset
+        cand = legset + (['chest'] if k[0] == 'F' else ['hips']) if p.z > belly - H * 0.1 else legset
     ds = sorted(((seg_d(p, *bones[n]), n) for n in cand))[:2]
     d0, d1 = ds[0][0] + 1e-4, (ds[1][0] + 1e-4) if len(ds) > 1 else 1e9
     w0 = (1 / d0 ** 3) / ((1 / d0 ** 3) + (1 / d1 ** 3)) if len(ds) > 1 else 1.0
@@ -124,7 +135,8 @@ bpy.context.view_layer.objects.active = arm; bpy.ops.object.mode_set(mode='POSE'
 P = arm.pose.bones
 for pb in P: pb.rotation_mode = 'XYZ'
 for k in legs:
-    c = P[f'hoof.{k}'].constraints.new('IK'); c.target = arm; c.subtarget = f'ik.{k}'; c.chain_count = 3
+    c = P[f'leg_lo.{k}'].constraints.new('IK'); c.target = arm; c.subtarget = f'ik.{k}'; c.chain_count = 2
+    cr = P[f'hoof.{k}'].constraints.new('COPY_ROTATION'); cr.target = arm; cr.subtarget = f'ik.{k}'   # the hoof stays level
     c.pole_target = arm; c.pole_subtarget = f'pole.{k}'; c.pole_angle = -math.pi / 2; c.use_tail = True
 bpy.ops.object.mode_set(mode='OBJECT')
 rest_hoof = {k: arm_d.bones[f'ik.{k}'].head_local.copy() for k in legs}
@@ -133,9 +145,10 @@ def smooth(a, b, x):
     t = max(0.0, min(1.0, (x - a) / (b - a))); return t * t * (3 - 2 * t)
 GAITS = {
     # frames, plant phase per leg, stance, lift (x H), body bob (x H), head pump (deg)
-    'walk':   dict(n=34, ph={'HL': 0.0, 'FL': 0.25, 'HR': 0.5, 'FR': 0.75}, D=0.62, lift=0.09, bob=0.012, pump=-3),
-    'trot':   dict(n=18, ph={'HL': 0.0, 'FR': 0.0, 'HR': 0.5, 'FL': 0.5}, D=0.45, lift=0.16, bob=0.03, pump=4),
-    'gallop': dict(n=13, ph={'HL': 0.0, 'HR': 0.08, 'FL': 0.42, 'FR': 0.5}, D=0.30, lift=0.22, bob=0.05, pump=12),
+    # E: how far a planted hoof travels back (m) - what the legs can reach; the clip's ground speed is E / (T * D)
+    'walk':   dict(n=32, ph={'HL': 0.0, 'FL': 0.25, 'HR': 0.5, 'FR': 0.75}, D=0.62, E=0.75, lift=0.09, bob=0.012, pump=-3),
+    'trot':   dict(n=16, ph={'HL': 0.0, 'FR': 0.0, 'HR': 0.5, 'FL': 0.5}, D=0.45, E=0.8, lift=0.15, bob=0.03, pump=4),
+    'gallop': dict(n=12, ph={'HL': 0.0, 'HR': 0.08, 'FL': 0.42, 'FR': 0.5}, D=0.32, E=0.95, lift=0.2, bob=0.05, pump=12),
 }
 def hoof_path(k, ph, G, v):
     """ankle target offset from rest (y, z) for leg k at leg-phase ph"""
@@ -155,7 +168,8 @@ arm.animation_data_create()
 acts = []
 for name, G in GAITS.items():
     act = bpy.data.actions.new(name); act.use_fake_user = True; arm.animation_data.action = act
-    v = SPEEDS[name]
+    v = G['E'] / (G['n'] / FPS * G['D']); SPEEDS[name] = v * H / 2.35   # (H/2.35: the game scales the horse to 2.35 m)
+    print('GAIT', name, 'ground speed', round(v, 2), 'm/s')
     for f in range(G['n'] + 1):
         p = f / G['n']
         for pb in P: pb.location = (0, 0, 0); pb.rotation_euler = (0, 0, 0)
@@ -200,6 +214,16 @@ for name, act, n in acts:
     bpy.ops.object.mode_set(mode='OBJECT')
 for pb in P:
     for c in list(pb.constraints): pb.constraints.remove(c)
+# seamless loops: each clip's last frame is set to its first (the IK can land a hair apart at the seam)
+from bpy_extras import anim_utils
+for name, act, n in acts:
+    arm.animation_data.action = act
+    slot = arm.animation_data.action_slot
+    cb = anim_utils.action_get_channelbag_for_slot(act, slot) if slot else None
+    for fc in (cb.fcurves if cb else []):
+        kp = fc.keyframe_points
+        if len(kp) > 2: kp[-1].co.y = kp[0].co.y; kp[-1].handle_left.y = kp[0].handle_left.y; kp[-1].handle_right.y = kp[0].handle_right.y
+        fc.update()
 for act in bpy.data.actions:
     tr = arm.animation_data.nla_tracks.new(); tr.name = act.name; tr.strips.new(act.name, 1, act); tr.mute = True
 arm.animation_data.action = None
@@ -215,3 +239,5 @@ for kk, vv in {'export_animations': True, 'export_animation_mode': 'NLA_TRACKS',
     if kk in props: kw[kk] = vv
 bpy.ops.export_scene.gltf(**kw)
 print('EXPORTED', OUT, round(os.path.getsize(OUT) / 1e3), 'KB')
+import json
+json.dump({'speeds': {k: round(v, 3) for k, v in SPEEDS.items()}, 'height': float(H)}, open(OUT.replace('.glb', '.json'), 'w'))

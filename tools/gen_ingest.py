@@ -22,7 +22,7 @@ PRESETS = {
     'rock_boulder':   dict(height=2.6, tris=900, lods=[300, 80], paints=6, sat=1.25, val=1.12, satfloor=0.05, satk=1.6, satmax=0.24),
     'rock_tall':      dict(height=22, tris=2200, lods=[900, 300], paints=6, sat=1.25, val=1.0, tint='#f4d2a4', satfloor=0.05, satk=1.6, satmax=0.24),
     'sea_stack':      dict(height=44, tris=3000, lods=[1200, 400], paints=7, sat=1.25, val=1.15, satfloor=0.05, satk=1.6, satmax=0.24),
-    'horse':          dict(height=2.35, tris=6000, lods=[], paints=9, sat=1.25, val=1.12),
+    'horse':          dict(height=2.35, tris=6000, lods=[], paints=9, yaw=-90, val=1.0, satk=2.2, satfloor=0.1, satmax=0.55),
     'villager_hat':   dict(height=1.95, tris=3500, lods=[], paints=8, sat=1.25, val=1.12),
     'villager_veil':  dict(height=2.2, tris=3500, lods=[], paints=8, sat=1.25, val=1.12),
     'villager_hood':  dict(height=1.8, tris=3500, lods=[], paints=8, sat=1.25, val=1.12),

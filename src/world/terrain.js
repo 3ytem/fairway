@@ -223,7 +223,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
             col += gc * grassW;
           }
           if (dirtW > 0.0) col += mix(vec3(0.19, 0.105, 0.05), vec3(0.32, 0.20, 0.10), styDrift(P.xz * 1.7 + 40.0)) * dirtW;
-          if (forestW > 0.0) col += mix(vec3(0.035, 0.060, 0.025), vec3(0.10, 0.072, 0.034), smoothstep(0.35, 0.8, styDrift(P.xz * 2.3 + 7.0))) * forestW;
+          if (forestW > 0.0) col += mix(vec3(0.075, 0.125, 0.045), vec3(0.17, 0.125, 0.062), smoothstep(0.35, 0.8, styDrift(P.xz * 2.3 + 7.0))) * forestW;   // moss and leaf litter, light enough to read under the canopy
           if (rockW > 0.0) {
             // stone laid down in bands that wander a little, darker and lighter strata; dust settles on its tops
             float band = styN(vec2(P.y * 0.32 + styN(P.xz * 0.025) * 3.0, 0.5)) * 0.7 + styN(vec2(P.y * 1.1 + styN(P.xz * 0.07) * 2.0, 4.5)) * 0.3;

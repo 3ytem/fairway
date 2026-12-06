@@ -251,7 +251,10 @@ async function start() {
   let horseRig = null;
   if (world.gen?.horse) {
     horseRig = await new GLTFLoader().loadAsync(asset('models/gen/horse_rig.glb')).catch(() => null);
-    if (horseRig) { const bb = new THREE.Box3().setFromObject(horseRig.scene); horseRig.seatY = (bb.max.y - bb.min.y) * 0.66; }
+    if (horseRig) {
+      const bb = new THREE.Box3().setFromObject(horseRig.scene); horseRig.seatY = (bb.max.y - bb.min.y) * 0.66;
+      horseRig.speeds = (await fetch(asset('models/gen/horse_rig.json')).then((r) => r.json()).catch(() => ({}))).speeds;
+    }
   }
   try { world.mounts = makeMounts(scene, world, { rig: horseRig }); } catch (e) { console.warn('mounts', e); }
   if (world.town) {

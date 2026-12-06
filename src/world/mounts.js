@@ -157,7 +157,8 @@ export function makeMounts(scene, world, opts = {}) {
           const mv = 1 - w.idle;
           const t1 = THREE.MathUtils.smoothstep(sp, 2.3, 3.0), t2 = THREE.MathUtils.smoothstep(sp, 6.0, 7.2);
           w.walk = mv * (1 - t1); w.trot = mv * t1 * (1 - t2); w.gallop = mv * t2;
-          for (const [n, a] of Object.entries(h.act)) { a.weight = w[n] ?? 0; if (RIG_SPEED[n]) a.timeScale = Math.max(0.3, sp / RIG_SPEED[n]); }
+          const RS = opts.rig.speeds || RIG_SPEED;
+          for (const [n, a] of Object.entries(h.act)) { a.weight = w[n] ?? 0; if (RS[n]) a.timeScale = Math.max(0.3, sp / RS[n]); }
           h.mixer.update(dt);
           const n = slope(h.pos.x, h.pos.z);
           h.root.position.set(h.pos.x, h.pos.y, h.pos.z);
