@@ -148,14 +148,22 @@ async function start() {
   clouds = new Clouds(renderer, params.has('cloudscale') ? +params.get('cloudscale') : 0.4);
   status.textContent = 'Waking the traveler…';
   hero.onMaterial = (m) => { m.envMapIntensity = 1.0; patchMaterial(m, world.D.textures.bake, world.D.half, { key: 'hero', aoStrength: '0.0' }); };
-  await hero.load(asset('models/traveler.glb'));
-  // no head: a mask, carved as you like (K)
-  hero.mask = new Mask(hero);
-  carver = new MaskCarver(hero.mask);
-  carver.onOpen = () => { document.exitPointerLock?.(); hero.lookEnabled = false; };
-  carver.onClose = () => { cam.manual = null; hero.lookEnabled = true; input.lock(); };
-  carver.onPick = () => audio.shot('cloth', { vol: 0.3, rate: 1.7 });
+  // the hero: the Fairaway wanderer (hooded, beak mask, the traveler's pack) by default; ?hero=traveler brings back the
+  // headless traveler with his carved mask, hat and cloaks (the choice is kept)
+  if (params.has('hero')) localStorage.setItem('fairway.hero', params.get('hero'));
+  const heroKind = localStorage.getItem('fairway.hero') === 'traveler' ? 'traveler' : 'fairaway';
+  await hero.load(asset(`models/${heroKind}.glb`));
+  hero.kind = heroKind;
+  if (heroKind === 'traveler') {
+    // no head: a mask, carved as you like (K)
+    hero.mask = new Mask(hero);
+    carver = new MaskCarver(hero.mask);
+    carver.onOpen = () => { document.exitPointerLock?.(); hero.lookEnabled = false; };
+    carver.onClose = () => { cam.manual = null; hero.lookEnabled = true; input.lock(); };
+    carver.onPick = () => audio.shot('cloth', { vol: 0.3, rate: 1.7 });
+  }
   addEventListener('keydown', (e) => {
+    if (!carver) return;
     if (e.code === 'KeyK' && started && !tailor?.open && !book?.open && !mapScroll?.busy && !counter?.open) { e.preventDefault(); carver.toggle(); }
     else if (e.code === 'Escape' && carver.open) { e.preventDefault(); carver.close(); }
   });
@@ -170,7 +178,7 @@ async function start() {
   world.worms = await makeWorms(asset, scene, world, audio).catch((e) => { console.warn('worms', e); return null; });
   world.scorpions = await makeScorpions(asset, scene, world, audio).catch((e) => { console.warn('scorpions', e); return null; });
   world.props = await makeProps(asset, scene, world).catch((e) => { console.warn('props', e); return null; });
-  world.cloakStands = makeCloakStands(scene, world, hero.cloaks, DYES);
+  world.cloakStands = hero.cloaks.length > 1 ? makeCloakStands(scene, world, hero.cloaks, DYES) : null;
   // runes sewn into the cloaks (and their gifts); the tailor who sews them
   hero.runes = new Runes(hero); hero.runes.refresh();
   hero.wardrobe = new Wardrobe(hero, hero.runes); hero.wardrobe.apply();      // colours, trims and patterns (the tailor)
