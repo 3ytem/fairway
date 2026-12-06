@@ -85,6 +85,34 @@ let world, post, clouds, reflection, airship;
 let snowLast = null, mapPending = false, walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null, magic = null, book = null, delivery = null, counter = null, carver = null;
 // inside a room the outside world is not drawn at all (the room is closed, and far away from it)
 const hiddenOut = [];
+// small things far away are not drawn: every half second, top-level objects under 25 m across that are more than
+// 350 m from the camera are hidden (and shown again on the way back). Only what this hid is shown again, so it
+// never fights setWorldHidden (indoors).
+let farT = 0;
+const _fcBox = new THREE.Box3(), _fcS = new THREE.Sphere();
+function farCull(dt) {
+  if ((farT -= dt) > 0) return; farT = 0.5;
+  const cp = camera.position;
+  for (const o of scene.children) {
+    if (o === hero.root || o.isLight || o.isCamera || o === world.town?.inner) continue;
+    let s = o.userData.fcSphere;
+    if (s === undefined) {
+      if (!o.visible && !o.userData.farCulled) continue;
+      // things placed in their shaders or instanced (grass, scatter, water, sky) have no honest bounds: never cull
+      let gpuPlaced = false;
+      o.traverse((c) => { if ((c.isMesh || c.isPoints) && (c.frustumCulled === false || c.isInstancedMesh || c.geometry?.isInstancedBufferGeometry)) gpuPlaced = true; });
+      if (gpuPlaced) { o.userData.fcSphere = null; continue; }
+      _fcBox.setFromObject(o); if (_fcBox.isEmpty()) { o.userData.fcSphere = null; continue; }
+      _fcBox.getBoundingSphere(_fcS);
+      // kept as an offset from the object's position, so things that move (a ridden horse, people) stay right
+      s = o.userData.fcSphere = _fcS.radius < 25 ? { off: _fcS.center.clone().sub(o.position), r: _fcS.radius } : null;
+    }
+    if (!s) continue;
+    const far = _fcS.center.copy(o.position).add(s.off).distanceTo(cp) > 350 + s.r;
+    if (far && o.visible) { o.visible = false; o.userData.farCulled = true; }
+    else if (!far && o.userData.farCulled) { o.visible = true; o.userData.farCulled = false; }
+  }
+}
 function setWorldHidden(on) {
   if (on) {
     for (const o of scene.children) if (o.visible && !o.isLight && o !== hero.root && o !== world.town?.inner && !o.isCamera) { hiddenOut.push(o); o.visible = false; }
@@ -359,6 +387,7 @@ async function start() {
     }
     world.update(dt, camera.position, camera.getWorldDirection(_camDir), ctl.pos, camera);
     world.scatter?.update(dt, camera.position);
+    farCull(dt);
     // Ommoth swims on; standing on its back, you go with it
     if (world.ommoth) {
       const riding = ctl.grounded && world.ommoth.on(ctl.pos);

@@ -67,6 +67,38 @@ function cloverGeometry() {
   return g;
 }
 
+// a flower spike (lupine-like): a slim stem, a rosette of palmate leaves at its foot, and a tapering column of
+// florets spiralling up the top half. Colour attribute: < 1.5 = green parts (shaded by the ground's grass colour),
+// >= 1.5 = floret (the instance picks the flower colour); .g carries the height along the spike for the taper.
+function spikeGeometry() {
+  const pos = [], nrm = [], col = [], idx = [];
+  const quad = (a, b, c, d, n, cl) => { const i = pos.length / 3; pos.push(...a, ...b, ...c, ...d); for (let k = 0; k < 4; k++) { nrm.push(...n); col.push(...cl); } idx.push(i, i + 1, i + 2, i, i + 2, i + 3); };
+  // stem: two crossed thin quads
+  for (const r of [0, Math.PI / 2]) { const c = Math.cos(r) * 0.008, s = Math.sin(r) * 0.008; quad([-c, 0, -s], [c, 0, s], [c, 0.8, s], [-c, 0.8, -s], [s, 0.3, -c], [0.8, 0.8, 0.8]); }
+  // leaves: seven fingers fanning out low down
+  for (let k = 0; k < 7; k++) {
+    const a = k * 0.9, dx = Math.cos(a), dz = Math.sin(a), px = -dz * 0.018, pz = dx * 0.018, L = 0.13 + 0.03 * (k % 3), y = 0.05 + 0.02 * (k % 2);
+    const i = pos.length / 3;
+    pos.push(0, y, 0, dx * L * 0.5 + px, y + 0.03, dz * L * 0.5 + pz, dx * L, y - 0.01, dz * L, dx * L * 0.5 - px, y + 0.03, dz * L * 0.5 - pz);
+    for (let q = 0; q < 4; q++) { nrm.push(dx * 0.3, 1, dz * 0.3); col.push(1.0, 1.0, 1.0); }
+    idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  }
+  // florets: little diamonds on a spiral, big at the bottom of the spike, small at the tip
+  const N = 40;
+  for (let k = 0; k < N; k++) {
+    const t = k / (N - 1), y = 0.36 + t * 0.46, a = k * 2.39996, rr = 0.05 * (1 - t * 0.7), sz = 0.05 * (1 - t * 0.55);
+    const cx = Math.cos(a) * rr, cz = Math.sin(a) * rr, ox = Math.cos(a), oz = Math.sin(a);
+    quad([cx - oz * sz * 0.6, y, cz + ox * sz * 0.6], [cx + ox * sz, y - sz * 0.55, cz + oz * sz], [cx + oz * sz * 0.6, y, cz - ox * sz * 0.6], [cx - ox * sz * 0.2, y + sz * 0.7, cz - oz * sz * 0.2],
+      [ox, 0.6, oz], [2.0, t, 0.0]);
+  }
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  return g;
+}
+
 const COMMON_VS = /* glsl */ `
 ${STYLE_GLSL}
 uniform vec3 uCamPos; uniform float uTime; uniform vec3 uPlayer;
@@ -164,6 +196,42 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 
+const SPIKE_VS = /* glsl */ `
+${COMMON_VS}
+attribute vec3 color;
+varying vec2 vUv; varying vec3 vW; varying vec3 vCol; varying float vAO; varying vec3 vN; varying float vShadow;
+void main() {
+  vec2 root = iPos.xz;
+  float dist = length(root - uCamPos.xz);
+  float fade = 1.0 - smoothstep(uRange * 0.6, uRange, dist);
+  float ang = h21(root) * 6.283; float c = cos(ang), s = sin(ang);
+  vec3 lp = vec3(c * position.x - s * position.z, position.y, s * position.x + c * position.z) * iPos.w;
+  // the wind bends the spike over from its foot; walking through flattens it
+  vec2 wdir = normalize(vec2(1.0, 0.35));
+  float gust = vn(root * 0.04 - wdir * uTime * 0.9) * 0.8 + sin(uTime * 2.2 + root.x * 1.3 + root.y) * 0.15;
+  vec2 away = root - uPlayer.xz; float pd = length(away);
+  float pk = (1.0 - smoothstep(0.2, 0.8, pd)) * (1.0 - smoothstep(0.5, 2.0, abs(uPlayer.y - iPos.y)));
+  float tr = tramp(root);
+  float hk = position.y / 0.78;
+  lp.xz += (wdir * (0.05 + gust * 0.09) + away / max(pd, 1e-3) * pk * 0.5) * hk * hk * iPos.w;
+  lp.y *= fade * (1.0 - 0.6 * max(tr, pk));
+  vec3 p = vec3(root.x, iPos.y - 0.02, root.y) + lp;
+  vW = p; vUv = vec2(0.0, hk);
+  float isFl = step(1.5, color.r);
+  // flower colours in drifts: violet, rose, white, a soft blue
+  float pick = h21(floor(root / 7.0) + 0.37) * 0.7 + h21(root) * 0.3;
+  vec3 fc = pick < 0.4 ? vec3(0.42, 0.26, 0.72) : pick < 0.65 ? vec3(0.85, 0.40, 0.60) : pick < 0.82 ? vec3(0.95, 0.92, 0.86) : vec3(0.36, 0.48, 0.86);
+  fc *= 0.82 + 0.3 * color.g;                               // lighter towards the tip
+  vec3 leaf = styGrassGround(root) * 1.35;
+  vCol = isFl > 0.5 ? fc : leaf;
+  vAO = iInfo.z * mix(0.6, 1.0, hk);
+  vShadow = fract(iInfo.z * 1000.0);
+  vec3 n = vec3(c * normal.x - s * normal.z, normal.y, s * normal.x + c * normal.z);
+  vN = normalize(n + vec3(iInfo.x, 0.4, iInfo.y));
+  if (fade < 0.01) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`;
+
 const FLORA_FS = /* glsl */ `
 ${ATM_GLSL}
 uniform vec3 uPlayer; uniform float uTrans;
@@ -200,7 +268,8 @@ export function makeFlora(D, extra, quality = 1) {
   const tufts = mk(tuftGeometry(10, 3, 1.25), TUFT_VS, 120, 1.6, 12000); tufts.fillR = 24;
   const tuftsFar = mk(tuftGeometry(5, 1, 2.0), TUFT_VS, 120, 1.6, 16000); tuftsFar.minD = 21;
   const clover = mk(cloverGeometry(), CLOVER_VS, 17, 0.4, 4500);
-  const group = new THREE.Group(); group.add(tufts.mesh, tuftsFar.mesh, clover.mesh);
+  const spikes = mk(spikeGeometry(), SPIKE_VS, 48, 0.8, 3000); spikes.fillR = 40;
+  const group = new THREE.Group(); group.add(tufts.mesh, tuftsFar.mesh, clover.mesh, spikes.mesh);
   const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
   const slope = (x, z) => { const e = 1.0; const dx = D.h(x + e, z) - D.h(x - e, z), dz = D.h(x, z + e) - D.h(x, z - e); return [dx / (2 * e), dz / (2 * e)]; };
   // density(d): 1 near the traveler, thinning with distance (fewer but fuller tufts far off, so the meadow
@@ -254,6 +323,18 @@ export function makeFlora(D, extra, quality = 1) {
     if (p < 0.42 || hash(x * 5.3, z * 2.9) > 0.85) return null;
     return { kind: hash(x, z * 3.3) < 0.12 ? 3 : 2, scale: 0.8 + 0.6 * hash(z, x) };
   };
+  // flower spikes: drifts of them in the meadows, thicker along streams and the pond's edge
+  const pickSpike = (x, z) => {
+    const h = D.h(x, z); if (h < 2) return null;
+    if (D.blockGrass?.(x, z)) return null;
+    const g = D.m(x, z, 1); if (g < 0.5 || (D.soft?.(x, z) || 0) > 0.25) return null;
+    const [sx, sz] = slope(x, z); if (sx * sx + sz * sz > 0.3) return null;
+    const drift = 0.5 + 0.5 * n2(x * 0.018 + 41, z * 0.018 - 7);
+    const wet = Math.min(1, (D.river?.(x, z) || 0) * 3 + Math.max(0, 1 - Math.abs(D.sd?.(x, z) ?? -99) / 25) * 0.6);
+    if (drift + wet * 0.5 < 0.72) return null;
+    if (hash(x * 7.1, z * 3.7) > 0.35 + wet * 0.4) return null;
+    return { kind: 4, scale: 1.05 + 0.55 * hash(z * 1.3, x * 2.1) };
+  };
   return {
     group, shared,
     update(player) {
@@ -261,9 +342,10 @@ export function makeFlora(D, extra, quality = 1) {
       if (!tufts.center || tufts.center.distanceTo(player) > 3) fill(tufts, 0.44 / q, player, pickTuft, 24);
       if (!tuftsFar.center || tuftsFar.center.distanceTo(player) > 9) fill(tuftsFar, 0.62 / q, player, pickTuft, 30);
       if (!clover.center || clover.center.distanceTo(player) > 3) fill(clover, 0.3 / q, player, pickClover);
+      if (!spikes.center || spikes.center.distanceTo(player) > 6) fill(spikes, 0.9 / q, player, pickSpike);
     },
-    stats() { return { tufts: tufts.count + tuftsFar.count, clover: clover.count }; },
+    stats() { return { tufts: tufts.count + tuftsFar.count, clover: clover.count, spikes: spikes.count }; },
     // after the ground is edited: re-place everything
-    refresh() { tufts.center = null; tuftsFar.center = null; clover.center = null; },
+    refresh() { tufts.center = null; tuftsFar.center = null; clover.center = null; spikes.center = null; },
   };
 }

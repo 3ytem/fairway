@@ -46,6 +46,8 @@ python3 tools/build_creatures.py   # creature sounds
   - **Night**: the meadow no longer glows green after dark (its warm daylight fill now fades with the sun into a cool moonlit grey-green); the traveler's lantern is a candle again (a smaller, whiter pool of light, a softer glass).
   - **Cobbles** tile without a seam (the cells wrap round the texture's edge): the dark grid across the square and the streets is gone.
   - **Mountains**: no more terracing on the northern range (it read as hard black bands); the south-west plateau keeps its cliffs but with rounded shoulders.
+  - **Lupines**: drifts of tall flower spikes (violet, rose, white, a soft blue) through the meadows, thicker by the streams and the pond; they sway and you push through them (one instanced draw).
+  - **Far things are not drawn**: small objects (waystones, horses, sleds, stalls) more than 350 m from the camera are hidden and come back as you approach.
   - `tools/shots.mjs`: screenshots from any place at any hour in the follow camera, with draw calls and triangles.
 - 2026-12-05 (night) — **The big list, worked through.** *(see docs/TODO.md for what is still open)*
   - **A bigger world** (4 km; every island twice as wide), **mountains** raised from warped ridged noise with crisp crests, gullied flanks and banded strata (the Pale Teeth up to 210 m, Mount Vael 470 m), desert rock fins and a bigger crater (the Maw), and **the Drift**: the north-east islets float in the sky (grassy tops, craggy undersides, vines, waterfalls into the air) over a sea of sheer stacks.
