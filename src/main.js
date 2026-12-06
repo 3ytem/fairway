@@ -94,6 +94,7 @@ document.body.appendChild(hurtEl);     // walk | climb (rope ladder) | pilot (at
 const env = {
   groundHeight(x, z) {
     let g = world.groundHeight(x, z);
+    const fl = world.floating?.heightAt(x, z, ctl.pos.y); if (fl != null) g = Math.max(g, fl);
     if (airship) { const d = airship.deckHeightAt(x, z, ctl.pos.y), k = airship.dockHeightAt(x, z, ctl.pos.y); if (d !== null) g = Math.max(g, d); if (k !== null) g = Math.max(g, k); }
     const hf = world.town?.floorAt(x, z, ctl.pos.y); if (hf != null) g = world.town.inside ? hf : Math.max(g, hf);
     return g;

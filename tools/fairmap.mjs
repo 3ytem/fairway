@@ -11,7 +11,7 @@ const W = (ms) => new Promise((r) => setTimeout(r, ms));
 await W(2500);
 await p.screenshot({ path: `tools/out/${TAG}_spawn.png` });
 const z = await p.evaluate(() => window.__fw.world.meta.zones);
-for (const [name, yaw, dist, pitch] of [['mountain', 0.6, 60, 0.25], ['north', 0, 80, 0.3], ['desert', 2.4, 70, 0.3], ['forest', 1.0, 60, 0.3], ['village', 0.3, 30, 0.25]]) {
+for (const [name, yaw, dist, pitch] of [['spawn', 2.6, 260, 0.18], ['north', 0.3, 420, 0.22], ['floating', 0.8, 380, 0.12], ['desert', 2.4, 300, 0.22], ['forest', 1.0, 200, 0.3], ['village', 0.3, 60, 0.25]]) {
   const at = z[name]; if (!at) continue;
   await p.evaluate(([x, zz, y, d, pi]) => { const f = window.__fw; f.ctl.spawn(x, zz, f.world, 0); f.cam.focus.copy(f.ctl.pos); f.cam.yaw = y; f.cam.pitch = pi; f.cam.distT = f.cam.dist = d; f.cam.idleT = -1e9; }, [at[0], at[1], yaw, dist, pitch]);
   await W(2500);

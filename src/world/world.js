@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { makeFloating } from './floating.js';
 import { loadWorldData } from './data.js';
 import { makeTerrain } from './terrain.js';
 import { makeOcean } from './ocean.js';
@@ -58,6 +59,12 @@ export class World {
     w.waterScene = new THREE.Scene();
     w.waterScene.add(w.ocean.group, w.fresh);
     w.noReflect = [w.ocean.group, w.flora.group, w.fresh, ...(w.fx || [])];
+    // the floating islands (the north-east region): walkable tops, craggy undersides, vines, waterfalls into the sky
+    if (w.meta.floaters?.length) {
+      w.floating = makeFloating(w.meta.floaters, foam, w.D.textures.bake, w.D.half);
+      scene.add(w.floating.group);
+      w.noReflect.push(...w.floating.fx, w.floating.vines);
+    }
     w.sky = makeSky();
     scene.add(w.sky, w.terrain.group, w.flora.group);
     w.time = 0;

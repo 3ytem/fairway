@@ -21,8 +21,9 @@ SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, '_sources', 'map'
 OUT = os.path.join(ROOT, 'public', 'world', 'fairway.fwz')   # gzip; not .gz (the dev server would unpack it)
 PREV = os.path.join(ROOT, 'tools', 'out')
 
-SIZE, N = 2048, 2049            # metres, samples (1 m)
-MPP = 2048 / 1536               # metres per map pixel (the map's width fills the world)
+SIZE, N = 4096, 2049            # metres, samples (2 m): the islands are big
+CELL = SIZE / (N - 1)
+MPP = SIZE / 1536               # metres per map pixel (the map's width fills the world)
 rng = np.random.default_rng(7)
 
 # ---------------------------------------------------------------- read the chart
@@ -93,81 +94,139 @@ isl = np.where(L, isl, 0)
 if (L & (isl == 0)).any():
     idx = ndi.distance_transform_edt(isl == 0, return_distances=False, return_indices=True)
     isl = np.where(L, isl[idx[0], idx[1]], 0)
-din = ndi.distance_transform_edt(L).astype(np.float32)          # m inland
-dout = ndi.distance_transform_edt(~L).astype(np.float32)        # m out to sea
+# the floating region: the islets scattered north-east of the desert float in the sky over a sea of sheer stacks
+FLOAT_BOX = (1060, 80, 1400, 400)          # map pixels x0, y0, x1, y1
+floaters, stacks = [], []
+frng = np.random.default_rng(11)
+for k in range(1, nl2 + 1):
+    if k in island_of: continue
+    cy, cx = cent2[k - 1]
+    if not (FLOAT_BOX[0] < cx < FLOAT_BOX[2] and FLOAT_BOX[1] < cy < FLOAT_BOX[3]): continue
+    wx, wz = (cx - W / 2) * MPP, (cy - H_ / 2) * MPP
+    r = float(np.sqrt(area2[k - 1] / np.pi) * MPP)
+    if area2[k - 1] > 250:
+        floaters.append([round(wx, 1), round(110 + frng.random() * 150, 1), round(wz, 1), round(min(260, r * 1.05), 1), int(frng.integers(1, 9999))])
+        isl[isl == k] = 0
+    else:
+        stacks.append((wx, wz, max(14, r * 0.8), 90 + frng.random() * 140))
+L = isl > 0
+for _ in range(34):    # more stacks standing out of the water between them
+    px_, py_ = frng.uniform(FLOAT_BOX[0], FLOAT_BOX[2]), frng.uniform(FLOAT_BOX[1], FLOAT_BOX[3])
+    if landm[int(py_), int(px_)]: continue
+    stacks.append(((px_ - W / 2) * MPP, (py_ - H_ / 2) * MPP, 10 + frng.random() * 26, 60 + frng.random() * 170))
+print('floating islands:', len(floaters), 'stacks:', len(stacks))
+
+din = ndi.distance_transform_edt(L).astype(np.float32) * CELL          # m inland
+dout = ndi.distance_transform_edt(~L).astype(np.float32) * CELL        # m out to sea
 name = np.full(isl.shape, 'islet', dtype=object)
 for k, n in island_of.items(): name[isl == k] = n
 
 def sm(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
-def fbm(scale, octaves=4, seed=0):
+def fbm(scale, octaves=4, seed=0, sx=1.0):
     r = np.random.default_rng(seed); out = np.zeros((N, N), np.float32); amp = 1.0; tot = 0
     for o in range(octaves):
         n = max(4, int(SIZE / scale * 2 ** o))
-        g = ndi.zoom(r.standard_normal((n, n)).astype(np.float32), N / n, order=3)[:N, :N]
+        g = ndi.zoom(r.standard_normal((n, max(4, int(n * sx)))).astype(np.float32), (N / n, N / max(4, int(n * sx))), order=3)[:N, :N]
         out += g * amp; tot += amp; amp *= 0.5
     return out / tot
-def ridged(scale, octaves=4, seed=0):
-    return 1 - np.abs(fbm(scale, octaves, seed))
+def warp(a, sx, sz, amt):
+    """displace a field by two noise fields (folded, wind-carved shapes instead of blobs)"""
+    yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
+    return ndi.map_coordinates(a, [yy + sz * amt, xx + sx * amt], order=1, mode='nearest')
+def ridges(scale, octaves=5, seed=0, sx=1.0, gain=0.55):
+    """ridged multifractal: sharp crests, each octave strongest where the last was high (crests stay crisp,
+    valleys stay smooth)"""
+    r = np.random.default_rng(seed); out = np.zeros((N, N), np.float32); w = np.ones((N, N), np.float32); amp = 1.0; tot = 0
+    for o in range(octaves):
+        n = max(4, int(SIZE / scale * 2 ** o))
+        g = ndi.zoom(r.standard_normal((n, max(4, int(n * sx)))).astype(np.float32), (N / n, N / max(4, int(n * sx))), order=3)[:N, :N]
+        v = (1 - np.abs(np.tanh(g * 1.2))) ** 2
+        v *= w; w = np.clip(v * 1.6, 0, 1)
+        out += v * amp; tot += amp; amp *= gain
+    out /= tot
+    return np.clip(out / np.percentile(out, 99.5), 0, 1.15)
+W1, W2 = fbm(500, 3, 21), fbm(500, 3, 22)
 
 # the painting's own colours, sampled: snow-white, desert tan, dark forest green
 Rs, Gs, Bs = [sample(soft[..., c], cval=50) for c in range(3)]
 Ls = (Rs + Gs + Bs) / 3
-whiteness = sm(105, 150, Ls) * sm(45, 20, Rs - Bs)               # pale and grey: snow, ice, bare rock
+whiteness = sm(95, 140, Ls) * sm(55, 25, Rs - Bs)               # pale and grey: snow, ice, bare rock
 sandy = sm(55, 80, Rs - Bs) * sm(95, 130, Ls)                    # warm, light: sand
 darkgreen = sm(75, 55, Ls) * sm(4, 12, Gs - Bs)                  # the dark woods
 
 # ---------------------------------------------------------------- heights
 mask_of = lambda n: (name == n)
 h = np.zeros((N, N), np.float32)
-lowland = 1.2 + 14 * sm(0, 110, din) + 6 * sm(60, 260, din)
-roll = fbm(220, 4, 1) * 9 * sm(20, 120, din)
+lowland = 1.2 + 16 * sm(0, 220, din) + 10 * sm(120, 520, din)
+roll = warp(fbm(420, 4, 1), W1, W2, 30) * 14 * sm(40, 240, din)
 h += np.where(L, lowland + roll, 0)
 # beaches: a gentle shelf for the first metres inland
-h = np.where(L, np.minimum(h, 0.35 + din * 0.11 + 14 * sm(25, 70, din)), h)
+h = np.where(L, np.minimum(h, 0.35 + din * 0.08 + 18 * sm(40, 140, din)), h)
 
-# north: a snowy range - ridges everywhere inland, highest where the painting is whitest
+def massif(mask, top, scale, seed, sx=1.0, terr=0.0):
+    """a mountain mass: warped ridged noise, rising with distance inland, its crests sharp, its flanks gullied,
+    a touch of terracing on the rock (stylized strata)"""
+    r = warp(ridges(scale, 6, seed, sx), W1, W2, 45)
+    m = top * r ** 1.25 * sm(20, 220, din)
+    if terr > 0:
+        step = top / 14
+        m = m * (1 - terr) + (np.floor(m / step) + sm(0.55, 1.0, (m / step) % 1)) * step * terr
+    return np.where(mask, m, 0)
+# north: a snowy range of long east-west ridges, highest where the painting is whitest
 n_ = mask_of('north')
-rid = ridged(260, 5, 2)
-h += n_ * sm(15, 90, din) * (35 + 150 * rid ** 2 * (0.5 + 0.7 * whiteness))
-# central: the white peak, rolling green round it
+h += massif(n_, 380, 600, 2, sx=0.55, terr=0.25) * (0.7 + 0.6 * whiteness) + n_ * 50 * sm(40, 260, din)
+# central: the great white peak, its ridges running down from the summit, green hills round it
 c_ = mask_of('central')
 PKX, PKZ = (845 - W / 2) * MPP, (585 - H_ / 2) * MPP
 dpk = np.hypot(X - PKX, Z - PKZ); apk = np.arctan2(Z - PKZ, X - PKX)
-rr = 230 * (1 + 0.15 * np.sin(apk * 5 + 0.7) + 0.07 * np.sin(apk * 11))
+rr = 520 * (1 + 0.14 * np.sin(apk * 5 + 0.7) + 0.06 * np.sin(apk * 11) + 0.1 * W1)
 kp = np.clip(1 - dpk / rr, 0, 1)
-h += c_ * (230 * kp ** 1.7 + 26 * kp * np.abs(np.sin(apk * 7 + dpk * 0.03)) + 18 * sm(40, 200, din) * (fbm(160, 3, 3) * 0.5 + 0.5))
-# west: forested hills
+spokes = (1 - np.abs(np.sin(apk * 6.5 + W1 * 3.5 + W2 * 2 + dpk * 0.006))) ** 3            # ridges radiating from the summit
+gul = warp(ridges(260, 5, 3), W1, W2, 30)
+peak = 470 * kp ** 1.9 * (0.8 + 0.12 * spokes * kp ** 0.3 + 0.22 * gul)
+h += c_ * (peak + 26 * sm(60, 400, din) * (fbm(320, 3, 3) * 0.5 + 0.5))
+h += massif(c_ & (kp <= 0), 70, 500, 31) * 0.6
+# west: forested hills, rounded, with a few rocky knuckles
 w_ = mask_of('west')
-h += w_ * sm(20, 120, din) * (22 + 40 * (fbm(200, 4, 4) * 0.5 + 0.5) ** 2 + 18 * darkgreen)
-# east: the desert - transverse dunes, and a crater
+h += w_ * sm(40, 240, din) * (30 + 60 * (warp(fbm(400, 4, 4), W1, W2, 30) * 0.5 + 0.5) ** 2 + 26 * darkgreen)
+h += massif(w_, 90, 420, 41) * 0.5
+# east: the desert - long transverse dunes, a crater, and rock fins standing out of the sand
 e_ = mask_of('east')
 CRX, CRZ = (1282 - W / 2) * MPP, (493 - H_ / 2) * MPP
 dcr = np.hypot(X - CRX, Z - CRZ)
-ph = (X * 0.03 + np.sin(Z * 0.017) * 1.3 + np.sin(Z * 0.045 + 2) * 0.4) / (2 * np.pi); r_ = ph - np.floor(ph)
-prof = np.where(r_ < 0.8, np.sin(r_ / 0.8 * np.pi / 2), np.cos((r_ - 0.8) / 0.2 * np.pi / 2))
-dunes = 12 * prof ** 2 * (0.7 + 0.3 * np.sin(Z * 0.011)) * sm(30, 110, din) * sm(70, 140, dcr)
-rim = 46 * np.exp(-((dcr - 78) / 22) ** 2) - 18 * (1 - sm(40, 80, dcr))
-h += e_ * (dunes + rim * sm(10, 60, din) + 6)
+ph = (X * 0.017 + np.sin(Z * 0.009) * 1.6 + W1 * 1.2) / (2 * np.pi); r_ = ph - np.floor(ph)
+prof = np.where(r_ < 0.78, np.sin(r_ / 0.78 * np.pi / 2), np.cos((r_ - 0.78) / 0.22 * np.pi / 2))
+dunes = 26 * prof ** 2 * (0.6 + 0.4 * (fbm(600, 2, 5) * 0.5 + 0.5)) * sm(60, 220, din) * sm(140, 280, dcr)
+rim = 90 * np.exp(-((dcr - 160) / 42) ** 2) - 34 * (1 - sm(80, 160, dcr))
+fins = 70 * sm(0.72, 0.86, warp(ridges(300, 3, 6, sx=0.4), W1, W2, 25)) * sm(200, 500, din) * sm(240, 400, dcr)
+h += e_ * (dunes + rim * sm(20, 120, din) + fins + 8)
 # southwest: a brown plateau with stepped cliffs
 s_ = mask_of('southwest')
-pl = 55 * sm(25, 70, din) + 10 * fbm(120, 3, 5)
-h += s_ * np.floor(pl / 9) * 9 * 0.85 + s_ * pl * 0.15
+pl = 110 * sm(40, 140, din) + 18 * fbm(240, 3, 5)
+h += s_ * (np.floor(pl / 16) * 16 * 0.85 + pl * 0.15)
 # south: a snowy hill
 so_ = mask_of('south')
-h += so_ * sm(10, 80, din) * (40 + 60 * rid)
+h += massif(so_, 160, 380, 7) + so_ * sm(20, 160, din) * 30
 # islets: rocky knolls, steep sides
 i_ = mask_of('islet')
-h += i_ * (4 + 16 * sm(0, 25, din) * (fbm(80, 3, 6) * 0.5 + 0.8))
+h += i_ * (4 + 26 * sm(0, 50, din) * (fbm(160, 3, 6) * 0.5 + 0.8))
 
 # the sea: shelving down from the shore
-depth = 0.25 + 3.5 * sm(0, 30, dout) + 26 * sm(20, 260, dout) + 3 * fbm(300, 3, 8) * sm(10, 60, dout)   # no step at the waterline
+depth = 0.25 + 3.5 * sm(0, 50, dout) + 30 * sm(40, 500, dout) + 3 * fbm(600, 3, 8) * sm(20, 120, dout)   # no step at the waterline
 H = np.where(L, np.maximum(h, 0.3), -np.maximum(depth, 0.2)).astype(np.float32)
-H = ndi.gaussian_filter(H, 1.2)          # no steps between samples
+# sea stacks in the floating region: sheer pillars of layered rock, flat-topped, grass on top
+for (sx_, sz_, sr, sh_) in stacks:
+    d = np.hypot(X - sx_, Z - sz_) + 4 * W1
+    prof = sh_ * (1 - sm(sr * 0.82, sr, d)) * (1 + 0.04 * W2)
+    H = np.maximum(H, np.where(d < sr * 1.05, prof - 6 * sm(sr * 0.9, sr * 1.05, d), H))
+for nm_, m_ in (('north', n_), ('central', c_), ('west', w_), ('east', e_), ('sw', s_), ('south', so_)): print('height', nm_, round(float(H[m_].max()), 1), round(float(np.percentile(H[m_], 90)), 1))
+H = ndi.gaussian_filter(H, 0.7)          # no steps between samples
 H = np.round(H * 100) / 100              # centimetres (smaller file)
+L = H > 0.05
 
 # ---------------------------------------------------------------- materials
-gx, gz = np.gradient(H)
+gx, gz = np.gradient(H, CELL)
 slope = np.hypot(gx, gz)                 # rise per metre
 sand = np.clip(np.maximum(sm(3.5, 1.2, H) * L, e_ * (1 - sm(1.2, 2.4, slope))), 0, 1)
 sand = np.maximum(sand, sandy * 0.6 * L)
@@ -175,7 +234,7 @@ forest = L * np.clip((w_ + c_ + i_ * 0.6) * darkgreen * 1.4, 0, 1) * (1 - sand)
 dirt = L * np.clip(s_ * 0.85 + (Rs - Gs > 14) * 0.3 * (1 - e_), 0, 1) * (1 - sand)
 grass = L * np.clip(1 - sand - forest - dirt, 0, 1)
 rock = L * np.clip(sm(0.65, 1.1, slope) + n_ * 0.35 * sm(60, 120, H) + s_ * sm(0.45, 0.8, slope), 0, 1)
-snow = L * np.clip(n_ * sm(70, 120, H) * (0.4 + 0.8 * whiteness) + c_ * sm(150, 200, H) + so_ * sm(45, 70, H), 0, 1)
+snow = L * np.clip(n_ * sm(110, 170, H) * (0.5 + 0.8 * whiteness) + c_ * sm(250, 320, H) + so_ * sm(30, 45, H), 0, 1)
 u8 = lambda a: np.clip(a * 255, 0, 255).astype(np.uint8)
 mask = np.stack([u8(sand), u8(grass), u8(dirt), u8(forest)], -1)
 mask2 = np.stack([u8(rock), u8(snow), np.zeros_like(u8(rock)), np.full_like(u8(rock), 255)], -1)
@@ -184,7 +243,7 @@ mask2 = np.stack([u8(rock), u8(snow), np.zeros_like(u8(rock)), np.full_like(u8(r
 def w(px, py): return [round((px - W / 2) * MPP, 1), round((py - H_ / 2) * MPP, 1)]
 def onland(p, r=40):
     """nearest flattish land to p"""
-    i, j = int(round(p[0] + SIZE / 2)), int(round(p[1] + SIZE / 2))
+    i, j = int(round((p[0] + SIZE / 2) / CELL)), int(round((p[1] + SIZE / 2) / CELL))
     best = None
     for dj in range(-r, r + 1, 2):
         for di in range(-r, r + 1, 2):
@@ -193,23 +252,23 @@ def onland(p, r=40):
                 d = di * di + dj * dj
                 if best is None or d < best[0]: best = (d, ii, jj)
     if not best: return p
-    return [round(best[1] - SIZE / 2, 1), round(best[2] - SIZE / 2, 1)]
+    return [round(best[1] * CELL - SIZE / 2, 1), round(best[2] * CELL - SIZE / 2, 1)]
 # open, gentle ground for the town and the berth: flatten round them later in town.js; here pick spots
 ZONES = {
     'spawn': onland(w(690, 770)), 'plaza': onland(w(690, 770)), 'village': onland(w(640, 690), 60), 'outpost': onland(w(330, 470), 60),
     'berth': onland(w(735, 805), 40), 'props': onland(w(705, 760)), 'cloaks': onland(w(680, 780)),
-    'mountain': w(845, 585), 'dunes': w(1300, 610), 'forest': onland(w(300, 420)), 'beach': onland(w(640, 840)),
+    'mountain': w(845, 585), 'floating': w(1230, 240), 'dunes': w(1300, 610), 'forest': onland(w(300, 420)), 'beach': onland(w(640, 840)),
     'pond': onland(w(250, 520)), 'north': w(800, 270), 'desert': w(1290, 560), 'plateau': w(230, 740), 'crater': w(1282, 493),
     'swatches': onland(w(690, 770)), 'ramps': onland(w(690, 770)),
 }
 sx, sz = ZONES['spawn']
 meta = {
     'kind': 'fairway', 'version': 1, 'n': N, 'mn': N, 'size': SIZE, 'cx': 0, 'cz': 0,
-    'spawn': [sx, float(H[int(sz + SIZE / 2), int(sx + SIZE / 2)]) + 0.5, sz],
+    'spawn': [sx, float(H[int((sz + SIZE / 2) / CELL), int((sx + SIZE / 2) / CELL)]) + 0.5, sz],
     'streams': [], 'waterfalls': [], 'pool': {'x': 0, 'z': 0, 'r': 0, 'level': -1e9},
-    'wormGrounds': [ZONES['dunes']], 'nests': [w(1210, 640), w(1360, 600)], 'floaters': [],
+    'wormGrounds': [ZONES['dunes']], 'nests': [w(1210, 640), w(1360, 600), w(1180, 520), w(1330, 470)], 'floaters': floaters,
     'moor': {'x': ZONES['berth'][0], 'z': ZONES['berth'][1], 'yaw': 0},
-    'zones': ZONES, 'swatches': [], 'ramps': [], 'source': os.path.basename(SRC),
+    'zones': ZONES, 'swatches': [], 'ramps': [], 'snowLine': 175, 'source': os.path.basename(SRC),
 }
 
 # ---------------------------------------------------------------- write

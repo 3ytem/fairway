@@ -78,7 +78,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
   const shared = {
     ...D.uniforms, uMound: { value: new THREE.Vector4(0, 0, 0, 1) }, uMoundDir: { value: new THREE.Vector4(1, 0, 0, 0) },
     uWormRim: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 1, 0)) },
-    uMatBlend: { value: 0.22 }, uMatGrid: { value: 0 }, uSnowLine: { value: 55 }, uRockSlope: { value: 0.27 }, uSandLook: { value: 1 },
+    uMatBlend: { value: 0.22 }, uMatGrid: { value: 0 }, uSnowLine: { value: D.meta?.snowLine ?? 55 }, uRockSlope: { value: 0.27 }, uSandLook: { value: 1 },
     ...extraUniforms,
   };
   const group = new THREE.Group();
