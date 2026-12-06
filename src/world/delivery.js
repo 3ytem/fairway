@@ -1,3 +1,4 @@
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import * as THREE from 'three';
 import { GLYPHS, glyphCanvas, strokeGlyph } from './glyphs.js';
 
@@ -60,29 +61,50 @@ export function makeDelivery(scene, world, hero, { audio, score, fx } = {}) {
   const tagMats = tagTex.map((t) => new THREE.MeshStandardMaterial({ map: t, roughness: 0.85 }));
   const tag = (dest, x, y, z, ry = 0, s = 0.15) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(s, s), tagMats[dest]); o.position.set(x, y, z); o.rotation.y = ry; return o; };
   // each kind its own shape (origin: its centre; it is carried at chest height)
+  const rbox = (w, h, d, r, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), m); o.position.set(x, y, z); o.castShadow = true; return o; };
+  const cyl = (r0, r1, h, m, x = 0, y = 0, z = 0, seg = 12) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, seg), m); o.position.set(x, y, z); o.castShadow = true; return o; };
+  const ball = (r, m, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 9), m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.castShadow = true; return o; };
+  // each kind its own shape and character (origin: its centre; it is carried at chest height)
   const makeParcel = (dest, kind) => {
     const p = new THREE.Group();
     if (kind === 'letters') {
-      for (let i = 0; i < 4; i++) { const e = box(0.3, 0.04, 0.2, M.paper, (i % 2) * 0.015, -0.06 + i * 0.042, (i % 3) * 0.01); e.rotation.y = (i - 1.5) * 0.06; p.add(e); }
-      p.add(box(0.31, 0.19, 0.02, M.twine, 0, 0, 0), box(0.02, 0.19, 0.21, M.twine, 0, 0, 0));
-      p.add(tag(dest, 0, 0.03, 0.106, 0, 0.1));
+      // a bundle of envelopes, crossed with ribbon, a wax seal on the knot, a rolled letter tucked on top
+      for (let i = 0; i < 5; i++) { const e = rbox(0.3, 0.035, 0.2, 0.008, M.paper, (i % 2) * 0.012 - 0.006, -0.07 + i * 0.034, (i % 3) * 0.008); e.rotation.y = (i - 2) * 0.05; p.add(e); }
+      p.add(box(0.31, 0.18, 0.012, M.red, 0, 0, 0), box(0.012, 0.18, 0.21, M.red, 0, 0, 0));
+      p.add(cyl(0.03, 0.03, 0.012, M.wax, 0, 0.1, 0, 14));
+      const roll = cyl(0.022, 0.022, 0.26, M.paper, 0, 0.125, -0.05); roll.rotation.z = Math.PI / 2; p.add(roll);
+      p.add(tag(dest, 0.08, 0.03, 0.106, 0, 0.09));
     } else if (kind === 'heavy') {
-      p.add(box(0.6, 0.38, 0.42, M.chest));
-      for (const x of [-0.22, 0.22]) p.add(box(0.05, 0.4, 0.44, M.iron, x));
-      p.add(box(0.62, 0.05, 0.44, M.iron, 0, 0.17, 0));
-      p.add(box(0.08, 0.1, 0.03, M.gold, 0, 0.04, 0.215));
-      p.add(tag(dest, 0.12, 0.02, 0.216, 0, 0.13));
+      // an iron-banded chest, domed lid, rivets, a padlock
+      p.add(rbox(0.6, 0.3, 0.42, 0.02, M.chest, 0, -0.04, 0));
+      const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.6, 16, 1, false, 0, Math.PI), M.chest); lid.rotation.z = Math.PI / 2; lid.rotation.y = Math.PI / 2; lid.scale.set(1, 1, 0.45); lid.position.y = 0.11; lid.castShadow = true; p.add(lid);
+      for (const x of [-0.2, 0.2]) { p.add(box(0.05, 0.32, 0.44, M.iron, x, -0.04, 0)); const band = new THREE.Mesh(new THREE.TorusGeometry(0.212, 0.012, 6, 16, Math.PI), M.iron); band.rotation.y = Math.PI / 2; band.scale.set(1, 0.45, 1); band.position.set(x, 0.11, 0); p.add(band); }
+      for (const x of [-0.27, -0.13, 0.13, 0.27]) for (const y of [-0.15, 0.06]) p.add(ball(0.009, M.gold, x, y, 0.213));
+      p.add(rbox(0.07, 0.08, 0.025, 0.01, M.gold, 0, 0.02, 0.222)); const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.006, 6, 12, Math.PI), M.iron); shackle.position.set(0, 0.06, 0.222); p.add(shackle);
+      p.add(tag(dest, 0.16, -0.06, 0.216, 0, 0.12));
     } else if (kind === 'fragile') {
-      p.add(box(0.46, 0.36, 0.38, M.crate));
-      for (const y of [-0.12, 0.0, 0.12]) p.add(box(0.47, 0.025, 0.385, M.twine, 0, y, 0));
-      const str = box(0.42, 0.06, 0.34, M.straw, 0, 0.2, 0); p.add(str);
-      for (const x of [-0.16, 0.16]) p.add(box(0.06, 0.37, 0.39, M.red, x, 0, 0));
-      p.add(tag(dest, 0, 0.0, 0.196, 0, 0.14)); p.add(tag(dest, 0, 0.0, -0.196, Math.PI, 0.14));
+      // a slatted crate, straw spilling from the top, a glass painted on the side, rope handles
+      for (let i = 0; i < 4; i++) { p.add(box(0.47, 0.075, 0.38, M.crate, 0, -0.135 + i * 0.09, 0)); }
+      for (const x of [-0.22, 0.22]) for (const z of [-0.18, 0.18]) p.add(box(0.035, 0.38, 0.035, M.chest, x, 0, z));
+      for (let k = 0; k < 14; k++) { const st = box(0.012, 0.1, 0.012, M.straw, (Math.sin(k * 7.3)) * 0.18, 0.2, (Math.cos(k * 3.1)) * 0.14); st.rotation.set(Math.sin(k) * 0.6, k, Math.cos(k * 2) * 0.6); p.add(st); }
+      const glass = new THREE.Group(); glass.add(box(0.05, 0.05, 0.004, M.red, 0, 0.04, 0), box(0.008, 0.06, 0.004, M.red, 0, -0.01, 0), box(0.05, 0.008, 0.004, M.red, 0, -0.04, 0)); glass.position.set(-0.1, 0, 0.192); p.add(glass);
+      for (const x of [-0.245, 0.245]) { const h = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.008, 6, 12, Math.PI), M.twine); h.rotation.y = Math.PI / 2; h.position.set(x, 0.05, 0); p.add(h); }
+      p.add(tag(dest, 0.11, 0.0, 0.196, 0, 0.13)); p.add(tag(dest, 0, 0.0, -0.196, Math.PI, 0.13));
+    } else if (kind === 'urgent') {
+      // a leather courier's tube with brass caps, a red ribbon and a feather through it
+      const t = cyl(0.085, 0.085, 0.5, M.chest, 0, 0, 0, 16); t.rotation.z = Math.PI / 2; p.add(t);
+      for (const x of [-0.25, 0.25]) { const c = cyl(0.092, 0.092, 0.04, M.gold, x, 0, 0, 16); c.rotation.z = Math.PI / 2; p.add(c); }
+      const rb = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.012, 6, 18), M.red); rb.rotation.y = Math.PI / 2; p.add(rb);
+      const fe = ball(0.03, M.paper, 0.05, 0.12, 0.02, 0.6, 3, 0.2); fe.rotation.z = -0.5; p.add(fe);
+      p.add(cyl(0.025, 0.025, 0.01, M.wax, 0, 0.09, 0.0, 12));
+      p.add(tag(dest, -0.12, 0.0, 0.088, 0, 0.11));
     } else {
-      p.add(box(0.46, 0.32, 0.36, M.cloth));
-      p.add(box(0.47, 0.33, 0.03, M.twine), box(0.03, 0.33, 0.37, M.twine));
-      if (kind === 'urgent') { const seal = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 12), M.wax); seal.position.set(0, 0.17, 0); p.add(seal); p.add(box(0.47, 0.33, 0.035, M.red, 0, 0, 0)); }
-      p.add(tag(dest, 0, 0.025, 0.187, 0, 0.16)); p.add(tag(dest, 0, 0.025, -0.187, Math.PI, 0.16));
+      // a soft bundle: cloth wrapped round it and knotted at the top in two ears
+      p.add(rbox(0.44, 0.3, 0.34, 0.08, M.cloth));
+      p.add(ball(0.05, M.cloth, 0, 0.17, 0, 1, 0.8, 1));
+      for (const s of [-1, 1]) { const ear = ball(0.06, M.cloth, s * 0.06, 0.2, 0, 1.4, 0.45, 0.7); ear.rotation.z = s * 0.6; p.add(ear); }
+      p.add(box(0.45, 0.31, 0.02, M.twine), box(0.02, 0.31, 0.35, M.twine));
+      p.add(tag(dest, 0, 0.0, 0.172, 0, 0.14)); p.add(tag(dest, 0, 0.0, -0.172, Math.PI, 0.14));
     }
     p.userData = { dest, kind, cracks: 0, time: 0, limit: 0, late: false };
     return p;
@@ -136,7 +158,7 @@ export function makeDelivery(scene, world, hero, { audio, score, fx } = {}) {
   };
 
   const D = {
-    posts, carrying: null, dropped: null, offer: null,
+    posts, carrying: null, dropped: null, offer: null, makeParcel,
     count: +(localStorage.getItem('fairway.deliveries') || 0), threads: +(localStorage.getItem('fairway.threads') || 0),
     // the Parcel House counter (set by main from the town's room)
     counterAt: null,
