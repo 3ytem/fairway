@@ -36,7 +36,7 @@ def mat(name, col, rough, metal=0.0, emit=None, strength=1.0):
         e = tuple((int(emit[i:i + 2], 16) / 255) ** 2.2 for i in (1, 3, 5))
         b.inputs['Emission Color'].default_value = (*e, 1); b.inputs['Emission Strength'].default_value = strength
     return m
-M = {'steel': mat('Weapon Steel', '#c3cad1', 0.22, 0.95), 'edge': mat('Weapon Edge', '#e8edf1', 0.15, 1.0), 'dark': mat('Weapon Dark Steel', '#4a4f55', 0.35, 0.9),
+M = {'steel': mat('Weapon Steel', '#cfd5da', 0.3, 1.0), 'edge': mat('Weapon Edge', '#f6f8fa', 0.07, 1.0), 'fuller': mat('Weapon Fuller', '#8d949b', 0.42, 1.0), 'mark': mat('Weapon Maker Mark', '#b8873a', 0.3, 1.0), 'dark': mat('Weapon Dark Steel', '#4a4f55', 0.35, 0.9),
      'brass': mat('Weapon Brass', '#c99a4a', 0.3, 1.0), 'leather': mat('Weapon Leather', '#5a3420', 0.65), 'leather2': mat('Weapon Leather Dark', '#2e1d13', 0.6),
      'wood': mat('Weapon Wood', '#6b4627', 0.7), 'wood_dk': mat('Weapon Wood Dark', '#3a2617', 0.6), 'cord': mat('Weapon Cord', '#a8402f', 0.9),
      'gem': mat('Weapon Gem', '#6fd3ff', 0.05, 0.0, '#3fb6ff', 3.0), 'rune': mat('Weapon Rune', '#9fe8ff', 0.2, 0.0, '#5fd8ff', 6.0),
@@ -104,8 +104,8 @@ def blade(L, w0, w1, t, fuller=0.0, curve=0.0, single=False, widen=0.0, z0=0.0, 
         w = (w0 + (w1 - w0) * u) * (1 + widen * math.sin(math.pi * min(1, u / 0.85)) * u)
         if u > 1 - tip: w *= max(0.02, (1 - u) / tip) ** 0.85
         if wave: w *= 1 + wave * math.sin(u * 9 * math.pi) * (1 - u) * min(1, u * 6)     # a flamberge's waving edge
-        th = t * (1 - 0.6 * u)
-        f = fuller * (1 if 0.04 < u < 0.7 else 0) * th * 0.45
+        th = t * (1 - 0.65 * u ** 1.2)                       # distal taper: thick at the guard, thin and keen at the point
+        f = fuller * (1 if 0.04 < u < 0.7 else 0) * th * 0.55
         off = curve * (u * u) * L            # the sabre's sweep toward its back
         if single:
             pts = [(w / 2, 0), (w * 0.15, th * 0.5), (-w / 2, th * 0.5), (-w / 2, -th * 0.5), (w * 0.15, -th * 0.5)]
@@ -115,12 +115,25 @@ def blade(L, w0, w1, t, fuller=0.0, curve=0.0, single=False, widen=0.0, z0=0.0, 
         rings.append([V((x - off, y, zt)) for x, y in pts])
     tipp = rings[-1][0].lerp(rings[-1][len(rings[-1]) // 2], 0.5) + V((0, 0, 0.004))
     out = loft(rings, m or M['steel'], True, 'flat', tipp, smooth=False)
+    extra = []
+    if fuller and not single:
+        # the fuller: a darker satin groove down both faces, and a maker's mark at its foot
+        for side in (1, -1):
+            fr = []
+            for k in range(n + 1):
+                u = k / n
+                if not (0.05 < u < 0.69): continue
+                zt = z0 + L * u; w = (w0 + (w1 - w0) * u); th = t * (1 - 0.65 * u ** 1.2); f = fuller * th * 0.55
+                y = side * (th / 2 - f + 0.0003)
+                fr.append([V((-w * 0.055, y, zt)), V((w * 0.055, y, zt))])
+            if len(fr) > 1: extra.append(loft(fr, M['fuller'], False, None, None, smooth=False))
+            extra.append(sphere((0, side * (t * 0.5 - 0.0002), z0 + L * 0.035), w0 * 0.09, M['mark'], (1, 0.15, 1), 8, 5))
     if edge:
         # a polished edge (or a sabre's hamon): a thin strip just proud of the cutting edge's bevel
         er = [[r[0] + V((0, 0, 0)) + V((0.0, 0.0011, 0)), r[0].lerp(r[1], 0.55) + V((0, 0.0011, 0)), r[0].lerp(r[-1], 0.55) + V((0, -0.0011, 0))] for r in rings[:-1]]
         ob = loft(er, edge, True, None, None, smooth=False)
-        return [out, ob]
-    return out
+        return [out, ob] + extra
+    return [out] + extra if extra else out
 def grip_wrap(z0, z1, r, m, turns=7):
     """a grip wrapped in a spiral of leather: a core and the raised wrap"""
     core = cyl((0, 0, (z0 + z1) / 2), r, z1 - z0, M['wood_dk'], 10)
