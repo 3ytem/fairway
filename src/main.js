@@ -75,7 +75,7 @@ const hero = new Character();
 const audio = new AudioEngine();
 const amb = new Ambience();
 let world, post, clouds, reflection, airship;
-let mapPending = false, walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null, magic = null, book = null, delivery = null, counter = null, carver = null;
+let snowLast = null, mapPending = false, walkTo = null, walkT = 0, doorT = null, reflHidden = [], tailor = null, tailorStall = null, warnToldT = 0, tailorShut = 0, weapons = null, magic = null, book = null, delivery = null, counter = null, carver = null;
 // inside a room the outside world is not drawn at all (the room is closed, and far away from it)
 const hiddenOut = [];
 function setWorldHidden(on) {
@@ -554,7 +554,13 @@ async function start() {
       const ax = input.axis();
       if (mapScroll?.open && (Math.abs(ax.x) + Math.abs(ax.y) > 0 || input.hit('Space'))) { mapScroll.close(); input.lock(); }
       if (walkTo || doorT) { if (walkTo) { ctl.pos.y = env.groundHeight(ctl.pos.x, ctl.pos.z); ctl.grounded = true; } }
-      else { const cm = delivery?.carryMods(); ctl.mods = cm ? { ...(hero.runes?.mods || {}), ...cm } : hero.runes?.mods; ctl.update(dt, mapScroll?.busy || tailor?.open || counter?.open || carver?.open ? stillInput : input, cam, env); }
+      else { const cm = delivery?.carryMods(); ctl.mods = cm ? { ...(hero.runes?.mods || {}), ...cm } : hero.runes?.mods;
+        // wading through deep snow or flour-soft sand: slow, and the snow is pushed aside into a trench behind him
+        const sf = ctl.grounded ? world.D.soft?.(ctl.pos.x, ctl.pos.z) || 0 : 0;
+        if (sf > 0.05) {
+          ctl.mods = { ...(ctl.mods || {}), carry: ((ctl.mods || {}).carry || 1) * (1 - 0.5 * sf), noRun: sf > 0.7 && !(ctl.mods || {}).speed };
+          if (!snowLast || snowLast.distanceToSquared(ctl.pos) > 0.04) { world.interact.trench(ctl.pos.x, ctl.pos.z, 0.42 + 0.12 * sf); (snowLast ||= ctl.pos.clone()).copy(ctl.pos); }
+        } ctl.update(dt, mapScroll?.busy || tailor?.open || counter?.open || carver?.open ? stillInput : input, cam, env); }
     }
     mapScroll?.update(dt, input, cam);
     for (const e of ctl.events) {

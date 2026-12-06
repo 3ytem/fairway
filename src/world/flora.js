@@ -99,7 +99,10 @@ void main() {
   vec2 wdir = normalize(vec2(1.0, 0.35));
   float gust = vn(root * 0.04 - wdir * uTime * 0.9) * 0.8 + vn(root * 0.15 - wdir * uTime * 2.1) * 0.3;
   float flutter = sin(uTime * 3.0 + root.x * 1.7 + root.y * 1.3 + bseed.z * 6.0) * 0.07;
-  vec2 push = wdir * (0.2 + gust * 0.75 + flutter) * (dune > 0.5 ? 1.3 : 1.0);
+  // waves of wind rolling across the meadow: broad bands that bend the grass and light its tips as they pass
+  float wave = sin(dot(root, wdir) * 0.085 - uTime * 1.55 + vn(root * 0.012) * 6.0);
+  wave = smoothstep(0.35, 1.0, wave) * (0.6 + 0.4 * vn(root * 0.03 + uTime * 0.05));
+  vec2 push = wdir * (0.2 + gust * 0.55 + wave * 0.9 + flutter) * (dune > 0.5 ? 1.3 : 1.0);
   vec2 away = root + position.xz - uPlayer.xz; float pd = length(away);
   float pk = (1.0 - smoothstep(0.2, 0.9, pd)) * (1.0 - smoothstep(0.5, 2.0, abs(uPlayer.y - iPos.y)));
   push += away / max(pd, 1e-3) * pk * 1.8;
@@ -119,7 +122,12 @@ void main() {
   vec3 midC = mix(baseC, tipC, 0.35);
   if (dune > 0.5) { baseC = vec3(0.17, 0.16, 0.09); midC = baseC * 1.6; tipC = vec3(0.64, 0.60, 0.40); }
   vCol = mix(mix(baseC, midC, smoothstep(0.0, 0.45, t)), tipC, smoothstep(0.35, 1.0, t)) * (0.96 + 0.08 * h21(root + 1.3));
-  vCol *= 1.0 + gust * 0.3 * t;
+  vCol *= 1.0 + gust * 0.22 * t;
+  vCol = mix(vCol, vCol * 1.25 + vec3(0.10, 0.10, 0.04), wave * smoothstep(0.3, 1.0, t));      // the wave's sheen
+  // wildflowers: here and there a blade's tip is a flower (in drifts: white, butter-yellow, a little violet)
+  float fl = step(0.86, bseed.z + 0.25 * vn(root * 0.05)) * step(0.5, iInfo.w * -1.0 + 1.0) * smoothstep(0.82, 0.97, t);
+  vec3 flc = h21(root * 3.1) < 0.45 ? vec3(0.95, 0.93, 0.82) : (h21(root * 5.7) < 0.7 ? vec3(0.98, 0.82, 0.30) : vec3(0.62, 0.48, 0.86));
+  vCol = mix(vCol, flc, fl * (1.0 - dune));
   vAO = mix(0.62, 1.0, t) * iInfo.z;
   vShadow = fract(iInfo.z * 1000.0);
   vN = normalize(vec3(iInfo.x, 1.0, iInfo.y) + vec3(pdir.x, 0.0, pdir.y) * 0.25);   // soft: mostly the ground's normal
@@ -188,8 +196,8 @@ export function makeFlora(D, extra, quality = 1) {
   };
   // two rings of tufts: full ones (12 blades, 3 segments) near the traveler, and out past 30 m cheap ones (5 blades,
   // one segment) - from there you cannot tell, and it is a fifth of the triangles
-  const tufts = mk(tuftGeometry(12, 3), TUFT_VS, 110, 1.4, 6000); tufts.fillR = 32;
-  const tuftsFar = mk(tuftGeometry(5, 1, 1.7), TUFT_VS, 110, 1.4, 11000); tuftsFar.minD = 29;
+  const tufts = mk(tuftGeometry(10, 3, 1.25), TUFT_VS, 120, 1.6, 12000); tufts.fillR = 24;
+  const tuftsFar = mk(tuftGeometry(5, 1, 2.0), TUFT_VS, 120, 1.6, 16000); tuftsFar.minD = 21;
   const clover = mk(cloverGeometry(), CLOVER_VS, 17, 0.4, 4500);
   const group = new THREE.Group(); group.add(tufts.mesh, tuftsFar.mesh, clover.mesh);
   const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -222,13 +230,14 @@ export function makeFlora(D, extra, quality = 1) {
   const pickTuft = (x, z) => {
     const h = D.h(x, z); if (h < 1.5) return null;
     if (D.blockGrass?.(x, z)) return null;     // paved squares, under houses
+    if ((D.soft?.(x, z) || 0) > 0.25 || (D.mask2 && D.m2?.(x, z, 1) > 0.3)) return null;   // under the snow
     const g = D.m(x, z, 1), s = D.m(x, z, 0), [sx, sz] = slope(x, z), sl = sx * sx + sz * sz;
     if (sl > 0.9) return null;
     const steep = Math.max(0, 1 - Math.max(0, sl - 0.2) * 1.2);     // shorter grass on the slopes, none on cliffs
     const patch = 0.5 + 0.5 * n2(x * 0.03, z * 0.03) * 0.7 + 0.15 * n3(x * 0.11, z * 0.11);
     const r = hash(x * 3.1, z * 1.7);
     // meadow: patches of taller and shorter grass, even within a patch (a soft field, not a jumble)
-    if (g > 0.5 && r < 0.9) { const tall = 0.5 + 0.5 * n2(x * 0.012 + 3, z * 0.012); return { kind: 0, scale: (0.55 + 0.6 * tall * tall) * (0.92 + 0.16 * r) * (0.45 + 0.55 * steep) }; }
+    if (g > 0.45 && r < 0.97) { const tall = 0.5 + 0.5 * n2(x * 0.012 + 3, z * 0.012); return { kind: 0, scale: (0.55 + 0.6 * tall * tall) * (0.92 + 0.16 * r) * (0.45 + 0.55 * steep) }; }
     // dune grass: on the island's dunes; in the deep wastes almost nothing grows, only near the coast
     const waste = 1;
     if (sl > 0.35) return null;
@@ -238,7 +247,7 @@ export function makeFlora(D, extra, quality = 1) {
   const pickClover = (x, z) => {
     const h = D.h(x, z); if (h < 2) return null;
     if (D.blockGrass?.(x, z)) return null;     // paved squares, under houses
-    const g = D.m(x, z, 1); if (g < 0.55) return null;
+    const g = D.m(x, z, 1); if (g < 0.55 || (D.soft?.(x, z) || 0) > 0.25) return null;
     const [sx, sz] = slope(x, z); if (sx * sx + sz * sz > 0.4) return null;
     const p = 0.5 + 0.5 * n3(x * 0.08 + 9, z * 0.08);
     if (p < 0.42 || hash(x * 5.3, z * 2.9) > 0.85) return null;
@@ -248,8 +257,8 @@ export function makeFlora(D, extra, quality = 1) {
     group, shared,
     update(player) {
       shared.uPlayer.value.copy(player);
-      if (!tufts.center || tufts.center.distanceTo(player) > 3) fill(tufts, 0.72 / q, player, pickTuft, 18);
-      if (!tuftsFar.center || tuftsFar.center.distanceTo(player) > 9) fill(tuftsFar, 0.72 / q, player, pickTuft, 18);
+      if (!tufts.center || tufts.center.distanceTo(player) > 3) fill(tufts, 0.44 / q, player, pickTuft, 24);
+      if (!tuftsFar.center || tuftsFar.center.distanceTo(player) > 9) fill(tuftsFar, 0.62 / q, player, pickTuft, 30);
       if (!clover.center || clover.center.distanceTo(player) > 3) fill(clover, 0.3 / q, player, pickClover);
     },
     stats() { return { tufts: tufts.count + tuftsFar.count, clover: clover.count }; },

@@ -34,15 +34,15 @@ export class Interaction {
             float heel = 1.0 - smoothstep(0.45, 0.85, length(vec2(q.x * 1.35, (q.y + 0.62) * 2.6)));
             v = max(sole, heel);
           } else v = 1.0 - smoothstep(0.2, 1.0, length(q));
-          gl_FragColor = vec4(uK.x * v, uK.y * (1.0 - smoothstep(0.0, 1.0, length(q))), 0.0, 1.0); }`,
+          gl_FragColor = vec4(uK.x * v, uK.y * (1.0 - smoothstep(0.0, 1.0, length(q))), uK.z * (1.0 - smoothstep(0.45, 1.0, length(q))), 1.0); }`,
       transparent: true, depthTest: false, depthWrite: false,
       blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
     });
     this.stampMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.stampMat);
     this.stampScene = new THREE.Scene(); this.stampScene.add(this.stampMesh);
     this.fadeMat = new THREE.ShaderMaterial({
-      uniforms: { uK: { value: new THREE.Vector2(1 / 255, 3 / 255) } }, vertexShader: quadVS,
-      fragmentShader: `uniform vec2 uK; void main(){ gl_FragColor = vec4(uK.x, uK.y, 0.0, 0.0); }`,
+      uniforms: { uK: { value: new THREE.Vector3(1 / 255, 3 / 255, 1 / 255) } }, vertexShader: quadVS,
+      fragmentShader: `uniform vec3 uK; void main(){ gl_FragColor = vec4(uK.x, uK.y, uK.z, 0.0); }`,
       transparent: true, depthTest: false, depthWrite: false,
       blending: THREE.CustomBlending, blendEquation: THREE.ReverseSubtractEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
     });
@@ -86,6 +86,12 @@ export class Interaction {
     this.draw(this.prints, this.stampScene, this.printClip(x, z));
     // trample a wider patch of grass
     m.uS.value.set((0.35 / PRINT_SIZE) * 2, (0.45 / PRINT_SIZE) * 2); m.uK.value.set(0, grass, 0, 0); m.uShape.value = 1;
+    this.draw(this.prints, this.stampScene, this.printClip(x, z));
+  }
+  // the snow (or soft sand) pushed aside where he wades: a round trench of radius r metres
+  trench(x, z, r = 0.5) {
+    const m = this.stampMat.uniforms;
+    m.uS.value.set((r / PRINT_SIZE) * 2, (r / PRINT_SIZE) * 2); m.uRot.value = 0; m.uK.value.set(0, 0, 1, 0); m.uShape.value = 1;
     this.draw(this.prints, this.stampScene, this.printClip(x, z));
   }
   draw(target, scene, c) {

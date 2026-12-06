@@ -7,7 +7,7 @@ import { WORM_GROUND_GLSL } from './wormGround.js';
 // GPU clipmap terrain: concentric grids around the camera that double in spacing, morph into each
 // other (no cracks, no popping) and read heights straight from the baked heightmap.
 const K = 128;                 // cells per level side
-const LEVELS = [1, 2, 4, 8, 16, 32, 64];   // reaches ~4 km: far enough to cross the strait to the mainland
+const LEVELS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64];   // 25 cm under the traveler (trenches in snow, prints), out to ~4 km
 
 function levelGeometry(L) {
   const pos = [], idx = [];
@@ -100,7 +100,22 @@ export async function makeTerrain(D, asset, extraUniforms) {
           uniform vec4 uMoundDir;   // its heading (x, z) and the length of the ridge it pushes up behind its head
           uniform vec4 uWormRim[4]; // where its body goes in or out of the ground: x, z, body radius, strength
           ${WORM_GROUND_GLSL}
-          varying vec3 vFwWorld; varying vec3 vTerrN;`)
+          varying vec3 vFwWorld; varying vec3 vTerrN;
+          uniform sampler2D uMask2Tex; uniform sampler2D uPrints; uniform vec4 uPrintsXform;
+          // the soft layer: deep snow (and flour-soft dunes) stands this far over the ground, except where he has
+          // waded through it (the prints' blue: a trench, with the snow pushed up into a berm along its sides)
+          float softLift(vec2 p) {
+            if (!inMap1(p)) return 0.0;
+            float s = texture2D(uMask2Tex, worldUV(p)).b; if (s < 0.01) return 0.0;
+            float depth = s * 0.55;
+            float near = 1.0 - smoothstep(38.0, 52.0, length(p - uCamPos.xz));
+            if (near <= 0.0) return depth;
+            vec2 puv = (p - uPrintsXform.xy) * uPrintsXform.z; float o = 0.75 * uPrintsXform.z;
+            float tr = texture2D(uPrints, puv).b;
+            float ring = (texture2D(uPrints, puv + vec2(o, 0.0)).b + texture2D(uPrints, puv - vec2(o, 0.0)).b + texture2D(uPrints, puv + vec2(0.0, o)).b + texture2D(uPrints, puv - vec2(0.0, o)).b) * 0.25;
+            float berm = max(0.0, ring - tr) * 0.7;
+            return depth * (1.0 - tr * near) + depth * berm * near;
+          }`)
         .replace('#include <beginnormal_vertex>', `
           vec2 wp = position.xz * uLevelS + uLevelCenter;
           vec2 dd = abs(wp - uCamPos.xz);
@@ -108,10 +123,17 @@ export async function makeTerrain(D, asset, extraUniforms) {
           float morph = smoothstep(uLevelHalf * 0.55, uLevelHalf - 3.0 * uLevelS, rr);
           vec2 gg = wp / uLevelS;
           wp -= (fract(gg * 0.5) * 2.0) * uLevelS * morph;
-          float th = terrainH(wp) + wormGround(wp);
+          float sl0 = softLift(wp);
+          float th = terrainH(wp) + wormGround(wp) + sl0;
           float e = max(uLevelS, 1.6);
           vec3 objectNormal = normalize(vec3(terrainH(wp - vec2(e, 0.0)) + wormGround(wp - vec2(e, 0.0)) - terrainH(wp + vec2(e, 0.0)) - wormGround(wp + vec2(e, 0.0)), 2.0 * e,
                                              terrainH(wp - vec2(0.0, e)) + wormGround(wp - vec2(0.0, e)) - terrainH(wp + vec2(0.0, e)) - wormGround(wp + vec2(0.0, e))));
+          if (sl0 > 0.0 && uLevelS < 1.5) {
+            // the trench's own slopes (fine rings only)
+            float es = uLevelS * 1.5;
+            vec3 sn = vec3(softLift(wp - vec2(es, 0.0)) - softLift(wp + vec2(es, 0.0)), 2.0 * es, softLift(wp - vec2(0.0, es)) - softLift(wp + vec2(0.0, es)));
+            objectNormal = normalize(objectNormal / max(objectNormal.y, 0.2) + vec3(sn.x, 0.0, sn.z) / (2.0 * es));
+          }
           vTerrN = objectNormal;`)
         .replace('#include <begin_vertex>', `vec3 transformed = vec3(wp.x, th, wp.y); vFwWorld = transformed;`);
       sh.fragmentShader = sh.fragmentShader
@@ -243,6 +265,7 @@ export async function makeTerrain(D, asset, extraUniforms) {
           col *= 1.0 - printK * 0.32;
           col = mix(col, col * vec3(0.84, 0.8, 0.94), printK);
           col *= 1.0 + rimK * 0.25;
+          col = mix(col, col * vec3(0.78, 0.85, 1.0), pr.b * pfade * snowW * 0.8);
           col = mix(col, col * vec3(0.85, 0.8, 0.65), pr.g * pfade * grassW * 0.5);
           col = mix(col, vec3(0.85, 0.87, 0.86), leftFoam * 0.8);
           diffuseColor = vec4(col, 1.0);

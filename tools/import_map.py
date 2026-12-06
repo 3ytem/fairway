@@ -234,10 +234,13 @@ forest = L * np.clip((w_ + c_ + i_ * 0.6) * darkgreen * 1.4, 0, 1) * (1 - sand)
 dirt = L * np.clip(s_ * 0.85 + (Rs - Gs > 14) * 0.3 * (1 - e_), 0, 1) * (1 - sand)
 grass = L * np.clip(1 - sand - forest - dirt, 0, 1)
 rock = L * np.clip(sm(0.65, 1.1, slope) + n_ * 0.35 * sm(60, 120, H) + s_ * sm(0.45, 0.8, slope), 0, 1)
-snow = L * np.clip(n_ * sm(110, 170, H) * (0.5 + 0.8 * whiteness) + c_ * sm(250, 320, H) + so_ * sm(30, 45, H), 0, 1)
+snow = L * np.clip(n_ * sm(14, 40, H) * (1 - sm(0.9, 1.3, slope) * 0.7) + c_ * sm(250, 320, H) + so_ * sm(6, 18, H), 0, 1)
+# soft ground you wade through: the deep snow, and patches of flour-soft dunes in the wastes
+softdune = e_ * sm(0.55, 0.72, fbm(380, 3, 31) * 0.5 + 0.5) * sm(60, 200, din) * (1 - sm(0.5, 0.8, slope))
+soft = np.clip(np.maximum(snow * (1 - sm(0.8, 1.2, slope)), softdune * 0.5), 0, 1)
 u8 = lambda a: np.clip(a * 255, 0, 255).astype(np.uint8)
 mask = np.stack([u8(sand), u8(grass), u8(dirt), u8(forest)], -1)
-mask2 = np.stack([u8(rock), u8(snow), np.zeros_like(u8(rock)), np.full_like(u8(rock), 255)], -1)
+mask2 = np.stack([u8(rock), u8(snow), u8(soft), np.full_like(u8(rock), 255)], -1)    # B: softness (deep snow 1, soft dunes 0.5)
 
 # ---------------------------------------------------------------- places
 def w(px, py): return [round((px - W / 2) * MPP, 1), round((py - H_ / 2) * MPP, 1)]

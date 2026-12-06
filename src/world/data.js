@@ -163,6 +163,23 @@ export class WorldData {
     const g = (ii, jj) => A[(jj * MN + ii) * 4 + c];
     return ((g(i, j) * (1 - fu) + g(i + 1, j) * fu) * (1 - fv) + (g(i, j + 1) * (1 - fu) + g(i + 1, j + 1) * fu) * fv) / 255;
   }
+  m2(x, z, c) { // mask2 channel 0..1 (0 rock, 1 snow, 2 softness)
+    if (!this.mask2 || this.other(x, z)) return 0;
+    x -= this.cx; z -= this.cz;
+    const MN = this.MN, i = Math.round((x + this.half) / this.mcell), j = Math.round((z + this.half) / this.mcell);
+    if (i < 0 || j < 0 || i >= MN || j >= MN) return 0;
+    return this.mask2[(j * MN + i) * 4 + c] / 255;
+  }
+  // how soft the ground is (0..1): deep snow 1, flour-soft dunes 0.5 (mask2's blue, tools/import_map.py)
+  soft(x, z) {
+    if (!this.mask2 || this.other(x, z)) return 0;
+    x -= this.cx; z -= this.cz;
+    const MN = this.MN, u = (x + this.half) / this.mcell, v = (z + this.half) / this.mcell;
+    if (u < 0 || v < 0 || u > MN - 1 || v > MN - 1) return 0;
+    const i = Math.min(MN - 2, u | 0), j = Math.min(MN - 2, v | 0), fu = u - i, fv = v - j, A = this.mask2;
+    const g = (ii, jj) => A[(jj * MN + ii) * 4 + 2];
+    return ((g(i, j) * (1 - fu) + g(i + 1, j) * fu) * (1 - fv) + (g(i, j + 1) * (1 - fu) + g(i + 1, j + 1) * fu) * fv) / 255;
+  }
   b(x, z, c) { // bake channel (0 ao, 1 sun shadow, 2 stream wetness)
     const o = this.other(x, z); if (o) return o.b(x, z, c);
     x -= this.cx; z -= this.cz;
