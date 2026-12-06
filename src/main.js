@@ -29,6 +29,7 @@ import { Counter } from './ui/counter.js';
 import { Mask } from './player/mask.js';
 import { Life } from './core/life.js';
 import { makeOmmoth } from './world/ommoth.js';
+import { makePeople } from './world/people.js';
 import { showTitle } from './ui/title.js';
 import { readState } from './core/save.js';
 import { MaskCarver } from './ui/maskCarver.js';
@@ -106,7 +107,7 @@ const env = {
   },
   waterSurface(x, z) { return world.town?.inside ? -1e9 : world.waterSurface(x, z); },
   groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); if (world.town?.floorAt(x, z, ctl.pos.y) != null) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
-  collide(pos, r) { world.ommoth?.collide(pos, r); airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r);
+  collide(pos, r) { world.ommoth?.collide(pos, r); world.people?.collide(pos, r); airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r);
     if (tailorStall) { const T = tailorStall, dx = pos.x - T.x, dz = pos.z - T.z, ex = T.hx + r - Math.abs(dx), ez = T.hz + r - Math.abs(dz); if (ex > 0 && ez > 0) { if (ex < ez) pos.x = T.x + Math.sign(dx || 1) * (T.hx + r); else pos.z = T.z + Math.sign(dz || 1) * (T.hz + r); } } },
   surfaceAt(x, z) { if (onTimber() || world.town?.inside) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
@@ -198,6 +199,8 @@ async function start() {
   world.town = await makeTown(asset, scene, world).catch((e) => { console.warn('town', e); return null; });
   // the colossus Ommoth with Shellhold on its back (houses from the town's kit)
   try { world.ommoth = makeOmmoth(scene, world, (n) => world.town?.kit(n)); } catch (e) { console.warn('ommoth', e); }
+  // the Veiled: people in the settlements (and on Ommoth's back)
+  try { world.people = makePeople(scene, world, { ommoth: world.ommoth }); } catch (e) { console.warn('people', e); }
   if (world.town) {
     const zc = world.meta.zones?.cloaks || [-40, -32], st = world.town.kit('Town_Tailor');
     if (st) { const y = world.groundHeight(zc[0] + 14, zc[1] + 2); st.position.set(zc[0] + 14, y, zc[1] + 2); st.rotation.y = 0; scene.add(st); tailorStall = { x: zc[0] + 14, y, z: zc[1] + 2, hx: 2.0, hz: 1.4 }; }
@@ -594,6 +597,7 @@ async function start() {
     magic?.update(dt, input, mode === 'walk' && input.locked && !mapScroll?.busy && !tailor?.open && !book?.open && !doorT && !world.town?.inside && !delivery?.carrying);
     delivery?.update(dt, ctl);
     life?.update(dt, cam);
+    world.people?.update(dt, ctl.pos, world.dayNight?.night ?? 0);
     if (life && ctl.events.includes('land') && !dbg.fly) life.landed(-(ctl.landV || 0));
     // the map's clouds lift where he goes (further from up high: the airship, a peak)
     if (world.explore) { const up = Math.max(0, ctl.pos.y - world.groundHeight(ctl.pos.x, ctl.pos.z)); world.explore.reveal(ctl.pos.x, ctl.pos.z, Math.min(650, 190 + up * 2.2 + Math.max(0, ctl.pos.y - 60) * 0.8)); world.explore.update(dt); }
