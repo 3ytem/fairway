@@ -4,6 +4,7 @@ import * as THREE from 'three';
 // jump buffering, wading (slower in shallow water) and swimming in deep water.
 const WALK = 1.9, RUN = 5.0, WADE = 1.35, SWIM = 1.6, CROUCH = 1.1;
 const GRAV = 21, JUMP_V = 6.6;
+const DASH_V = 15, GLIDE_MIN = 6.5, GLIDE_MAX = 30;
 
 export class Controller {
   constructor() {
@@ -73,6 +74,28 @@ export class Controller {
       if (uphill > 0) target.multiplyScalar(1 - 0.35 * THREE.MathUtils.clamp(uphill * 2, 0, 1) - 0.65 * steep);
     }
 
+    // ---- the dash (Q): a burst of wind in the way you are going (or facing); in the air too, a boost when gliding
+    this.dashCd = Math.max(0, (this.dashCd || 0) - dt); this.dashT = Math.max(0, (this.dashT || 0) - dt);
+    if (input.hit('KeyQ') && this.dashCd <= 0 && !this.swimming && !md.noDash) {
+      const dir = mag > 0.1 ? want.clone() : new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+      if (this.gliding) this.glideV = Math.min(GLIDE_MAX, this.glideV + 9);
+      else {
+        this.vel.x = dir.x * DASH_V; this.vel.z = dir.z * DASH_V;
+        if (!this.grounded) this.vel.y = Math.max(this.vel.y, 2.0);
+        this.yaw = Math.atan2(dir.x, dir.z);
+      }
+      this.dashT = 0.22; this.dashCd = 0.85; this.dashDir = dir; this.events.push('dash');
+    }
+    // ---- the glider (the Wind rune): tap jump in the air to open the cloak into wings, again to fold them
+    if (md.glide && input.hit('Space') && !this.grounded && !this.swimming && this.airT > 0.12) {
+      if (!this.gliding) {
+        this.gliding = true; this.glideV = Math.max(GLIDE_MIN + 2, Math.hypot(this.vel.x, this.vel.z) * 1.1, 8);
+        this.glidePitch = -0.1; this.glideBank = 0; this.events.push('glideOpen');
+      } else { this.gliding = false; this.events.push('glideClose'); }
+    }
+    if (this.gliding && (this.grounded || this.swimming || !md.glide)) { this.gliding = false; this.events.push('glideClose'); }
+    if (this.gliding) { this.glide(dt, input, cam, world, ax); return this.afterMove(dt, world, wasSwim); }
+
     // accelerate toward target in the horizontal plane
     const hv = new THREE.Vector3(this.vel.x, 0, this.vel.z);
     // grip: accelerate quickly from a stand, brake hard, skid a little out of a run, lose grip while recovering
@@ -83,7 +106,7 @@ export class Controller {
     const dv = target.clone().sub(hv);
     const maxDv = accel * dt * Math.max(1, top * 0.55);
     if (dv.length() > maxDv) dv.setLength(maxDv);
-    hv.add(dv);
+    if (this.dashT <= 0) hv.add(dv);
     this.vel.x = hv.x; this.vel.z = hv.z;
 
     // facing: turn toward velocity, faster when slow (tight turns), smooth when running
@@ -117,11 +140,44 @@ export class Controller {
     } else if (!this.grounded) {
       const drag = this.wadeDepth > 0.2 ? 3.0 : 0.0;
       this.vel.y -= GRAV * dt; this.vel.y -= this.vel.y * drag * dt;
-      // gliding (the wind rune): holding jump while falling, the cloak catches the air
-      this.gliding = !!md.glide && this.vel.y < -1.5 && input.down('Space') && this.airT > 0.25;
-      if (this.gliding) { this.vel.y = Math.max(this.vel.y, -2.4); this.vel.y += (GRAV * 0.55) * dt; }
+      if (this.dashT > 0) this.vel.y += GRAV * 0.75 * dt;       // a dash carries you level for its moment
       this.airT += dt;
     }
+    this.afterMove(dt, world, wasSwim);
+  }
+  // Flight on the glider. Steer with the camera (the glider turns toward where you look) and A/D (bank harder);
+  // W dives (nose down: height into speed), S flares (nose up: speed into height, stall if you overdo it).
+  // Energy is kept: speed^2/2 + g*height trades both ways, with drag. Air rises over slopes facing your way
+  // (ridge lift) and over warm sand by day (thermals), so you can stay up a long time if you read the land.
+  glide(dt, input, cam, world, ax) {
+    const f = cam.forward(); f.y = 0; if (f.lengthSq() < 1e-6) f.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); f.normalize();
+    const wantYaw = Math.atan2(f.x, f.z) + ax.x * 0.9;
+    let dy = Math.atan2(Math.sin(wantYaw - this.yaw), Math.cos(wantYaw - this.yaw));
+    const turn = THREE.MathUtils.clamp(dy * 1.6, -1.6, 1.6);
+    this.yaw += turn * dt;
+    this.glideBank += (THREE.MathUtils.clamp(-turn * 0.45, -0.75, 0.75) - this.glideBank) * (1 - Math.exp(-dt * 4));
+    const pitchT = ax.y > 0.3 ? -0.55 : ax.y < -0.3 ? 0.32 : -0.1;
+    this.glidePitch += (pitchT - this.glidePitch) * (1 - Math.exp(-dt * 2.5));
+    if (this.glideV < GLIDE_MIN) this.glidePitch = Math.min(this.glidePitch, -0.35 * (1 - this.glideV / GLIDE_MIN) - 0.05);   // stall: the nose drops
+    // along the flight path: gravity's share, drag, turning costs a little
+    this.glideV += (-GRAV * Math.sin(this.glidePitch) - 0.0042 * this.glideV * this.glideV - Math.abs(turn) * 0.6) * dt;
+    if (this.dashT > 0) this.glideV += 4 * dt;
+    this.glideV = THREE.MathUtils.clamp(this.glideV, 3, GLIDE_MAX);
+    const sink = 0.55 + 5.5 / (this.glideV + 1.5);        // the wings sink faster when slow
+    // lift: rising air over ground climbing ahead of you, and thermals over sun-warmed open sand
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), g0 = world.groundHeight(this.pos.x, this.pos.z);
+    const ga = world.groundHeight(this.pos.x + fx * 25, this.pos.z + fz * 25);
+    const alt = this.pos.y - Math.max(g0, 0);
+    const ridge = THREE.MathUtils.clamp((ga - g0) / 25, 0, 1.2) * 4.2 * (1 - THREE.MathUtils.smoothstep(alt, 15, 90));
+    const therm = (world.thermal?.(this.pos.x, this.pos.z) || 0) * (1 - THREE.MathUtils.smoothstep(alt, 60, 220));
+    this.lift = ridge + therm;
+    this.vel.x = fx * this.glideV * Math.cos(this.glidePitch);
+    this.vel.z = fz * this.glideV * Math.cos(this.glidePitch);
+    this.vel.y = this.glideV * Math.sin(this.glidePitch) - sink + this.lift;
+    this.airT += dt;
+  }
+  // the part of a step after the velocity is decided: move, collide, find the ground, land
+  afterMove(dt, world, wasSwim) {
     // horizontal move, with steep-slope blocking (the slope pushes you back)
     const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt;
     const nh = world.groundHeight(nx, nz);

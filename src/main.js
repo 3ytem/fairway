@@ -42,6 +42,7 @@ import { TerrainEditor } from './world/editor.js';
 import { makeProps } from './world/props.js';
 import { makeScatter } from './world/scatter.js';
 import { loadGen } from './world/genmodels.js';
+import { Glider } from './player/glider.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { makeTown } from './world/town.js';
 import { makeCloakStands } from './world/cloakstands.js';
@@ -120,6 +121,7 @@ function setWorldHidden(on) {
     for (const o of scene.children) if (o.visible && !o.isLight && o !== hero.root && o !== world.town?.inner && !o.isCamera) { hiddenOut.push(o); o.visible = false; }
   } else { for (const o of hiddenOut) o.visible = true; hiddenOut.length = 0; }
 }
+let glider = null, glideDrive = null, glideCamDist = 0;
 let mode = 'walk', ladder = null, helmW = 0, swallow = null, mapScroll = null;
 // an input that presses nothing (the traveler is busy with the map)
 const stillInput = { down: () => false, hit: () => false, axis: () => ({ x: 0, y: 0 }), mouseDX: 0, mouseDY: 0, wheel: 0 };
@@ -265,6 +267,7 @@ async function start() {
   // magic: spells you write yourself (src/magic), the spellbook on B
   try {
     magic = makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audio, post, weapons });
+    glider = new Glider(scene, hero, magic.fx);
     book = new Spellbook(magic);
     book.onOpen = () => document.exitPointerLock?.();
     book.onClose = () => input.lock();
@@ -681,7 +684,17 @@ async function start() {
       if (e === 'enterSwim') { audio.enterWater(Math.min(1, Math.abs(ctl.vel.y) / 6)); world.interact.splash(ctl.pos.x, ctl.pos.z, 1.0, 0.4); }
       if (e === 'land' && ctl.landImpact > 0.6) cam.shake = ctl.landImpact;
       if (e === 'land') delivery?.land(ctl.landImpact);
+      if (e === 'dash') { audio.shot('cloth', { vol: 0.7, rate: 1.7 }); cam.fovKick = 9; }
+      if (e === 'glideOpen') { audio.shot('cloth', { vol: 0.8, rate: 0.75 }); glideCamDist = cam.distT; cam.distT = Math.max(cam.distT, 5.2); }
+      if (e === 'glideClose') { audio.shot('cloth', { vol: 0.5, rate: 1.1 }); if (glideCamDist) cam.distT = glideCamDist; glideCamDist = 0; }
     }
+    // the glider: wings, pose, trails (it drives the body only when nothing else does)
+    if (glider) {
+      const gd = glider.update(dt, ctl, ctl.events);
+      if (gd && mode === 'walk' && (!hero.drive || hero.drive === glideDrive)) { hero.drive = glideDrive = gd; }
+      else if (!gd && hero.drive === glideDrive && glideDrive) { hero.drive = null; glideDrive = null; }
+    }
+    cam.fovKick = (cam.fovKick || 0) * Math.exp(-dt * 5) + (ctl.gliding ? Math.max(0, (ctl.glideV || 0) - 9) * 0.35 * dt * 5 : 0);
     // body moving through water leaves a wake
     wakeT -= dt;
     if ((ctl.wadeDepth > 0.15 || ctl.swimming) && ctl.speed > 0.4 && wakeT <= 0) {

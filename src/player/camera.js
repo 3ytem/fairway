@@ -87,6 +87,8 @@ export class OrbitCam {
       return;
     }
     if (this.baseFov && this.cam.fov !== this.baseFov) { this.cam.fov = this.baseFov; this.cam.updateProjectionMatrix(); }
+    // a kick wider (a dash) or the rush of speed (gliding fast)
+    if ((this.fovKick || 0) > 0.05) { this.baseFov = this.baseFov ?? this.cam.fov; this.cam.fov = this.baseFov + this.fovKick; this.cam.updateProjectionMatrix(); }
     if (this.quake > 0.01) {   // the ground itself heaving (a sandworm close by)
       const q = this.quake, t = performance.now() * 0.001;
       this.cam.position.x += (Math.sin(t * 23.1) + Math.sin(t * 37.7)) * 0.09 * q;

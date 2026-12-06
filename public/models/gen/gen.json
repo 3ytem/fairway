@@ -68,5 +68,15 @@
   ],
   "lods": 1,
   "source": "Triverse (CC BY 4.0)"
+ },
+ "villager_hat": {
+  "height": 1.95,
+  "size": [
+   0.88,
+   0.91,
+   1.95
+  ],
+  "lods": 1,
+  "source": "Triverse (CC BY 4.0)"
  }
 }

@@ -149,4 +149,18 @@ export class World {
   forestAround(x, z) { return Math.min(1, this.around(x, z, 3, 25) * 1.6); }
   rockyShore(x, z) { return Math.min(1, this.around(x, z, 2, 30) * 1.5 + (this.D.h(x, z) > 6 ? 0.3 : 0)); }
   shadowAt(x, z) { return this.D.b(x, z, 1); }
+  // rising warm air (m/s) over open sand and dry ground by day, in round columns about 300 m apart (the glider)
+  thermal(x, z) {
+    const day = 1 - (this.dayNight?.night ?? 0);
+    if (day < 0.1) return 0;
+    const C = 300, i = Math.floor(x / C), j = Math.floor(z / C);
+    let best = 0;
+    for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) {
+      const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453, r = h - Math.floor(h);
+      const cx = (a + 0.2 + 0.6 * r) * C, cz = (b + 0.2 + 0.6 * ((r * 7.3) % 1)) * C, rad = 40 + 50 * r;
+      const d = Math.hypot(x - cx, z - cz); if (d < rad) best = Math.max(best, (1 - d / rad) * (1 - d / rad));
+    }
+    const sand = this.D.m(x, z, 0) || 0;
+    return best * 3.6 * day * (0.35 + 0.65 * sand);
+  }
 }
