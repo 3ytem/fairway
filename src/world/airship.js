@@ -9,6 +9,12 @@ import { patchMaterial, atmUniforms, ATM_GLSL } from './atmosphere.js';
 //
 // Ship-local frame (three.js): +x = bow, +y = up, +z = starboard (port is -z).
 const DECK_Y = 8.85, KEEL_Y = 5.9;
+// the hulls the shipwright builds
+export const HULLS = {
+  wren: { name: 'Wren', line: 'Your first ship. Small, honest, slow.', scale: 1.0, speed: 1.0, price: 0 },
+  heron: { name: 'Heron', line: 'A fifth bigger, white and blue, gold-banded; a quick and willing ship.', scale: 1.2, speed: 1.35, price: 450, env: '#b8cfe8', trim: '#2f5a8a', sail: '#dfe6ec' },
+  leviathan: { name: 'Leviathan', line: 'Crimson and gold, two fifths bigger; lifts anything, crosses the sea in a day.', scale: 1.4, speed: 1.2, price: 1400, env: '#8a2a1e', trim: '#d6a446', sail: '#e8d9b0' },
+};
 const HULL_X0 = -6.8, HULL_X1 = 7.8;
 const HULL_W = [[0, 0.62], [0.04, 0.88], [0.10, 1.12], [0.18, 1.38], [0.28, 1.63], [0.40, 1.81], [0.52, 1.90], [0.62, 1.90], [0.72, 1.82], [0.80, 1.66], [0.87, 1.42], [0.92, 1.14], [0.96, 0.78], [0.99, 0.34], [1, 0.02]];
 const CAB = { x0: -6.15, x1: -1.45, z: 1.30, doorZ0: -0.875, doorZ1: 0.075 };
@@ -86,6 +92,17 @@ export async function makeAirship(asset, scene, world, audio) {
   });
   fix(body.scene, 'airship');
   const ship = new THREE.Group(); ship.name = 'AirshipRoot';
+  // which hull you own (bought from the shipwright): the same ship built bigger, finer and faster
+  const hull = HULLS[localStorage.getItem('fairway.hull')] || HULLS.wren;
+  ship.scale.setScalar(hull.scale);
+  body.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of [].concat(o.material)) {
+      if (m.name === 'Canvas Envelope' && hull.env) { m.color.set(hull.env); }
+      if (m.name === 'Red Trim' && hull.trim) { m.color.set(hull.trim); }
+      if (m.name === 'Sail Canvas' && hull.sail) { m.color.set(hull.sail); }
+    }
+  });
   const tilt = new THREE.Group(); ship.add(tilt); tilt.add(body.scene);
   const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
   const place = (gltf, at) => { const o = gltf.scene; fix(o, 'airship', true); o.position.copy(at); tilt.add(o); return o; };
@@ -171,7 +188,8 @@ export async function makeAirship(asset, scene, world, audio) {
   const prevMatrix = new THREE.Matrix4(), invMatrix = new THREE.Matrix4(), prevVel = new THREE.Vector3(), accW = new THREE.Vector3();
   const groundUnder = (x, z, yaw) => {
     let g = -1e9; const c = Math.cos(yaw), s = Math.sin(yaw);
-    for (const lx of [-6, -3, 0, 3, 6.5]) for (const lz of [-1.6, 0, 1.6]) {
+    for (const lx0 of [-6, -3, 0, 3, 6.5]) for (const lz0 of [-1.6, 0, 1.6]) {
+      const lx = lx0 * hull.scale, lz = lz0 * hull.scale;
       const wx = x + lx * c + lz * s, wz = z - lx * s + lz * c;
       g = Math.max(g, world.groundHeight(wx, wz));
     }
@@ -180,7 +198,7 @@ export async function makeAirship(asset, scene, world, audio) {
   // the berth: just off the beach west of the start, alongside its landing stage
   const moor = world.meta.moor || { x: 0, z: 0, yaw: 0 };
   S.yaw = moor.yaw;
-  S.pos.set(moor.x, groundUnder(moor.x, moor.z, moor.yaw) + 1.25 - KEEL_Y, moor.z);
+  S.pos.set(moor.x, groundUnder(moor.x, moor.z, moor.yaw) + 1.25 - KEEL_Y * hull.scale, moor.z);
   const berth = { pos: S.pos.clone(), yaw: moor.yaw };
   let berthed = true, plankK = 1;
 
@@ -240,6 +258,7 @@ export async function makeAirship(asset, scene, world, audio) {
   const api = {
     ship, S, DECK_Y, dock, lanterns, ladder: LADDER,
     get matrix() { return ship.matrixWorld; },
+    hull,
     get berthed() { return berthed; },
     toLocal(p, out = new THREE.Vector3()) { return out.copy(p).applyMatrix4(invMatrix); },
     toWorld(p, out = new THREE.Vector3()) { return out.copy(p).applyMatrix4(ship.matrixWorld); },
@@ -426,7 +445,7 @@ export async function makeAirship(asset, scene, world, audio) {
         // nobody may fly off while the gangplank is still out
         if (plankK > 0.05) { S.throttle = 0; climb = 0; steer = 0; }
         const speed = S.vel.dot(fwd);
-        acc = THREE.MathUtils.clamp(S.throttle * 17 - speed, -1.4, 1.1);
+        acc = THREE.MathUtils.clamp(S.throttle * 17 * hull.speed - speed, -1.4, 1.1 * hull.speed);
         S.vel.addScaledVector(fwd, acc * dt);
         // drift: sideways velocity bleeds away, but not instantly
         const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
@@ -451,7 +470,7 @@ export async function makeAirship(asset, scene, world, audio) {
         S.pos.addScaledVector(S.vel, dt);
         S.pos.y += S.vy * dt;
         // keep the keel off the ground and the sea, and below the ceiling
-        const floor = Math.max(groundUnder(S.pos.x, S.pos.z, S.yaw), 0) + 1.1 - KEEL_Y;
+        const floor = Math.max(groundUnder(S.pos.x, S.pos.z, S.yaw), 0) + 1.1 - KEEL_Y * hull.scale;
         if (S.pos.y < floor) { S.pos.y += (floor - S.pos.y) * Math.min(1, dt * 6); S.vy = Math.max(S.vy, 0); }
         S.pos.y = Math.min(S.pos.y, 1100);
       }

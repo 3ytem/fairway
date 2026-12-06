@@ -1,0 +1,21 @@
+// The shipwright: open the book at the landing stage, buy the Heron, see her built at the berth. node tools/ships.mjs [tag]
+import puppeteer from 'puppeteer-core';
+const tag = process.argv[2] || 'a';
+const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 240000, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const p = await b.newPage(); await p.setViewport({ width: 1100, height: 680 });
+const errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 200)); });
+const W = (ms) => new Promise((r) => setTimeout(r, ms));
+const ready = async () => { await p.waitForFunction(() => document.getElementById('status')?.textContent.includes('Click'), { timeout: 240000 }); await p.evaluate(() => document.getElementById('overlay').classList.add('hidden')); };
+await p.goto('http://localhost:5173/?scale=1&hour=15&fresh', { waitUntil: 'load', timeout: 120000 });
+await p.evaluate(() => { localStorage.removeItem('fairway.hull'); localStorage.removeItem('fairway.hulls'); });
+await p.reload({ waitUntil: 'load' }); await ready();
+const toDock = () => p.evaluate(() => { const f = window.__fw, a = f.world.airship, d = a.dockTopWorld(), c = a.centerWorld(); const dx = d.x - c.x, dz = d.z - c.z, L = Math.hypot(dx, dz); f.ctl.spawn(d.x + dx / L * 5, d.z + dz / L * 5, f.world, Math.atan2(-dx, -dz)); f.cam.focus.copy(f.ctl.pos); f.cam.yaw = f.ctl.yaw + Math.PI + 0.5; f.cam.pitch = 0.18; f.cam.distT = f.cam.dist = 26; f.cam.idleT = -1e9; });
+await toDock(); await W(2500); await p.screenshot({ path: `tools/out/ships_${tag}_0.png` });
+await p.evaluate(() => { window.__fw_life.addGold(600); window.__fw_shipwright.show(); }); await W(900);
+await p.screenshot({ path: `tools/out/ships_${tag}_1.png` });
+await Promise.all([p.waitForNavigation({ waitUntil: 'load', timeout: 60000 }), p.click('#shipwright .ship[data-k="heron"]')]);
+await ready(); await toDock(); await W(3000); await p.screenshot({ path: `tools/out/ships_${tag}_2.png` });
+console.log('hull', await p.evaluate(() => localStorage.getItem('fairway.hull')));
+await p.evaluate(() => { localStorage.removeItem('fairway.hull'); localStorage.removeItem('fairway.hulls'); });
+console.log(errs.slice(0, 6).join('\n') || 'no errors');
+await b.close();

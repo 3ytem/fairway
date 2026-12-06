@@ -59,3 +59,16 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
 #title .m .n { font-size: 14px; letter-spacing: .14em; }
 #title .hint { min-height: 22px; font-size: 16px; font-style: italic; opacity: .9; text-shadow: 0 1px 8px rgba(0,0,0,.8); letter-spacing: .05em; }
 @keyframes flick { 0%, 100% { opacity: .85; } 45% { opacity: 1; } 60% { opacity: .7; } }
+
+/* the shipwright: three ships in ink on parchment */
+#shipwright { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: rgba(12, 10, 8, 0.45); z-index: 45; transition: opacity .5s; font-family: 'Iowan Old Style', Palatino, Georgia, serif; color: #efe6d2; }
+#shipwright.hidden { opacity: 0; pointer-events: none; }
+#shipwright .ships { display: flex; gap: 40px; padding: 28px 40px; background: #efe6d2; color: #3b3126; border-radius: 6px; box-shadow: 0 20px 60px rgba(0,0,0,.4); transform: rotate(-0.4deg); }
+#shipwright .ship { width: 210px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; cursor: pointer; opacity: .75; transition: opacity .3s, transform .3s; }
+#shipwright .ship:hover { opacity: 1; transform: translateY(-3px); }
+#shipwright .ship.cur { opacity: 1; }
+#shipwright svg { stroke: #3b3126; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#shipwright .n { font-size: 20px; letter-spacing: .12em; }
+#shipwright .l { font-size: 13px; font-style: italic; opacity: .8; min-height: 52px; }
+#shipwright .p { font-size: 14px; letter-spacing: .06em; color: #8e2414; }
+#shipwright .purse { font-style: italic; opacity: .8; letter-spacing: .08em; }

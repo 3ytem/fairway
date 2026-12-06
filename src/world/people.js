@@ -73,6 +73,7 @@ export function makePeople(scene, world, opts = {}) {
   if (Z.village) add(Z.village, 18, 'hearth', null, 40);
   if (Z.spawn) add(Z.spawn, 5, 'hearth', null, 30);
   if (Z.outpost) add(Z.outpost, 6, 'hearth', null, 26);
+  if (Z.berth) add(Z.berth, 3, 'hearth', null, 8);         // the shipwrights at the landing stage
   if (Z.dunes) add([Z.dunes[0] - 260, Z.dunes[1] + 120], 5, 'dune', null, 24);
   if (opts.ommoth) add([0, 6], 12, 'shell', opts.ommoth.root, 34);
   // the ground under a person (in their parent's frame for Ommoth)

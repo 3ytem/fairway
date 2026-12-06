@@ -32,6 +32,7 @@ import { Wetness } from './player/wet.js';
 import { makeOmmoth } from './world/ommoth.js';
 import { makePeople } from './world/people.js';
 import { makeMounts } from './world/mounts.js';
+import { Shipwright } from './ui/shipwright.js';
 import { showTitle } from './ui/title.js';
 import { readState } from './core/save.js';
 import { MaskCarver } from './ui/maskCarver.js';
@@ -197,6 +198,7 @@ async function start() {
   tailor.onOpen = () => document.exitPointerLock?.();
   tailor.onClose = () => { input.lock(); tailorShut = performance.now(); };
   tailor.onSew = (r) => audio.shot('cloth', { vol: 0.6, rate: r ? 1.5 : 0.9 });
+  addEventListener('keydown', (e) => { if (e.code === 'Escape' && window.__fw_shipwright?.open) window.__fw_shipwright.close(); });
   addEventListener('keydown', (e) => { if ((e.code === 'Escape' || e.code === 'KeyF') && tailor.open) { e.preventDefault(); tailor.close(); } });
   world.town = await makeTown(asset, scene, world).catch((e) => { console.warn('town', e); return null; });
   // the colossus Ommoth with Shellhold on its back (houses from the town's kit)
@@ -286,6 +288,10 @@ async function start() {
   life = new Life({ ctl, hero, world, scene, weapons, delivery, audio, fadeEl, toast: (t, s) => showToast(t, s) });
   window.__fw_life = life;
   const wetness = new Wetness(hero, world, scene); window.__fw_wet = wetness;
+  // the shipwright at the landing stage: a new hull is built overnight (the game reloads onto it)
+  const shipwright = new Shipwright(life, (H) => { life.save(); fadeEl.style.transition = 'opacity 1.5s'; fadeEl.style.opacity = '1'; showToast(`The shipwrights work through the night on your ${H.name}.`, 5); setTimeout(() => location.reload(), 2600); });
+  shipwright.onOpen = () => document.exitPointerLock?.(); shipwright.onClose = () => input.lock();
+  window.__fw_shipwright = shipwright;
   status.textContent = 'Warming up…';
   mapScroll.ensureArt();      // paint the chart now, not on the first frames of play
   await (async () => {
@@ -483,6 +489,8 @@ async function start() {
     // a horse or a sled within reach: F to buy / mount it; riding: F to get down
     const mountAt = !canDo && mode === 'walk' && ctl.grounded ? world.mounts?.near(ctl.pos) : null;
     if (mountAt) canDo = 'mount';
+    // the shipwright, at the foot of the landing stage
+    if (!canDo && mode === 'walk' && ctl.grounded && airship && !airship.onDeck(ctl.pos) && !window.__fw_shipwright?.open) { const d = airship.dockTopWorld(); if (Math.hypot(d.x - ctl.pos.x, d.z - ctl.pos.z) < 7 && ctl.pos.y < d.y - 1) canDo = 'shipwright'; }
     if (mode === 'ride') canDo = 'dismount';
     ui.prompt(canDo && mode !== 'climb' && mode !== 'ride');
     // trying on a cloak: a dip as it comes off the stand and goes round the shoulders, swapped at the bottom of it
@@ -504,6 +512,7 @@ async function start() {
       } else M.owned = true;
       if (M.owned || M.kind === 'sled') { if (weapons?.drawn) weapons.toggleDraw(); world.mounts.mount(M); mode = 'ride'; cam.distT = M.kind === 'horse' ? 6 : 4.5; audio.shot('cloth', { vol: 0.6 }); }
     }
+    else if (input.hit('KeyF') && canDo === 'shipwright') { window.__fw_shipwright.show(); }
     else if (input.hit('KeyF') && canDo === 'dismount') {
       const p = world.mounts.dismount(); mode = 'walk'; hero.drive = null; hero.handIK.L = hero.handIK.R = null;
       if (p) { ctl.spawn(p.x, p.z, env, ctl.yaw); cam.focus.copy(ctl.pos); } cam.distT = 3.6;
