@@ -114,7 +114,20 @@ for _ in range(34):    # more stacks standing out of the water between them
     px_, py_ = frng.uniform(FLOAT_BOX[0], FLOAT_BOX[2]), frng.uniform(FLOAT_BOX[1], FLOAT_BOX[3])
     if landm[int(py_), int(px_)]: continue
     stacks.append(((px_ - W / 2) * MPP, (py_ - H_ / 2) * MPP, 10 + frng.random() * 26, 60 + frng.random() * 170))
-print('floating islands:', len(floaters), 'stacks:', len(stacks))
+# the islands in the sky are twice as big as painted (and a little higher); where two would now overlap, both are
+# shrunk just enough to clear each other
+for f in floaters: f[3] = round(min(560.0, f[3] * 2.1), 1); f[1] = round(f[1] * 1.35, 1)
+floaters.sort(key=lambda f: -f[3])
+for i in range(1, len(floaters)):
+    # each smaller island is pushed out from every bigger one it would overlap
+    for _ in range(30):
+        b = floaters[i]; hit = False
+        for j in range(i):
+            a = floaters[j]
+            dx, dz = b[0] - a[0], b[2] - a[2]; d = float(np.hypot(dx, dz)) or 1.0; need = (a[3] + b[3]) * 1.08
+            if d < need: b[0] = round(a[0] + dx / d * need, 1); b[2] = round(a[2] + dz / d * need, 1); hit = True
+        if not hit: break
+print('floating islands:', len(floaters), [(round(f[0]), round(f[2]), f[3]) for f in floaters], 'stacks:', len(stacks))
 
 din = ndi.distance_transform_edt(L).astype(np.float32) * CELL          # m inland
 dout = ndi.distance_transform_edt(~L).astype(np.float32) * CELL        # m out to sea

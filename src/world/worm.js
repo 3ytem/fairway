@@ -12,8 +12,8 @@ import { wormGroundJS } from './wormGround.js';
 //
 // The head is a Blender model (blender/sandworm3.py); the body is a ringed tube drawn on the GPU along the
 // path the head has travelled (a 1 m-spaced trail in a data texture).
-const SCALE = 2.3;                                   // the head model is built for an 11 m body: this one is 25 m thick
-const BODY_L = 560, BODY_R = 11 * SCALE, TRAIL_N = 1024, HEAD_BACK = 12 * SCALE;   // body starts 12 m behind the jaw hinge
+const SCALE = 4.6;                                   // the head model is built for an 11 m body: this one is 50 m thick
+const BODY_L = 1100, BODY_R = 11 * SCALE, TRAIL_N = 2048, HEAD_BACK = 12 * SCALE;   // body starts 12 m behind the jaw hinge
 const RINGS = BODY_L, SIDES = 44;
 
 const BODY_VS = /* glsl */ `
@@ -255,17 +255,17 @@ export async function makeWorms(asset, scene, world, audio) {
     // whale, and goes back down. Dangerous only if you happen to stand where it comes up or where it goes in.
     let dir = new THREE.Vector3(Math.cos(W.heading), 0, Math.sin(W.heading));
     // pass somewhere in sight: a line 30-140 m to one side of the traveler (or, now and then, right over them)
-    const side = direct ? 0 : (Math.random() < 0.5 ? -1 : 1) * (30 + Math.random() * 110);
+    const side = direct ? 0 : (Math.random() < 0.5 ? -1 : 1) * (90 + Math.random() * 220);
     const perp = new THREE.Vector3(-dir.z, 0, dir.x);
-    const R = 230 + Math.random() * 90, H = 70 + Math.random() * 40;
-    const mid = new THREE.Vector3(px, 0, pz).addScaledVector(perp, side).addScaledVector(dir, (Math.random() - 0.5) * 60);
+    const R = 470 + Math.random() * 180, H = 150 + Math.random() * 80;
+    const mid = new THREE.Vector3(px, 0, pz).addScaledVector(perp, side).addScaledVector(dir, (Math.random() - 0.5) * 120);
     const E = mid.clone().addScaledVector(dir, -R / 2); E.y = G(E.x, E.z);
     const D = mid.clone().addScaledVector(dir, R / 2); D.y = G(D.x, D.z);
     const toP = dir.clone();
     // is the traveler under it (where it comes up, or where it goes in)?
     const dE = Math.hypot(px - E.x, pz - E.z), dD = Math.hypot(px - D.x, pz - D.z);
-    W.pos.set(E.x - dir.x * 40, E.y - 60, E.z - dir.z * 40);
-    W.breach = { t: -PRE, E, D, toP, R, H, direct: Math.min(dE, dD) < 30, dug: 0, dug2: 0, dive2: null, rise: 1.6, loom: 0.01, dive: 6.4, arc: 8.0 };
+    W.pos.set(E.x - dir.x * 80, E.y - 120, E.z - dir.z * 80);
+    W.breach = { t: -PRE, E, D, toP, R, H, direct: Math.min(dE, dD) < 60, dug: 0, dug2: 0, dive2: null, rise: 2.2, loom: 0.01, dive: 9.0, arc: 11.5 };
     W.mode = 'breach'; W.roared = false; W.burst = false; W.heading = Math.atan2(dir.z, dir.x);
   };
   // a crater's profile (metres of height to add at distance d), centre depth h, radius R, a rim of sand thrown up round it

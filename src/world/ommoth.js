@@ -7,7 +7,8 @@ import { makeSimplex } from './noise.js';
 // it. Its head rises out of the sea at the front, breathing; four great flippers row it along.
 // Built here from simple stylized shapes (flat-shaded, vertex colours), in its own frame: +z forward, y up, the
 // sea at y = 0.
-const A = 92, B = 120, HS = 40, RIM = 1.6;        // shell half-width, half-length, height over the rim, rim height
+const S = 2.6;                                     // (twice and a half the first Ommoth: an island you can get lost on)
+const A = 92 * S, B = 120 * S, HS = 40 * S * 0.8, RIM = 1.6;        // shell half-width, half-length, height over the rim, rim height
 const TAU = Math.PI * 2;
 
 export function makeOmmoth(scene, world, kit) {
@@ -25,8 +26,8 @@ export function makeOmmoth(scene, world, kit) {
   };
   // the town: a ring of houses round a little square near the top, a lantern tower at the crown
   const HOUSES = [];
-  for (let k = 0; k < 9; k++) {
-    const a = (k / 9) * TAU + 0.3, r = 30 + (k % 3) * 9;
+  for (let k = 0; k < 24; k++) {
+    const ring = k % 3, a = (k / 24) * TAU + 0.3 + ring * 0.4, r = [62, 98, 138][ring];
     const x = Math.cos(a) * r * 0.85, z = Math.sin(a) * r + 6;
     const q = (x / A) ** 2 + (z / B) ** 2;
     const y = RIM + HS * Math.pow(1 - q, 0.62) + bump(x, z) * (1 - q);
@@ -35,7 +36,7 @@ export function makeOmmoth(scene, world, kit) {
   flatAt.push({ x: 0, z: 6, y: RIM + HS - 1.5, r: 12 });
 
   // ---- shell mesh: polar grid from the crown to the rim, then a skirt of plated shell down into the water
-  const RINGS = 70, SEG = 160;
+  const RINGS = 96, SEG = 240;
   const pos = [], col = [], idx = [];
   const C = (c) => col.push(c[0], c[1], c[2]);
   const moss = [0.26, 0.44, 0.14], grass = [0.42, 0.60, 0.18], dry = [0.66, 0.60, 0.28], plate = [0.32, 0.27, 0.20], plateDk = [0.18, 0.15, 0.12], wet = [0.10, 0.12, 0.10];
@@ -60,7 +61,7 @@ export function makeOmmoth(scene, world, kit) {
         // the skirt: the shell's rim curls down past the waterline, marked with growth lines and barnacles
         const s = (t - 0.82) / 0.18;
         const r = 1 + 0.06 * Math.sin(s * Math.PI);
-        x = rx * r; z = rz * r; y = RIM - s * 14;
+        x = rx * r; z = rz * r; y = RIM - s * 14 * S;
         const lines = Math.abs(Math.sin(y * 1.2)) < 0.15;
         c = mix3(lines ? plateDk : plate, wet, THREE.MathUtils.smoothstep(y, 0.6, -1.5));
         if (n(x * 0.4, y * 0.4) > 0.55) c = [0.62, 0.60, 0.52];      // barnacles
@@ -78,11 +79,14 @@ export function makeOmmoth(scene, world, kit) {
   const shellMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
   const shell = new THREE.Mesh(g, shellMat); shell.castShadow = shell.receiveShadow = true; root.add(shell);
 
-  // ---- the body: head and neck, four flippers, a stub of tail (flat-shaded, deep sea-green with pale undersides)
+  // ---- the body: head and neck, four flippers, a stub of tail (flat-shaded, deep sea-green with pale undersides),
+  // built at the first Ommoth's size and scaled up with it
+  const bodyG = new THREE.Group(); bodyG.scale.setScalar(S); root.add(bodyG);
+  const A0 = 92, B0 = 120;
   const skin = new THREE.MeshStandardMaterial({ color: 0x3f5a4a, roughness: 0.85, flatShading: true });
   const skinPale = new THREE.MeshStandardMaterial({ color: 0x8d9a7a, roughness: 0.9, flatShading: true });
   const ell = (rx, ry, rz, mat, segs = 18) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, segs, Math.round(segs * 0.7)), mat); m.scale.set(rx, ry, rz); m.castShadow = true; return m; };
-  const neck = new THREE.Group(); neck.position.set(0, -2, B * 0.92); root.add(neck);
+  const neck = new THREE.Group(); neck.position.set(0, -2, B0 * 0.92); bodyG.add(neck);
   const neckM = ell(15, 12, 32, skin); neckM.position.set(0, 0, 18); neckM.rotation.x = -0.25; neck.add(neckM);
   const head = new THREE.Group(); head.position.set(0, 9, 46); neck.add(head);
   const skull = ell(16, 12, 20, skin); head.add(skull);
@@ -92,13 +96,13 @@ export function makeOmmoth(scene, world, kit) {
   for (const s of [-1, 1]) { const eye = ell(2.6, 2.6, 2.6, eyeM, 10); eye.position.set(s * 12.5, 3, 9); head.add(eye); const lid = ell(3.4, 1.6, 3.6, skin, 10); lid.position.set(s * 12.2, 5, 9); head.add(lid); }
   const flippers = [];
   for (const [fx, fz, L, back] of [[1, 0.45, 74, false], [-1, 0.45, 74, false], [1, -0.62, 44, true], [-1, -0.62, 44, true]]) {
-    const pivot = new THREE.Group(); pivot.position.set(fx * A * 0.82, -6, fz * B); root.add(pivot);
+    const pivot = new THREE.Group(); pivot.position.set(fx * A0 * 0.82, -6, fz * B0); bodyG.add(pivot);
     const f = ell(L * 0.5, 3.2, L * 0.17, skin, 14); f.position.set(fx * L * 0.45, 0, -L * 0.08); f.rotation.y = fx * (back ? 0.55 : 0.25); pivot.add(f);
     const under = ell(L * 0.48, 2.2, L * 0.15, skinPale, 14); under.position.set(fx * L * 0.45, -1.4, -L * 0.08); under.rotation.y = f.rotation.y; pivot.add(under);
     flippers.push({ pivot, side: fx, back, ph: back ? Math.PI * 0.6 : 0 });
   }
-  const tail = new THREE.Mesh(new THREE.ConeGeometry(9, 30, 10), skin); tail.rotation.x = -Math.PI / 2; tail.position.set(0, -4, -B * 1.02); root.add(tail);
-  const belly = ell(A * 0.98, 14, B * 0.98, skinPale, 28); belly.position.y = -14; root.add(belly);
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(9, 30, 10), skin); tail.rotation.x = -Math.PI / 2; tail.position.set(0, -4, -B0 * 1.02); bodyG.add(tail);
+  const belly = ell(A0 * 0.98, 14, B0 * 0.98, skinPale, 28); belly.position.y = -14; bodyG.add(belly);
 
   // ---- Shellhold: houses from the town kit, a lantern tower at the crown, trees on the shell
   const houses = [];
@@ -119,8 +123,8 @@ export function makeOmmoth(scene, world, kit) {
   // trees on the shell: the generated trees (models/gen, instanced, two draws) when they exist, else simple ones
   const SC = world.scatter, gen = SC?.has('broadleaf') || SC?.has('pine');
   const treeList = { broadleaf: [], pine: [] };
-  for (let k = 0; k < 46; k++) {
-    const a = k * 2.39996, r = 20 + ((k * 37) % 55);
+  for (let k = 0; k < 150; k++) {
+    const a = k * 2.39996, r = 30 + ((k * 37) % 190);
     const x = Math.cos(a) * r * 0.85, z = Math.sin(a) * r * 1.05; const y = top(x, z); if (y === null) continue;
     if (houses.some((h) => Math.hypot(h.x - x, h.z - z) < h.r + 4)) continue;
     if (gen) {
@@ -138,12 +142,12 @@ export function makeOmmoth(scene, world, kit) {
   scene.add(root);
 
   // ---- its swim: a slow loop round the whole archipelago, always well out from every shore
-  const SPEED = 5.5;                     // metres per second
+  const SPEED = 8;                     // metres per second
   const NR = 72, ring = [];
   for (let k = 0; k < NR; k++) {
     const a = (k / NR) * TAU; let last = 0;
     for (let r = 0; r < 3400; r += 20) if (world.D.h(Math.cos(a) * r, Math.sin(a) * r) > -2) last = r;
-    ring.push(last + 300);
+    ring.push(last + 300 + B);
   }
   for (let it = 0; it < 3; it++) for (let k = 0; k < NR; k++) ring[k] = Math.max(ring[k], (ring[(k + NR - 1) % NR] + ring[k] * 2 + ring[(k + 1) % NR]) / 4);
   const radius = (a) => { const f = ((a / TAU) % 1 + 1) % 1 * NR, k = Math.floor(f), u = f - k, r0 = ring[k % NR], r1 = ring[(k + 1) % NR]; return r0 + (r1 - r0) * (u * u * (3 - 2 * u)); };
