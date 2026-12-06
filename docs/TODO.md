@@ -5,23 +5,23 @@ Rule from the user: stay on the environment + character until they say it's good
 ## Latest requests (2026-12-05) — the big list (work through, check in game, keep going until it is AAA)
 World is SEA + islands; ONE region is floating islands with crazy cliffs.
 - [x] Staff (cane) planted in FRONT of him, not at his side
-- [ ] Everything way better and stylized (global art pass)
+- [ ] Everything way better and stylized (global art pass): rocks/stones as stylized models, trees in the forest, sky/fog grade, the house kit
 - [x] Mountains way better
-- [ ] Houses + interiors way better; settlements differ by region; the city is bad -> redo
-- [ ] Parcels (packages) better
+- [~] Settlements by region done; Vaelhaven relaid (streets, house rows on the hills, wall ring). Still: the square's cobble texture reads dark, street ribbons faint from above, house kit + interiors themselves need a rework, a harbour quay
+- [x] Parcels (packages) better
 - [x] Other people, hidden creatively (silhouettes, masks, behind screens, shadows...)
-- [ ] UI very simple and creative
-- [ ] Fingers (finger bones, grips)
+- [~] UI: title lanterns, health crescent, purse line, shipwright book done; still: pass over every remaining panel (tailor, counter, spellbook, mask carver) to the same ink-on-parchment minimalism
+- [x] Fingers (finger bones, grips)
 - [x] Saves + difficulty selection: baby (die -> come back), normal (die -> recover your stuff manually, keep gold + gems), harder modes harsher; game very hard
-- [ ] Buy bigger, more spruced, diverse ships
+- [x] Buy bigger, more spruced, diverse ships
 - [x] Map WAY better and cooler; remove pins; cloud over unexplored places
 - [x] Colossi: the sandworm is one; worm less buggy (falling through the floor), it must NOT rear up and look at you (you are insignificant: it just arches)
 - [x] Turtle colossus with a cool name, settlements on its back
 - [x] Scorpion models way better; desert = most dangerous region
 - [x] Grass way more stylized; snow better; snow you push aside as you move; softer sand in some dune regions (same system)
-- [ ] Transport: horses, sleds, sandworms at high level
+- [~] Transport: horses and sleds done; riding the sandworm at high renown still to do
 - [x] Regions and islands way bigger
-- [ ] Character interacts with water
+- [x] Character interacts with water
 - [x] Lore (docs/LORE.md) + in the debug panel
 - [x] Swords way better and more realistic
 

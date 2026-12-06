@@ -144,44 +144,100 @@ export async function makeTown(asset, scene, world) {
   // ---- the layout. Every building is drawn instanced (one draw per part per kind), so a walled town of
   // sixty houses costs little more than one; yaw 0 = the front (and door) faces +z
   const things = [];
-  const place = (name, x, z, yaw, y) => {
+  const place = (name, x, z, yaw, y, sc = 1) => {
     const S = H[name]; if (!S || !src[name]) return null;
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(sc, 1, sc));
     const t = { name, x, y, z, yaw, S, m, cos: Math.cos(yaw), sin: Math.sin(yaw), open: 0, want: 0 };
     things.push(t); return t;
   };
   const Z = world.meta.zones || {};
   const [cx, cz] = Z.village || [130, 190];
-  const RW = 62;                       // the wall's ring
-  const y0 = meanGround(cx, cz, 30, 30);
-  level(cx - 8, cz, 0, 60, 40, y0, 14);
+  // ---- Vaelhaven: a square in the middle; five winding cobbled streets out from it, lined both sides with houses
+  // facing the street, each house on its own levelled ground (the town follows the hills); a ring of walls with
+  // towers and a gate where the main street leaves; the outpost's few houses on their own
+  const TAU = Math.PI * 2, PI = Math.PI;
+  let rs = 1234; const rnd = () => { rs = (rs * 16807) % 2147483647; return rs / 2147483647; };
+  const RW = 150, SQ = 19;
   const W = (S) => (H[S]?.half[0] || 3.1);
-  // a row of houses side by side along +x (fronts facing +z if yaw 0, -z if yaw PI), or along +z (yaw -PI/2 faces -x, PI/2 faces +x)
-  const rowX = (names, x0, zc, yaw) => { let x = x0; for (const nm of names) { const w = W(nm); place(nm, cx + x + w, cz + zc, yaw, y0); x += 2 * w + 0.15; } };
-  const rowZ = (names, xc, z0, yaw) => { let z = z0; for (const nm of names) { const w = W(nm); place(nm, cx + xc, cz + z + w, yaw, y0); z += 2 * w + 0.15; } };
-  const PI = Math.PI;
-  place('Town_Paving', cx, cz, 0, y0);
-  // round the square
-  rowX(['Town_Turret', 'Town_House', 'Town_Tavern', 'Town_House_B'], -17.1, -19.1, 0);
-  rowX(['Town_House3', 'Town_House_C', 'Town_House_B', 'Town_House'], -17.4, 19.1, PI);
-  rowZ(['Town_House', 'Town_House_C'], 22.1, -12.6, -PI / 2);
-  rowZ(['Town_House_B', 'Town_House3'], 22.1, 3.0, -PI / 2);
-  // the rest of the kit, set out to look at and try (the real town gets put together on the real map):
-  // the new house kinds on the west side of the square, the clock tower, and a stretch of the wall with the
-  // gatehouse and two towers standing in the field to the west
-  place('Town_Clock', cx - 24.5, cz - 10.4, 0, y0);
-  rowX(['Town_Bakery', 'Town_House3_B'], -40.0, -11.1, 0);
-  rowX(['Town_House3', 'Town_Tavern'], -40.0, 11.1, PI);
-  place('Town_Fountain', cx, cz, 0, y0); place('Town_Well', cx - 12, cz + 8, 0.3, y0);
+  const G = (x, z) => world.groundHeight(x, z);
+  const slope = (x, z) => { const e = 2; return Math.hypot(G(x + e, z) - G(x - e, z), G(x, z + e) - G(x, z - e)) / (2 * e); };
+  const occupied = [];
+  const free = (x, z, r) => G(x, z) > 1.7 && slope(x, z) < 0.42 && occupied.every((o) => Math.hypot(o.x - x, o.z - z) > o.r + r);
+  const y0 = meanGround(cx, cz, SQ, SQ);
+  level(cx, cz, 0, SQ, SQ, y0, 10);
+  occupied.push({ x: cx, z: cz, r: SQ + 2 });
+  place('Town_Paving', cx, cz, 0, y0, (SQ + 2) / 60);
+  // warm sandstone cobbles (the kit's grey ones read cold and wet)
+  src['Town_Paving']?.traverse((c) => { if (c.isMesh) for (const m of [].concat(c.material)) { m.color?.set(0xe2cfa8); if ('roughness' in m) m.roughness = 0.95; } });
+  // the square's furniture
+  place('Town_Fountain', cx, cz, 0, y0); place('Town_Well', cx - 10, cz + 7, 0.3, y0);
   for (const [dx, dz, yaw, nm] of [[-6, -8.5, 0, 'Town_Stall'], [6, -8.5, 0, 'Town_Stall_G'], [-6, 9, PI, 'Town_Stall_G'], [8, 9, PI, 'Town_Stall']]) place(nm, cx + dx, cz + dz, yaw, y0);
-  place('Town_Cart', cx - 30, cz + 4.5, 0.2, y0);
-  for (const [dx, dz] of [[-16, -13], [16, -13], [-16, 13], [16, 13]]) place('Town_LampPost', cx + dx, cz + dz, dz < 0 ? 0 : PI, y0);
-  {
-    const wx = cx - RW;
-    place('Town_Gate', wx, cz, PI / 2, y0);
-    for (const dz of [-13.3, 13.3, -25.9, 25.9]) place('Town_WallSeg', wx, cz + dz, PI / 2, y0);
-    for (const dz of [-7.6, 7.6, -32.4, 32.4]) place('Town_WallTower', wx, cz + dz, 0, y0);
+  for (const [dx, dz] of [[-14, -12], [14, -12], [-14, 12], [14, 12]]) place('Town_LampPost', cx + dx, cz + dz, dz < 0 ? 0 : PI, y0);
+  // the streets: from the square's edge, wandering outward until the ground drops to the sea or the wall
+  const streets = [];
+  const a0 = rnd() * TAU;
+  for (let k = 0; k < 5; k++) {
+    let a = a0 + (k * TAU) / 5 + (rnd() - 0.5) * 0.4;
+    let x = cx + Math.cos(a) * (SQ + 1), z = cz + Math.sin(a) * (SQ + 1);
+    const pts = [[x, z]];
+    for (let st = 0; st < 18; st++) {
+      a += (rnd() - 0.5) * 0.3;
+      const nx = x + Math.cos(a) * 8, nz = z + Math.sin(a) * 8;
+      if (G(nx, nz) < 1.9 || slope(nx, nz) > 0.4 || Math.hypot(nx - cx, nz - cz) > RW - 14) break;
+      x = nx; z = nz; pts.push([x, z]);
+    }
+    if (pts.length > 2) streets.push(pts);
   }
+  // the buildings round the square: the tavern, the bakery, the turret, the clock tower, facing in
+  const round = ['Town_Tavern', 'Town_Bakery', 'Town_Turret', 'Town_Clock', 'Town_House3_B', 'Town_House_C'];
+  round.forEach((nm, i) => {
+    const a = a0 + TAU / 10 + (i * TAU) / round.length, d = SQ + 2 + (H[nm]?.half[1] || 4);
+    const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+    if (!free(x, z, 4)) return;
+    const yaw = Math.atan2(cx - x, cz - z), y = meanGround(x, z, W(nm), 4);
+    level(x, z, yaw, W(nm) + 0.6, (H[nm]?.half[1] || 4) + 0.6, y, 3); place(nm, x, z, yaw, y); occupied.push({ x, z, r: 5 });
+  });
+  // houses along both sides of every street, fronts to the street
+  const KINDS = ['Town_House', 'Town_House_B', 'Town_House_C', 'Town_House3', 'Town_House3_B', 'Town_House', 'Town_Bakery', 'Town_House_B'];
+  const along = (pts) => {           // resampled every 1 m: [x, z, tx, tz]
+    const out = [];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [x0, z0] = pts[i], [x1, z1] = pts[i + 1], L = Math.hypot(x1 - x0, z1 - z0);
+      for (let d = 0; d < L; d += 1) out.push([x0 + (x1 - x0) * d / L, z0 + (z1 - z0) * d / L, (x1 - x0) / L, (z1 - z0) / L]);
+    }
+    return out;
+  };
+  for (const pts of streets) {
+    const P = along(pts);
+    for (const side of [-1, 1]) {
+      let d = 3 + rnd() * 3;
+      while (d < P.length - 4) {
+        const nm = KINDS[Math.floor(rnd() * KINDS.length)], w = W(nm), hz = H[nm]?.half[1] || 4.1;
+        const [px, pz, tx, tz] = P[Math.min(P.length - 1, Math.floor(d + w))];
+        const nx = -tz * side, nz = tx * side, off = 3.4 + hz;
+        const x = px + nx * off, z = pz + nz * off;
+        if (free(x, z, Math.max(w, hz) * 0.85)) {
+          const yaw = Math.atan2(-nx, -nz), y = meanGround(x, z, w, hz);
+          level(x, z, yaw, w + 0.5, hz + 0.5, y, 3); place(nm, x, z, yaw, y); occupied.push({ x, z, r: Math.max(w, hz) * 0.85 });
+          if (rnd() < 0.15) { const lx = px + nx * 3.1, lz = pz + nz * 3.1; place('Town_LampPost', lx, lz, Math.atan2(-nx, -nz), G(lx, lz)); }
+        }
+        d += 2 * w + 0.4 + rnd() * 1.6;
+      }
+    }
+  }
+  // the wall: a ring of segments and towers on the hills round the town, the gate where the first street leaves
+  const gateA = streets.length ? Math.atan2(streets[0][streets[0].length - 1][1] - cz, streets[0][streets[0].length - 1][0] - cx) : 0;
+  const segA = (2 * 6.3) / RW;
+  let k = 0;
+  for (let a = 0; a < TAU - segA * 0.5; a += segA, k++) {
+    const x = cx + Math.cos(a) * RW, z = cz + Math.sin(a) * RW;
+    if (G(x, z) < 1.2) continue;                       // the sea is the wall on that side
+    const dg = Math.abs(Math.atan2(Math.sin(a - gateA), Math.cos(a - gateA)));
+    const yaw = -a + PI / 2, y = G(x, z);
+    if (dg < segA * 0.6) { place('Town_Gate', x, z, yaw, y); continue; }
+    place(k % 4 === 0 ? 'Town_WallTower' : 'Town_WallSeg', x, z, k % 4 === 0 ? 0 : yaw, y);
+  }
+  place('Town_Cart', cx + Math.cos(gateA) * (RW - 18), cz + Math.sin(gateA) * (RW - 18), gateA, G(cx + Math.cos(gateA) * (RW - 18), cz + Math.sin(gateA) * (RW - 18)));
   // the desert outpost: two houses and a well, each on its own levelled ground
   const o = Z.outpost || [160, -170];
   for (const [nm, dx, dz, yaw, hx, hz] of [['Town_House_B', 0, 0, 0.4, 3.1, 4.1], ['Town_House', 12, 7, -0.9, 3.1, 4.1], ['Town_Well', 5, 4, 0, 1.2, 1.2]]) {
@@ -189,16 +245,28 @@ export async function makeTown(asset, scene, world) {
     level(o[0] + dx, o[1] + dz, yaw, hx + 0.8, hz + 0.8, y);
     place(nm, o[0] + dx, o[1] + dz, yaw, y);
   }
-  // the gate road out across the fields
-  level(cx - RW - 20, cz, 0, 22, 4, y0, 8);
   D.refresh({ height: true, mask: false });
-  // no grass inside the walls, on the road, or under the outpost's houses
+  // the streets themselves: cobbled ribbons laid over the ground
+  {
+    const cob = src['Town_Paving'] ? (() => { let m = null; src['Town_Paving'].traverse((c) => { if (c.isMesh && !m) m = c.material; }); return m; })() : null;
+    const smat = new THREE.MeshStandardMaterial({ map: cob?.map || null, color: 0xe2cfa8, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2 });
+    for (const pts of streets) {
+      const P = along([[cx + (pts[0][0] - cx) * 0.6, cz + (pts[0][1] - cz) * 0.6], ...pts]), pos = [], uv = [], idx = [];
+      P.forEach(([x, z, tx, tz], i) => {
+        for (const s of [-1, 1]) { const px = x - tz * s * 3.0, pz = z + tx * s * 3.0; pos.push(px, G(px, pz) + 0.05, pz); uv.push(s * 1.5, i * 0.5); }
+        if (i) { const b = (i - 1) * 2; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
+      });
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, smat); m.receiveShadow = true; group.add(m);
+    }
+  }
+  // no grass on the square, the streets, under the houses and the wall
+  const streetPts = streets.flatMap((pts) => along(pts));
   D.blockGrass = (x, z) => {
-    const dx = x - cx, dz = z - cz;
-    if (dx * dx + dz * dz < 60.5 * 60.5) return true;
-    if (Math.abs(dx + RW) < 8 && Math.abs(dz) < 36) return true;       // the wall stretch
-    if (dx < -RW && dx > -RW - 42 && Math.abs(dz) < 3.5) return true;
-    if (Math.abs(x - o[0]) > 40 || Math.abs(z - o[1]) > 40) return false;   // (only the outpost's houses are left to check)
+    const dx = x - cx, dz = z - cz, r = Math.hypot(dx, dz);
+    if (r < SQ + 3) return true;
+    if (Math.abs(r - RW) < 5) return true;
+    if (r < RW + 10) for (const [px, pz] of streetPts) if (Math.abs(px - x) < 3.6 && Math.abs(pz - z) < 3.6) return true;
     for (const t of things) {
       if (t.S.flat || Math.abs(x - t.x) > 9 || Math.abs(z - t.z) > 9) continue;
       const ex = x - t.x, ez = z - t.z;
@@ -226,7 +294,7 @@ export async function makeTown(asset, scene, world) {
   // the buildings do not move: everything but the windows (whose shader works in each house's own frame) is
   // baked into one mesh per material for each cluster (the town, the outpost) - a few dozen draws in all
   const merged = new Map();     // cluster:material -> geometries
-  const clusterOf = (t) => (Math.hypot(t.x - cx, t.z - cz) < 150 ? 'town' : 'outpost');
+  const clusterOf = (t) => (Math.hypot(t.x - cx, t.z - cz) < 175 ? 'town' : 'outpost');
   const winKinds = new Map();
   for (const [name, list] of kinds) {
     src[name].traverse((c) => {
@@ -431,7 +499,7 @@ export async function makeTown(asset, scene, world) {
     floorAt(x, z, py) {
       if (room && inRoom(room, x, z, py ?? room.y)) return room.y;
       const dx = x - cx, dz = z - cz;
-      if (dx * dx + dz * dz < 60 * 60 && (py ?? y0) < y0 + 3) return y0 + 0.06;
+      if (dx * dx + dz * dz < (SQ + 2) * (SQ + 2) && (py ?? y0) < y0 + 3) return y0 + 0.06;
       return null;
     },
     collide(pos, r) {
