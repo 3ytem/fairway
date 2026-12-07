@@ -154,7 +154,7 @@ export async function makeScatter(asset, scene, world, opts = {}) {
     const T = manifest[KINDS.stack.file], w = Math.max(T.size[0], T.size[1]);
     for (const [x, z, r, h] of world.meta.stacks) {
       const base = Math.min(D.h(x + r * 1.6, z), D.h(x, z + r * 1.6), -6) - 4;
-      put('stack', x, z, 1, { y: base, s: (2 * r * 1.12) / w, sy: (D.h(x, z) - 0.4 - base) / T.height });
+      put('stack', x, z, 1, { y: base, s: (2 * r * 1.6) / w, sy: (D.h(x, z) - 0.4 - base) / T.height });   // (1.6: the model's body is slimmer than its box)
       count++;
     }
   }

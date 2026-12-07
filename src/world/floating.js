@@ -21,13 +21,16 @@ function islandShape(spec) {
     h -= r * 0.05 * smoothstep(0.86, 1.0, q);     // rounded lip
     return h;
   };
-  const depth = r * (1.25 + 0.7 * rnd());
+  // (deep, but the tip - with its dripping spires, up to ~1.7x the depth - stays 40 m over the sea)
+  const depth = Math.min(r * (1.25 + 0.7 * rnd()), Math.max(20, (cy - 0.06 * r - 40) / 1.7));
   return { cx, cy, cz, r, seed, n, F, rnd, rim, top, depth };
 }
 
 function buildIsland(S) {
   const { r, n, F, rim, top, depth } = S;
-  const SEG = Math.max(48, Math.min(120, Math.round(r * 0.6))), RT = 16, RB = 26;
+  // (rings and segments grow with the island: the big ones were a few coarse facets, and the walkable heights - the
+  // exact top() with its 9 m bumps - parted from the mesh: walls in the ground, trees in the air, shadow streaks)
+  const SEG = Math.max(48, Math.min(256, Math.round(r * 0.8))), RT = Math.max(16, Math.round(r / 5)), RB = Math.max(26, Math.round(r / 9));
   const pos = [], col = [], idx = [];
   const C = (a, b, c) => col.push(a, b, c);
   const ringStart = [];
@@ -66,7 +69,9 @@ function buildIsland(S) {
   pos.push(0, -0.06 * r - depth * 1.15, 0); C(0.24, 0.2, 0.17);
   for (let j = 0; j < ringStart.length - 1; j++) for (let i = 0; i < SEG; i++) {
     const a = ringStart[j] + i, b = ringStart[j] + (i + 1) % SEG, c = ringStart[j + 1] + i, d = ringStart[j + 1] + (i + 1) % SEG;
-    if (j < RT) idx.push(a, c, b, b, c, d); else idx.push(a, c, b, b, c, d);
+    // (the top rings wind the other way round from the underside: they face up - they were facing down, so from
+    // on top you saw through the ground into the island's underside)
+    if (j < RT) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d);
   }
   const last = ringStart[ringStart.length - 1];
   for (let i = 0; i < SEG; i++) idx.push(last + i, tip, last + (i + 1) % SEG);
@@ -75,6 +80,8 @@ function buildIsland(S) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
+  // the centre: every vertex of the first ring is the same point, their normals all different (a star of shading)
+  { const nA = g.attributes.normal; for (let i = 0; i < SEG; i++) nA.setXYZ(i, 0, 1, 0); }
   return g;
 }
 

@@ -39,6 +39,8 @@ python3 tools/build_creatures.py   # creature sounds
 
 ## Changelog
 
+- 2026-12-07 — **Sky islands fixed, a new debug panel.**
+  - **The islands in the sky render properly**: their tops were wound facing down, so standing on one you saw through the ground into its underside (it was always so; doubling them made it obvious). The tops now face up, the mesh grows with the island (the big ones were a few coarse facets that parted from the walkable heights: walls in the ground, trees in the air), no star of shading at the centre, and the undersides stop 40 m over the sea instead of plunging into it. The Drift's pillars are fully dressed in the sea-stack model.
 - 2026-12-06 (late) — **The glider, the dash, and the overhaul goes on.**
   - **The Wind rune lets you glide on your cloak**: tap jump in the air and you throw your arms wide, the cloak's side panels spreading into wings and its back streaming behind (its spring bones); tap again to fold it. You lie forward on the air and fly: steer with the camera (A/D bank harder), W dives (height into speed, up to 30 m/s), S flares (speed into height; overdo it and you stall). Energy is kept, air rises over slopes ahead of you (ridge lift) and in warm columns over open ground by day (thermals), streaks run off the wingtips at speed, the view widens with speed. (`src/player/glider.js`, `controller.js glide()`, `world.thermal`; test `tools/glide.mjs`.)
   - **The dash (Q)**: a burst of wind the way you are going, on the ground or in the air (a boost when gliding), with a ring and streaks and a kick of the view.
