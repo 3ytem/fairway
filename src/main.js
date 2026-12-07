@@ -599,7 +599,7 @@ async function start() {
     // the shipwright, at the foot of the landing stage
     if (!canDo && mode === 'walk' && ctl.grounded && airship && !airship.onDeck(ctl.pos) && !window.__fw_shipwright?.open) { const d = airship.dockTopWorld(); if (Math.hypot(d.x - ctl.pos.x, d.z - ctl.pos.z) < 7 && ctl.pos.y < d.y - 1) canDo = 'shipwright'; }
     if (mode === 'ride') canDo = 'dismount';
-    ui.prompt(canDo && mode !== 'climb' && mode !== 'ride');
+    ui.prompt(canDo && mode !== 'climb' && mode !== 'ride' ? canDo : false);
     // trying on a cloak: a dip as it comes off the stand and goes round the shoulders, swapped at the bottom of it
     if (input.hit('KeyF') && canDo === 'dye') { hero.playOne('land', 0.5, 0.7); audio.shot('splash', { vol: 0.25, rate: 1.4 }); const dn = stand.name; setTimeout(() => { if (PALETTE[dn] && hero.wardrobe?.style[hero.cloak]) hero.wardrobe.set(hero.cloak, 'color', dn); else hero.setDye(dn); }, 300); }
     else if (input.hit('KeyF') && canDo === 'cloak') { hero.playOne('land', 0.7, 0.9); audio.shot('cloth', { vol: 0.7 }); const nm = stand.name; setTimeout(() => hero.setCloak(nm), 260); }

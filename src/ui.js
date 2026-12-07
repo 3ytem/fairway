@@ -6,6 +6,9 @@ const ICONS = {
   world: '<path d="M4 26c5-6 9-6 14 0s9 6 14 0 7-5 8-4"/><path d="M4 34c5-6 9-6 14 0s9 6 14 0 7-5 8-4"/><path d="M14 12l4-6 4 6"/><path d="M24 14l3-4 3 4"/>',
   detail: '<circle cx="21" cy="21" r="7"/><path d="M21 4v5M21 33v5M4 21h5M33 21h5M9 9l3.5 3.5M29.5 29.5L33 33M9 33l3.5-3.5M29.5 12.5L33 9"/>',
 };
+const PROMPT_WORDS = { enter: 'Go in', exit: 'Go out', mount: 'Ride', dismount: 'Get down', weapon: 'Take', cloak: 'Try on', dye: 'Dye',
+  tailor: 'Tailor', shipwright: 'Shipwright', helm: 'Steer', leaveHelm: 'Let go', climbUp: 'Climb', climbDown: 'Climb down',
+  parcel_take: 'Take parcel', parcel_give: 'Deliver', parcel_pickup: 'Pick up', parcel_counter: 'Counter' };
 export function loadSettings() {
   try { return { music: 3, world: 4, detail: 3, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { music: 3, world: 4, detail: 3 }; }
 }
@@ -32,7 +35,8 @@ export class UI {
     this.whisperEl = document.getElementById('whisper');
     this.promptEl = document.createElement('div');
     this.promptEl.style.cssText = 'position:fixed;left:50%;top:62%;transform:translateX(-50%);opacity:0;transition:opacity .5s;pointer-events:none';
-    this.promptEl.innerHTML = '<svg viewBox="0 0 40 40" width="40" height="40" style="stroke:#f3ead6;fill:rgba(20,20,20,0.15);stroke-width:2;filter:drop-shadow(0 1px 5px rgba(0,0,0,.5))"><rect x="5" y="5" width="30" height="30" rx="6"/><path d="M16 27V13h9M16 20h7" fill="none"/></svg>';
+    this.promptEl.innerHTML = '<svg viewBox="0 0 40 40" width="40" height="40" style="stroke:#f3ead6;fill:rgba(20,20,20,0.15);stroke-width:2;filter:drop-shadow(0 1px 5px rgba(0,0,0,.5))"><rect x="5" y="5" width="30" height="30" rx="6"/><path d="M16 27V13h9M16 20h7" fill="none"/></svg><span class="pw" style="display:block;text-align:center;margin-top:4px;font:500 13px/1 Georgia,serif;letter-spacing:.12em;text-transform:uppercase;color:#f3ead6;text-shadow:0 1px 5px rgba(0,0,0,.7);white-space:nowrap"></span>';
+    this.promptWord = this.promptEl.querySelector('.pw');
     document.body.appendChild(this.promptEl);
   }
   render() {
@@ -43,7 +47,12 @@ export class UI {
   }
   save() { localStorage.setItem(KEY, JSON.stringify(this.s)); }
   showPause(on) { this.pause.classList.toggle('hidden', !on); }
-  prompt(on) { if (on !== this._pr) { this._pr = on; this.promptEl.style.opacity = on ? '0.8' : '0'; } }
+  // what F would do, as one quiet word under the key (on: an action name from main.js, or false)
+  prompt(on) {
+    if (on === this._pr) return; this._pr = on;
+    this.promptEl.style.opacity = on ? '0.85' : '0';
+    if (on) this.promptWord.textContent = PROMPT_WORDS[on] ?? '';
+  }
   // whisper: 'move' (WASD keys) or 'look' (mouse)
   whisper(kind) {
     const svg = kind === 'move'

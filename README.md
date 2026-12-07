@@ -43,6 +43,7 @@ python3 tools/build_creatures.py   # creature sounds
   - **Hoarfast's longhouses** are generated now (timber gable fronts with carved masks over an arched door, dry-stone walls, a snowed turf roof) instead of green prisms.
   - **The title**: the logo up top, the three journeys low over a dark gradient, larger and brighter, the traveler standing to one side instead of behind the middle lantern.
   - **The Veiled** each wear their own tint, so a crowd is not one colour.
+  - **The F prompt says what it will do** (Go in, Ride, Take, Try on, Deliver, Steer…) in one quiet word under the key.
   - Hooks for the next generated pieces: waystones, sleds, the Drift's huts (dome huts), Ommoth's crown (the bell tower), tents in the whale's camp, and furniture for the house interiors (`blender/town.py` leaves a built piece out where a generated one exists and writes a slot to `town.json`).
 - 2026-12-07 — **Sky islands fixed, a new debug panel.**
   - **The islands in the sky render properly**: their tops were wound facing down, so standing on one you saw through the ground into its underside (it was always so; doubling them made it obvious). The tops now face up, the mesh grows with the island (the big ones were a few coarse facets that parted from the walkable heights: walls in the ground, trees in the air), no star of shading at the centre, and the undersides stop 40 m over the sea instead of plunging into it. The Drift's pillars are fully dressed in the sea-stack model.
