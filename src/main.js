@@ -798,6 +798,8 @@ async function start() {
       if (hold && !cam.holdDist) { cam.holdDist = cam.distT; cam.distT = Math.min(cam.distT, 2.3); }
       else if (!hold && cam.holdDist) { cam.distT = cam.holdDist; cam.holdDist = 0; }
     }
+    // on the title the view slides so the traveler stands in the right third and the lanterns have the middle
+    if (!started) cam.shoulderT = -2.6; else if (cam.shoulderT < 0) cam.shoulderT = 0;
     cam.update(dt, mapScroll?.busy || tailor?.open ? stillInput : input, ctl, env);
     world.interact.update(dt, ctl.pos);
     sandKick.update(dt, (x, z) => world.groundHeight(x, z));

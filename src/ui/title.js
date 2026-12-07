@@ -9,7 +9,8 @@ const ICON = {
   mask: '<path d="M10 14q14-8 28 0q0 18-14 24Q10 32 10 14z"/><path d="M16 20q3-2 6 0M26 20q3-2 6 0M24 26v6"/>',
   candle: '<path d="M19 20h10v18H19zM16 38h16"/><path class="flame" d="M24 8q5 6 0 10q-5-4 0-10z"/>',
 };
-const svg = (k, cls = '') => `<svg class="${cls}" viewBox="0 0 48 48" width="48" height="48">${ICON[k]}</svg>`;
+// (the lantern is drawn in the middle third of its box: its own tighter frame so it fills the space it is given)
+const svg = (k, cls = '') => `<svg class="${cls}" viewBox="${k === 'lantern' ? '11 3 26 40' : '0 0 48 48'}" width="48" height="48">${ICON[k]}</svg>`;
 const fmtTime = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}h ${m}m` : `${m}m`; };
 
 export function showTitle(overlay, onBegin) {
