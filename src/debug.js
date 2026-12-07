@@ -73,6 +73,8 @@ export function createDebug(ctx) {
   const chips = mk('div', 'chips', hd);
   const chip = (k) => mk('span', 'chip', chips, k);
   const cMs = chip('ms'), cCalls = chip('calls'), cTris = chip('tris'), cScale = chip('scale'), cTime = chip('time');
+  const cWarn = chip('problems'); cWarn.style.cursor = 'pointer'; cWarn.title = 'warnings and errors so far (click)';
+  const warnOut = mk('pre', 'hidden', hd, ''); cWarn.onclick = () => warnOut.classList.toggle('hidden');
   const whereEl = mk('div', 'where', hd);
   const search = mk('input', 'search', el); search.placeholder = 'Search controls…  (worm, whale, glide, night, trees…)';
   const tabsEl = mk('div', 'tabs', el);
@@ -335,6 +337,8 @@ export function createDebug(ctx) {
     cMs.textContent = `${ms.toFixed(1)} ms`; cCalls.textContent = `${info.calls} calls`; cTris.textContent = `${(info.triangles / 1e6).toFixed(2)}M tris`;
     grade(cCalls, info.calls, BUDGET.calls); grade(cTris, info.triangles, BUDGET.tris);
     cScale.textContent = `scale ${Math.round(post.scale * 100)}%`; cTime.textContent = dn ? dn.label : '';
+    const wl = window.__fwWarn || []; cWarn.textContent = wl.length ? `${wl.length} problems` : 'no problems'; grade(cWarn, wl.length, 0);
+    if (!warnOut.classList.contains('hidden')) warnOut.textContent = wl.slice(-12).join('\n');
     const p = ctl.pos, w = Object.entries(hero.w).filter(([, v]) => v > 0.05).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(' ');
     const doing = ctl.gliding ? `gliding ${ctl.glideV?.toFixed(1)} m/s` : ctl.swimming ? 'swimming' : !ctl.grounded ? 'in the air' : ctl.speed > 0.2 ? `moving ${ctl.speed.toFixed(1)} m/s` : 'standing';
     whereEl.textContent = `${p.x.toFixed(0)}, ${p.y.toFixed(1)}, ${p.z.toFixed(0)} · ${world.surfaceAt(p.x, p.z)} · ${doing}${window.__fwHooks?.inStomach ? ' · in the whale' : ''}\nanim ${w}${hero.one ? ' + ' + hero.one.name : ''}`;

@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+// every warning is kept (a part of the world failing to build used to pass unseen): the debug panel shows them
+window.__fwWarn = [];
+{ const ow = console.warn.bind(console); console.warn = (...a) => { window.__fwWarn.push(a.map((x) => (x instanceof Error ? x.message + ' ' + (x.stack || '').split('\n')[1] : String(x))).join(' ').slice(0, 400)); ow(...a); }; }
+addEventListener('error', (e) => window.__fwWarn.push('error: ' + e.message));
 import { Input } from './core/input.js';
 import { OrbitCam } from './player/camera.js';
 import { Controller } from './player/controller.js';

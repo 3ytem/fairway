@@ -119,7 +119,7 @@ export function makeSettlements(scene, world, gen = {}) {
   // ---- Dusk-of-Sails: tents and domed huts round a mast of sails, at the edge of the wastes
   if (Z.desert) {
     const c = flatNear(Z.desert[0] - 240, Z.desert[1] + 140, 200) || Z.desert;
-    build('Dusk-of-Sails', c, (geos, glow, solids) => {
+    build('Dusk-of-Sails', c, (geos, glow, solids, models) => {
       const g0 = G(...c);
       geos.push(put(cyl(0.3, 0.45, 22, '#6b4a2c', 6), c[0], g0, c[1]));                // the mast
       for (let k = 0; k < 4; k++) geos.push(put(paint(new THREE.PlaneGeometry(5 - k * 0.8, 3.2), ['#e8d9b0', '#b5552a', '#e8d9b0', '#2c5f63'][k]), c[0], g0 + 6 + k * 3.8, c[1] + 0.3, k * 0.3));
