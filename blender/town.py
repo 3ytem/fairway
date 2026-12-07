@@ -28,6 +28,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import paint
 ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['export', 'render']
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'public', 'models', 'town.glb')
+# generated furniture (models/gen, from Triverse): where one exists the built pieces are left out and a slot
+# [name, x, y, yaw, 'h'|'len', size] (room-local, Blender axes) is written to town.json for the game to place it
+_GP = os.path.join(ROOT, 'public', 'models', 'gen', 'gen.json')
+GEN = set(json.load(open(_GP)).keys()) if os.path.exists(_GP) else set()
 TEX = os.path.join(ROOT, 'blender', 'out', 'tex_town')
 PREV = os.path.join(ROOT, 'blender', 'preview')
 TAU = math.tau
@@ -901,17 +905,23 @@ def int_home():
     ps.append(box(f'{P}_Door', D.p(6.4, 1.05, 0.03), (1.1, 0.06, 2.1), M['door'], 0.01))
     for s in (-1, 1): ps.append(beam(f'{P}_DoorJ{s}', D.p(6.4 + s * 0.62, 0, 0.0), D.p(6.4 + s * 0.62, 2.2, 0.0), 0.12, 0.1, D.n, M['timber']))
     ps.append(beam(f'{P}_DoorH', D.p(5.7, 2.2, 0.0), D.p(7.1, 2.2, 0.0), 0.14, 0.1, D.n, M['timber']))
-    ps += hearth(P, 1.6, d / 2)
-    ps += tbl(P, (-0.6, -0.2), 2.4, 0.9) + bench(P, (-0.6, -0.85), 2.2) + bench(P, (-0.6, 0.45), 2.2)
-    for k, x in enumerate((-1.4, -0.6, 0.2)):
+    slots = []
+    if 'fireplace' in GEN: slots.append(['fireplace', 1.6, d / 2 - 0.55, 0.0, 'h', 2.4])
+    else: ps += hearth(P, 1.6, d / 2)
+    if 'table_set' in GEN: slots.append(['table_set', -0.6, -0.2, 0.0, 'len', 2.7])
+    else: ps += tbl(P, (-0.6, -0.2), 2.4, 0.9) + bench(P, (-0.6, -0.85), 2.2) + bench(P, (-0.6, 0.45), 2.2)
+    for k, x in (() if 'table_set' in GEN else enumerate((-1.4, -0.6, 0.2))):
         ps.append(cyl(f'{P}_Plate{k}', (x, -0.35, 0.83), 0.14, 0.02, M['crock'], 14)); ps.append(cyl(f'{P}_Cup{k}', (x + 0.2, -0.05, 0.86), 0.05, 0.12, M['clay'], 8))
-    ps.append(sphere(f'{P}_Loaf', (-0.4, 0.05, 0.86), 0.13, M['straw'], (1.4, 0.9, 0.7)))
-    ps.append(cyl(f'{P}_Candle', (-0.9, 0.0, 0.9), 0.035, 0.2, M['crock'], 8)); ps.append(sphere(f'{P}_CandleF', (-0.9, 0.0, 1.03), 0.025, M['fire'], (1, 1, 1.8)))
+    if 'table_set' not in GEN:
+        ps.append(sphere(f'{P}_Loaf', (-0.4, 0.05, 0.86), 0.13, M['straw'], (1.4, 0.9, 0.7)))
+        ps.append(cyl(f'{P}_Candle', (-0.9, 0.0, 0.9), 0.035, 0.2, M['crock'], 8)); ps.append(sphere(f'{P}_CandleF', (-0.9, 0.0, 1.03), 0.025, M['fire'], (1, 1, 1.8)))
     # a dresser with plates on the west wall
-    ps.append(box(f'{P}_DresserLow', (-w / 2 + 0.35, -1.6, 0.45), (0.55, 1.6, 0.9), M['timber_lt'], 0.02))
-    ps.append(box(f'{P}_DresserHigh', (-w / 2 + 0.2, -1.6, 1.6), (0.25, 1.6, 1.4), M['timber_lt'], 0.02))
-    for k in range(3): ps.append(box(f'{P}_DShelf{k}', (-w / 2 + 0.3, -1.6, 1.15 + k * 0.42), (0.38, 1.6, 0.04), M['timber'], 0.0))
-    for k in range(3):
+    if 'cupboard' in GEN: slots.append(['cupboard', -w / 2 + 0.45, -1.6, math.pi / 2, 'h', 2.1])
+    else:
+      ps.append(box(f'{P}_DresserLow', (-w / 2 + 0.35, -1.6, 0.45), (0.55, 1.6, 0.9), M['timber_lt'], 0.02))
+      ps.append(box(f'{P}_DresserHigh', (-w / 2 + 0.2, -1.6, 1.6), (0.25, 1.6, 1.4), M['timber_lt'], 0.02))
+      for k in range(3): ps.append(box(f'{P}_DShelf{k}', (-w / 2 + 0.3, -1.6, 1.15 + k * 0.42), (0.38, 1.6, 0.04), M['timber'], 0.0))
+      for k in range(3):
         for q in range(4): ps.append(cyl(f'{P}_DPlate{k}{q}', (-w / 2 + 0.36, -2.2 + q * 0.4, 1.32 + k * 0.42), 0.15, 0.025, M['crock'] if (k + q) % 2 else M['sh_blue'], 14, axis='X'))
     # shelves with jars, barrels and sacks in the corner, herbs drying from a beam
     for k in range(2): ps.append(box(f'{P}_Shelf{k}', (w / 2 - 0.2, 0.4, 1.3 + k * 0.45), (0.3, 1.6, 0.04), M['timber'], 0.0))
@@ -937,6 +947,7 @@ def int_home():
                        [-w / 2 + 0.35, 1.2, 0.5], [-w / 2 + 0.35, 2.0, 0.5], [w / 2 - 0.6, -(d / 2 - 0.6), 0.6], [w / 2 - 1.3, -(d / 2 - 1.2), 0.6],
                        [2.9, -1.4, 0.35], [-3.1, -(d / 2 - 0.6), 0.5], [-2.2, -(d / 2 - 0.6), 0.5], [-1.3, -(d / 2 - 0.6), 0.5]],
               'lights': [[-0.6, h - 1.0, 0.2, 6], [1.6, 0.6, -(d / 2 - 0.8), 5, 'fire']], 'windows': [list(x) for x in WINS]}
+    INT[P]['gen'] = slots
 
 def int_tavern():
     P = 'Int_Tavern'; w, d, h = 11.5, 7.5, 3.4
@@ -962,7 +973,9 @@ def int_tavern():
             else: ps.append(cyl(f'{P}_Bottle{k}{q}', (x, d / 2 - 0.18, 1.72 + k * 0.5), 0.05, 0.3, M['bottle'], 8, r2=0.03))
     for k in range(4): ps.append(cyl(f'{P}_BarMug{k}', (0.8 + k * 0.9, d / 2 - 1.55, 1.25), 0.07, 0.18, M['crock'], 8))
     # round tables with stools, a long table with benches
+    slots = []
     for (tx, ty) in ((-3.6, -1.6), (-1.4, -2.0), (-3.6, 1.2)):
+        if 'table_set' in GEN: slots.append(['table_set', tx, ty, 0.5 + tx * 0.3, 'len', 2.3]); continue
         ps.append(cyl(f'{P}_RTable_{tx}_{ty}', (tx, ty, 0.78), 0.65, 0.07, M['timber_lt'], 18)); ps.append(cyl(f'{P}_RTLeg_{tx}_{ty}', (tx, ty, 0.39), 0.1, 0.78, M['timber'], 8))
         ps.append(cyl(f'{P}_RTFoot_{tx}_{ty}', (tx, ty, 0.04), 0.35, 0.08, M['timber'], 10))
         for k in range(4): ps += stool(P, (tx + 0.95 * math.cos(k * TAU / 4 + 0.4), ty + 0.95 * math.sin(k * TAU / 4 + 0.4)))
@@ -974,7 +987,8 @@ def int_tavern():
     for s in (-1, 1): WF.append(box(f'{P}_FCheek{s}', (-w / 2 + 0.5, s * 1.05, 0.85), (0.8, 0.3, 1.7), M['stone'], 0.03))
     for k, (dy, hh) in enumerate(((-0.2, 0.5), (0.0, 0.65), (0.22, 0.45))): WF.append(cyl(f'{P}_FFire{k}', (-w / 2 + 0.5, dy, 0.3 + hh / 2), 0.13, hh, M['fire'], 7, r2=0.01))
     for k in range(3): WF.append(cyl(f'{P}_FLog{k}', (-w / 2 + 0.5, -0.3 + k * 0.3, 0.2), 0.08, 0.65, M['timber'], 8, axis='X'))
-    ps += WF
+    if 'fireplace' in GEN: slots.append(['fireplace', -w / 2 + 0.55, 0.0, math.pi / 2, 'h', 2.6])
+    else: ps += WF
     # a wagon-wheel chandelier with candles, lanterns, posts
     cc = V((-1.5, -0.3, h - 0.9))
     ps.append(tube(f'{P}_Wheel', [cc + V((math.cos(a) * 0.8, math.sin(a) * 0.8, 0)) for a in [q / 24 * TAU for q in range(25)]], 0.05, M['timber']))
@@ -1001,6 +1015,7 @@ def int_tavern():
                       [[3.2 + k * 0.9 - 1.35, 1.6, 0.75] for k in range(4)] + [[-w / 2 + 0.5, 0.0, 1.1], [-2.4, 0.0, 0.2], [0.4, 0.6, 0.2]] +
                       [[w / 2 - 0.5, -(1.2 + k * 0.7), 0.35] for k in range(3)],
               'lights': [[-1.5, h - 1.2, 0.3, 7], [3.0, h - 1.0, 1.6, 5], [-w / 2 + 0.6, 0.6, 0.0, 6, 'fire']], 'windows': [list(x) for x in WINS]}
+    INT[P]['gen'] = slots
 
 def int_post():
     """the parcel house: a counter with scales and a ledger, a wall of pigeonholes with parcels tagged with the

@@ -425,6 +425,14 @@ export async function makeTown(asset, scene, world) {
     const R = I[nm], s0 = src[nm]; if (!s0) continue;
     const ob = s0.clone(true); ob.position.set(ix + R.half[0], INT_Y, cz); inner.add(ob);
     rooms[nm] = { name: nm, R, ob, x: ix + R.half[0], y: INT_Y, z: cz };
+    // generated furniture (blender/town.py leaves the built piece out where one exists): slots in room-local Blender
+    // axes [name, x, y, yaw, 'h'|'len', size] -> three (x, 0, -y)
+    for (const [gn, sx, sy, yaw, how, size] of R.gen || []) {
+      const T = world.gen?.[gn]; if (!T) continue;
+      const m = new THREE.Mesh(T.geo, T.mat);
+      m.scale.setScalar(how === 'h' ? size / T.H : size / Math.max(T.size[0], T.size[1]));
+      m.position.set(sx, 0.02, -sy); m.rotation.y = yaw; m.castShadow = m.receiveShadow = true; ob.add(m);
+    }
     ix += R.half[0] * 2 + 12;
     // sunlight through each window: a slanting shaft of warm light, a pool of it on the floor, dust drifting in it
     for (const W of R.windows || []) addSunbeam(ob, W);

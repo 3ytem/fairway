@@ -244,10 +244,11 @@ async function start() {
   tailor.onSew = (r) => audio.shot('cloth', { vol: 0.6, rate: r ? 1.5 : 0.9 });
   addEventListener('keydown', (e) => { if (e.code === 'Escape' && window.__fw_shipwright?.open) window.__fw_shipwright.close(); });
   addEventListener('keydown', (e) => { if ((e.code === 'Escape' || e.code === 'KeyF') && tailor.open) { e.preventDefault(); tailor.close(); } });
+  world.gen = await loadGen(asset, world, ['longhouse', 'stilt_house', 'tent', 'dome_hut', 'bell_tower', 'horse', 'villager_hat', 'villager_veil', 'villager_hood', 'turtle', 'whale', 'waystone', 'sled', 'scorpion', 'bed', 'table_set', 'fireplace', 'cupboard']);
   world.town = await makeTown(asset, scene, world).catch((e) => { console.warn('town', e); return null; });
   // the settlements of the other regions, each built its own way; they are places on the map too
   try {
-    world.gen = await loadGen(asset, world, ['longhouse', 'stilt_house', 'tent', 'dome_hut', 'bell_tower', 'horse', 'villager_hat', 'villager_veil', 'villager_hood', 'turtle', 'whale', 'waystone', 'sled', 'scorpion', 'bed', 'table_set', 'fireplace', 'cupboard']);
+    world.gen = world.gen || {};
     world.settlements = makeSettlements(scene, world, world.gen);
     const key = { Hoarfast: 'hoarfast', Mothcroft: 'mothcroft', 'Dusk-of-Sails': 'dusk', Redhollow: 'redhollow', Frostholm: 'frostholm', 'the Drift': 'drift' };
     for (const st of world.settlements.list) world.meta.zones[key[st.name]] = [st.x, st.z];

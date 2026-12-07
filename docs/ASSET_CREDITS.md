@@ -20,6 +20,7 @@ the repository (`_sources/triverse/`, git-ignored); the processed models are in 
 | `villager_veil` | 737f8cd0-fe0b-4428-afcc-c75485a0383e | robed villager, veil-hat, mask |
 | `whale` | c1c2c7ed-9bdb-4158-b055-3b3cf7118fd0 | giant whale (Ysolde) |
 | `turtle` | 534cdbaf-997d-4520-b81b-1247ee38d593 | colossal sea turtle (Ommoth's body) |
+| `longhouse` | fb413afc-35ba-4212-893f-1be10b4e3d27 | Nordic longhouse half sunk in snow (Hoarfast) |
 | `horse`, `horse_rig` | 2e6a660e-d80e-4ec0-8c17-7cc79eb96e3e | riding horse, saddle, red blanket (rigged and animated by us) |
 
 Attribution: "3D models generated with Triverse (triverse.ai), CC BY 4.0, modified for Fairway."

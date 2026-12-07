@@ -108,5 +108,15 @@
   ],
   "lods": 1,
   "source": "Triverse (CC BY 4.0)"
+ },
+ "longhouse": {
+  "height": 7.02,
+  "size": [
+   13.83,
+   14.0,
+   7.02
+  ],
+  "lods": 2,
+  "source": "Triverse (CC BY 4.0)"
  }
 }
