@@ -23,6 +23,13 @@ await key('Space', 120); await W(350);
 await key('Space', 100); await W(400); await shot('0_open');                 // wings out
 await p.keyboard.up('ShiftLeft'); await p.keyboard.up('KeyW');
 await W(1800); await shot('1_cruise');
+console.log('DBG', JSON.stringify(await p.evaluate(() => { const H = window.__fw.hero; return { ikL: H.handIK.L && { w: H.handIK.L.w, p: H.handIK.L.p && [H.handIK.L.p.x, H.handIK.L.p.y, H.handIK.L.p.z].map(v => +v.toFixed(1)), local: H.handIK.L.local }, springs: H.springs.map(s => s.b.name), drive: !!H.drive, chest: (() => { const v = new window.__fw.camera.position.constructor(); H.bone('chest').getWorldPosition(v); return [v.x, v.y, v.z].map(x => +x.toFixed(1)); })(), cloakScale: H.bone('cloak_S.L')?.scale.y }; })));
+console.log('SPAN', JSON.stringify(await p.evaluate(() => { const H = window.__fw.hero, V = window.__fw.camera.position.constructor; const g = (n, l) => { const b = H.bone(n); const v = new V(0, l, 0); b.updateMatrixWorld(true); return v.applyMatrix4(b.matrixWorld); };
+  const L = g('cloak_S.L', 0.55), R = g('cloak_S.R', 0.55), hl = g('hand.L', 0), hr = g('hand.R', 0), c = g('chest', 0);
+  return { cloakSpan: +L.distanceTo(R).toFixed(2), handSpan: +hl.distanceTo(hr).toFixed(2), cloakAboveChest: +(((L.y + R.y) / 2) - c.y).toFixed(2), spread: H.cloakSpread?.toFixed(2) }; })));
+await p.evaluate(() => { const f = window.__fw; f.cam.yaw = f.ctl.yaw + Math.PI + 1.2; f.cam.pitch = 0.3; f.cam.distT = f.cam.dist = 3.4; }); await W(250); await shot('1b_side');
+await p.evaluate(() => { const f = window.__fw; f.cam.yaw = f.ctl.yaw + Math.PI; f.cam.pitch = 0.55; f.cam.distT = f.cam.dist = 3.6; }); await W(250); await shot('1c_above');
+await p.evaluate(() => { const f = window.__fw; f.cam.yaw = f.ctl.yaw + Math.PI; f.cam.pitch = 0.15; f.cam.distT = f.cam.dist = 5.2; });
 await p.keyboard.down('KeyW'); await W(1600); await shot('2_dive'); await p.keyboard.up('KeyW');
 await p.keyboard.down('KeyS'); await W(1200); await shot('3_flare'); await p.keyboard.up('KeyS');
 await key('KeyQ', 80); await W(150); await shot('4_dash');

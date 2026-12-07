@@ -624,7 +624,18 @@ export class Character {
       s.vel.multiplyScalar(Math.exp(-s.damp * sdt));
       s.tip.addScaledVector(s.vel, sdt);
       tmpT.copy(s.tip).sub(tmpH).setLength(s.len); s.tip.copy(tmpH).add(tmpT);
-      if (s.collide) this.cloakCollide(s, tmpH);
+      // gliding on the cloak: the side panels swing out and up into wings (and stretch), the back streams behind
+      const spread = this.cloakSpread || 0;
+      if (spread > 0.001 && b.name.startsWith('cloak')) {
+        const rq = this.root.getWorldQuaternion(new Q());
+        const lw = new V3(1, 0, 0).applyQuaternion(rq), fw = new V3(0, 0, 1).applyQuaternion(rq);
+        const side = /^cloak_S\.?L$/.test(b.name) ? 1 : /^cloak_S\.?R$/.test(b.name) ? -1 : 0;   // (three drops the dot: cloak_SL)
+        const dir = side ? lw.clone().multiplyScalar(side).addScaledVector(fw, -0.25).add(new V3(0, 0.12, 0)).normalize()
+          : fw.clone().negate().add(new V3(0, b.name === 'cloak_2' ? -0.05 : 0.08, 0)).normalize();
+        s.tip.lerp(tmpH.clone().addScaledVector(dir, s.len), Math.min(1, spread * 1.2)); s.vel.multiplyScalar(1 - spread * 0.5);
+        b.scale.setScalar(1); b.scale.y = 1 + (side ? 0.9 : 0.35) * spread;
+      } else if (b.name.startsWith('cloak') && b.scale.y !== 1) b.scale.set(1, 1, 1);
+      if (s.collide && spread < 0.5) this.cloakCollide(s, tmpH);
       if (s.behindPack) {
         const local = s.tip.clone().applyMatrix4(inv);
         if (local.y < 1.56 && local.z > -0.47) { local.z = -0.47; s.tip.copy(local.applyMatrix4(this.root.matrixWorld)); }
@@ -632,7 +643,7 @@ export class Character {
       const from = animTip.clone().sub(tmpH).normalize();
       const to = s.tip.clone().sub(tmpH).normalize();
       const ang = from.angleTo(to);
-      if (s.limit && ang > s.limit) to.lerp(from, 1 - s.limit / ang).normalize();
+      if (s.limit && ang > s.limit && !((this.cloakSpread || 0) > 0.3 && b.name.startsWith('cloak'))) to.lerp(from, 1 - s.limit / ang).normalize();
       q.setFromUnitVectors(from, to);
       b.getWorldQuaternion(pq);
       const newWorld = q.multiply(pq);

@@ -50,7 +50,7 @@ export class Glider {
     const lines = new THREE.LineSegments(runeLines(), new THREE.LineBasicMaterial({ color: new THREE.Color(0.62, 0.89, 1.0).multiplyScalar(2.2), transparent: true, opacity: 0.9 }));
     const spar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 3.7, 6), new THREE.MeshStandardMaterial({ color: 0x5e4434, roughness: 0.7 }));
     spar.rotation.z = Math.PI / 2; spar.position.z = 0.04;
-    this.wing = new THREE.Group(); this.wing.add(sail, lines, spar); this.root.add(this.wing);
+    this.wing = new THREE.Group(); this.wing.add(sail, lines, spar);       // (kept for reference, not shown: the cloak is the wing)
     this.linesMat = lines.material;
     this.k = 0;            // 0 folded .. 1 open
     this.trailT = 0;
@@ -62,8 +62,9 @@ export class Glider {
     this.k += ((open ? 1 : 0) - this.k) * (1 - Math.exp(-dt * (open ? 9 : 12)));
     const k = this.k, H = this.hero;
     for (const e of events) if (e === 'dash') this.dashFx(ctl);
+    H.cloakSpread = k;
     if (k < 0.01) { this.root.visible = false; if (this.ownIK) { H.handIK.L = H.handIK.R = null; this.ownIK = false; } return null; }
-    this.root.visible = true;
+    this.root.visible = false;
     // where the wing rides: above the chest, along the flight path, banked
     const chest = new V3(); H.bone('chest').getWorldPosition(chest);
     this._e.set(-(ctl.glidePitch || 0) * 0.8 - 0.08, ctl.yaw, -(ctl.glideBank || 0), 'YXZ');
@@ -72,10 +73,11 @@ export class Glider {
     this.root.position.copy(chest).addScaledVector(up, 0.5).addScaledVector(fwd, 0.25);
     this.wing.scale.set(Math.max(0.02, k), 0.4 + 0.6 * k, 0.3 + 0.7 * k);
     this.linesMat.opacity = 0.35 + 0.55 * k + 0.1 * Math.sin(performance.now() * 0.006);
-    // hands on the spar
-    const right = new V3(1, 0, 0).applyQuaternion(this.root.quaternion), spar = this.root.position.clone().addScaledVector(fwd, 0.04);
-    H.handIK.L = { p: spar.clone().addScaledVector(right, 0.42), w: k, poleLocal: [0.8, 0.2, -0.6] };
-    H.handIK.R = { p: spar.clone().addScaledVector(right, -0.42), w: k, poleLocal: [-0.8, 0.2, -0.6] };
+    // arms out wide, holding the cloak's corners (the cloak's side panels spread into wings: character.js springs)
+    const right = new V3(1, 0, 0).applyQuaternion(this.root.quaternion);
+    const sh = chest.clone().addScaledVector(up, 0.12).addScaledVector(fwd, -0.05);
+    H.handIK.L = { p: sh.clone().addScaledVector(right, 0.72).addScaledVector(up, 0.08), w: k, poleLocal: [0.6, 0.6, -0.8] };
+    H.handIK.R = { p: sh.clone().addScaledVector(right, -0.72).addScaledVector(up, 0.08), w: k, poleLocal: [-0.6, 0.6, -0.8] };
     this.ownIK = true;
     // streaks off the wingtips at speed
     const sp = ctl.glideV || 0;
@@ -84,7 +86,7 @@ export class Glider {
       if (this.trailT <= 0) {
         this.trailT = 0.03;
         for (const s of [-1, 1]) {
-          const tip = this.root.position.clone().addScaledVector(right, s * 1.8 * k).addScaledVector(up, 0.2).addScaledVector(fwd, -0.3);
+          const tip = chest.clone().addScaledVector(right, s * 1.05 * k).addScaledVector(fwd, -0.25);
           this.fx.glowP({ p: tip, v: fwd.clone().multiplyScalar(-2), life: 0.45, size: [0.1, 0.02], col: [0.8, 0.95, 1.2, 0.5], col1: [0.6, 0.8, 1.0, 0], drag: 1 });
         }
       }
