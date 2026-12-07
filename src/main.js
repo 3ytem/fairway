@@ -665,12 +665,16 @@ async function start() {
       ctl.vel.set(0, 0, 0); ctl.speed = 0; ctl.grounded = true; ctl.events.length = 0;
       const up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(Math.sin(ctl.yaw), 0, Math.cos(ctl.yaw)), left = new THREE.Vector3().crossVectors(up, fwd).normalize();
       const sled = M.kind === 'sled', sp = world.mounts.speedOf(M), jolt = sled ? 0 : Math.sin(performance.now() * 0.012) * Math.min(0.08, sp * 0.008);
+      // the legs round the barrel: the thighs out over its sides, the feet in the stirrups (IK) - wide enough for
+      // the generated horse's body, so nothing goes through it
+      const barrel = M.rigged ? 0.47 : 0.36;
+      const stir = (s) => seat.p.clone().addScaledVector(left, s * barrel).addScaledVector(up, M.rigged ? -0.78 : -0.7).addScaledVector(fwd, 0.08);
       hero.drive = { rot: [
-        ['thigh.L', left, sled ? -1.45 : -1.25], ['thigh.R', left, sled ? -1.45 : -1.25],
-        ['thigh.L', fwd, sled ? 0.12 : 0.42], ['thigh.R', fwd, sled ? -0.12 : -0.42],
-        ['shin.L', left, sled ? 0.1 : 1.15], ['shin.R', left, sled ? 0.1 : 1.15],
+        ['thigh.L', left, sled ? -1.45 : -1.05], ['thigh.R', left, sled ? -1.45 : -1.05],
+        ['thigh.L', fwd, sled ? 0.12 : 0.62], ['thigh.R', fwd, sled ? -0.12 : -0.62],
+        ['shin.L', left, sled ? 0.1 : 0.9], ['shin.R', left, sled ? 0.1 : 0.9],
         ['spine', left, (sled ? -0.15 : 0.1 + Math.min(0.25, sp * 0.02)) + jolt],
-      ] };
+      ], feet: sled ? null : { L: { p: stir(1), w: 1, pitch: 0.15 }, R: { p: stir(-1), w: 1, pitch: 0.15 } } };
       hero.handIK.L = { local: sled ? [0.32, 0.55, 0.05] : [0.1, 1.08, 0.42], w: 1, poleLocal: [0.7, 0.6, -0.4] };
       hero.handIK.R = { local: sled ? [-0.32, 0.55, 0.05] : [-0.1, 1.08, 0.42], w: 1, poleLocal: [-0.7, 0.6, -0.4] };
     } else if (mode === 'climb') {

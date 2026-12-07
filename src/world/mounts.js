@@ -131,23 +131,40 @@ export function makeMounts(scene, world, opts = {}) {
         const ridden = rider?.m === h;
         if (ridden) {
           const ax = input.axis(), mag = Math.min(1, Math.hypot(ax.x, ax.y));
-          const want = mag > 0.1 ? Math.atan2(ax.x, ax.y) + camYaw + Math.PI : h.yaw;
-          let dy = Math.atan2(Math.sin(want - h.yaw), Math.cos(want - h.yaw));
-          const turnRate = 2.2 - Math.min(1.4, h.speed * 0.12);
-          h.yaw += THREE.MathUtils.clamp(dy, -turnRate * dt, turnRate * dt);
-          const gallop = input.down('ShiftLeft') || input.down('ShiftRight');
-          let top = mag < 0.1 ? 0 : gallop ? 10.5 : mag > 0.7 ? 4.2 : 1.8;
+          // reins: W urges on (a trot; with Shift a gallop, with C a walk), let go and it slows to a stand, S checks
+          // it hard (and from a stand backs it up); A/D turn - sharp at a walk, wide at a gallop, on the spot when
+          // standing; Space jumps when it is moving
+          const gallop = input.down('ShiftLeft') || input.down('ShiftRight'), walkK = input.down('KeyC') || input.down('ControlLeft');
+          const fwdIn = ax.y > 0.2, back = ax.y < -0.2;
+          let top = fwdIn ? (gallop ? 10.5 : walkK ? 1.8 : 4.4) : 0;
+          if (back && h.speed < 0.3) top = -1.1;
           const soft = world.D.soft?.(h.pos.x, h.pos.z) || 0; top *= 1 - 0.6 * soft;
-          h.speed += (top * Math.max(0, Math.cos(dy) * 0.8 + 0.2) - h.speed) * Math.min(1, dt * (top > h.speed ? 1.4 : 2.6));
-        } else { h.speed *= Math.exp(-dt * 3); }
+          const acc = back ? 9 : top > h.speed ? (h.speed > 4.4 ? 3.2 : 4.5) : 3.5;
+          h.speed += THREE.MathUtils.clamp(top - h.speed, -acc * dt, acc * dt);
+          const maxTurn = THREE.MathUtils.lerp(2.6, 1.0, THREE.MathUtils.clamp(Math.abs(h.speed) / 10.5, 0, 1));
+          const wantTurn = -ax.x * maxTurn;
+          h.turn = (h.turn || 0) + THREE.MathUtils.clamp(wantTurn - (h.turn || 0), -7 * dt, 7 * dt);
+          h.yaw += h.turn * dt;
+          if (input.hit('Space') && !h.air && h.speed > 1.5) { h.vy = 6.2 + h.speed * 0.12; h.air = true; }
+        } else { h.speed *= Math.exp(-dt * 3); h.turn = (h.turn || 0) * Math.exp(-dt * 6); }
         const f = new V3(Math.sin(h.yaw), 0, Math.cos(h.yaw));
-        const nx = h.pos.x + f.x * h.speed * dt, nz = h.pos.z + f.z * h.speed * dt, nh = G(nx, nz);
-        // no deep water, no cliffs
-        const rise = (nh - h.pos.y) / Math.max(1e-3, h.speed * dt);
-        if (nh < -0.6 || (rise > 1.1 && h.speed > 0.2)) h.speed *= 0.3; else { h.pos.x = nx; h.pos.z = nz; }
-        h.pos.y += (G(h.pos.x, h.pos.z) - h.pos.y) * Math.min(1, dt * 12);
+        let mx = f.x * h.speed * dt, mz = f.z * h.speed * dt;
+        // no deep water; too steep and it turns along the slope instead of stopping dead
+        const nh = G(h.pos.x + mx, h.pos.z + mz), step = Math.hypot(mx, mz) + 1e-5;
+        if (!h.air && (nh - h.pos.y) / step > 1.0) {
+          const n = slope(h.pos.x, h.pos.z), into = mx * n.x + mz * n.z;
+          if (into < 0) { mx -= n.x * into * 1.05; mz -= n.z * into * 1.05; }
+          h.speed *= Math.exp(-dt * 2.5);
+        }
+        if (G(h.pos.x + mx, h.pos.z + mz) < -0.6) { h.speed *= Math.exp(-dt * 8); mx = mz = 0; }
+        h.pos.x += mx; h.pos.z += mz;
+        // a jump: up and over, landing with a dip
+        if (h.air) {
+          h.vy -= 20 * dt; h.pos.y += h.vy * dt;
+          if (h.pos.y <= G(h.pos.x, h.pos.z) && h.vy < 0) { h.air = false; h.pos.y = G(h.pos.x, h.pos.z); h.landT = 0.35; }
+        } else h.pos.y += (G(h.pos.x, h.pos.z) - h.pos.y) * Math.min(1, dt * 12);
         // gait: walk (four beats), trot (diagonal pairs), gallop (gathered, a moment of suspension)
-        const sp = h.speed, gait = sp > 6.5 ? 'gallop' : sp > 2.6 ? 'trot' : 'walk';
+        const spS = h.speed, sp = Math.abs(spS), gait = sp > 6.5 ? 'gallop' : sp > 2.6 ? 'trot' : 'walk';
         h.ph += dt * (gait === 'gallop' ? 2.3 : gait === 'trot' ? 1.9 : Math.max(0.15, sp * 0.55));
         const off = gait === 'gallop' ? [0.0, 0.1, 0.5, 0.6] : gait === 'trot' ? [0.0, 0.5, 0.5, 0.0] : [0.25, 0.75, 0.0, 0.5];
         const amp = Math.min(1, sp / 1.5) * (gait === 'gallop' ? 1.25 : 1);
@@ -158,11 +175,15 @@ export function makeMounts(scene, world, opts = {}) {
           const t1 = THREE.MathUtils.smoothstep(sp, 2.3, 3.0), t2 = THREE.MathUtils.smoothstep(sp, 6.0, 7.2);
           w.walk = mv * (1 - t1); w.trot = mv * t1 * (1 - t2); w.gallop = mv * t2;
           const RS = opts.rig.speeds || RIG_SPEED;
-          for (const [n, a] of Object.entries(h.act)) { a.weight = w[n] ?? 0; if (RS[n]) a.timeScale = Math.max(0.3, sp / RS[n]); }
+          for (const [n, a] of Object.entries(h.act)) { a.weight = w[n] ?? 0; if (RS[n]) a.timeScale = Math.sign(spS || 1) * Math.max(0.3, sp / RS[n]); }
           h.mixer.update(dt);
           const n = slope(h.pos.x, h.pos.z);
-          h.root.position.set(h.pos.x, h.pos.y, h.pos.z);
-          h.root.rotation.set(Math.atan2(-(n.x * f.x + n.z * f.z), n.y) * 0.8, h.yaw, 0, 'YXZ');
+          h.landT = Math.max(0, (h.landT || 0) - dt);
+          const dip = h.landT > 0 ? -0.18 * Math.sin((h.landT / 0.35) * Math.PI) : 0;
+          h.root.position.set(h.pos.x, h.pos.y + dip, h.pos.z);
+          // pitched along the slope (and nose up in a jump), banked into the turn
+          const roll = THREE.MathUtils.clamp(-(h.turn || 0) * sp * 0.03, -0.2, 0.2);
+          h.root.rotation.set(Math.atan2(-(n.x * f.x + n.z * f.z), n.y) * 0.8 - (h.air ? THREE.MathUtils.clamp(h.vy * 0.04, -0.25, 0.25) : 0), h.yaw, roll, 'YXZ');
           h.root.updateMatrixWorld(true);
           continue;
         }
