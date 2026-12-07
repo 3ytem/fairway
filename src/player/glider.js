@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { atmUniforms } from '../world/atmosphere.js';
 
 // The glider and the dash (the Wind rune; flight model in controller.js glide()).
 // Wings: two cloth sails on a wooden spar, crimson like the hood, the rune's pale-blue lines glowing along them;
@@ -84,10 +85,11 @@ export class Glider {
     if (this.fx && open && sp > 9) {
       this.trailT -= dt;
       if (this.trailT <= 0) {
-        this.trailT = 0.03;
+        this.trailT = 0.015;
         for (const s of [-1, 1]) {
           const tip = chest.clone().addScaledVector(right, s * 1.05 * k).addScaledVector(fwd, -0.25);
-          this.fx.glowP({ p: tip, v: fwd.clone().multiplyScalar(-2), life: 0.45, size: [0.1, 0.02], col: [0.8, 0.95, 1.2, 0.5], col1: [0.6, 0.8, 1.0, 0], drag: 1 });
+          const nk = 1 - 0.75 * atmUniforms().uNight.value;
+          this.fx.glowP({ p: tip, v: fwd.clone().multiplyScalar(-2), life: 0.35, size: [0.05, 0.01], col: [0.8, 0.95, 1.2, 0.35 * nk], col1: [0.6, 0.8, 1.0, 0], drag: 1 });
         }
       }
     }
