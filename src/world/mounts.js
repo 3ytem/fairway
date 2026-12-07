@@ -98,7 +98,10 @@ export function makeMounts(scene, world, opts = {}) {
       let best = null;
       for (let t = 0; t < 400 && !best; t++) { const x = Z.north[0] + (rnd() - 0.5) * 1100, z = Z.north[1] + (rnd() - 0.5) * 500; if ((world.D.soft?.(x, z) || 0) > 0.7 && G(x, z) > 60) best = [x, z]; }
       if (!best) continue;
-      const m = sledModel(); scene.add(m.root);
+      // the generated sled (models/gen/sled.glb, 1.9 m long) when there is one, else the built one
+      const GS = world.gen?.sled;
+      const m = GS ? (() => { const root = new THREE.Group(), o = new THREE.Mesh(GS.geo, GS.mat); o.scale.setScalar(1.9 / Math.max(GS.size[0], GS.size[1])); o.castShadow = true; root.add(o); return { root }; })() : sledModel();
+      scene.add(m.root);
       sleds.push({ ...m, pos: new V3(best[0], G(...best), best[1]), yaw: rnd() * TAU, vel: new V3(), kind: 'sled' });
     }
   }

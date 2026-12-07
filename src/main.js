@@ -247,7 +247,7 @@ async function start() {
   world.town = await makeTown(asset, scene, world).catch((e) => { console.warn('town', e); return null; });
   // the settlements of the other regions, each built its own way; they are places on the map too
   try {
-    world.gen = await loadGen(asset, world, ['longhouse', 'stilt_house', 'tent', 'dome_hut', 'bell_tower', 'horse', 'villager_hat', 'villager_veil', 'villager_hood', 'turtle', 'whale', 'scorpion', 'bed', 'table_set', 'fireplace', 'cupboard']);
+    world.gen = await loadGen(asset, world, ['longhouse', 'stilt_house', 'tent', 'dome_hut', 'bell_tower', 'horse', 'villager_hat', 'villager_veil', 'villager_hood', 'turtle', 'whale', 'waystone', 'sled', 'scorpion', 'bed', 'table_set', 'fireplace', 'cupboard']);
     world.settlements = makeSettlements(scene, world, world.gen);
     const key = { Hoarfast: 'hoarfast', Mothcroft: 'mothcroft', 'Dusk-of-Sails': 'dusk', Redhollow: 'redhollow', Frostholm: 'frostholm', 'the Drift': 'drift' };
     for (const st of world.settlements.list) world.meta.zones[key[st.name]] = [st.x, st.z];

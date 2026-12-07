@@ -121,10 +121,13 @@ export function makeDelivery(scene, world, hero, { audio, score, fx } = {}) {
     const pillarG = new THREE.CylinderGeometry(0.26, 0.38, 2.7, 6); pillarG.translate(0, 1.35, 0);
     const capG = new THREE.ConeGeometry(0.42, 0.6, 6); capG.translate(0, 2.98, 0);
     const ringG = new THREE.CylinderGeometry(0.3, 0.3, 0.08, 6); ringG.translate(0, 2.62, 0);
-    for (const [geo, m] of [[pillarG, M.stone], [capG, M.cap], [ringG, M.gold]]) { const o = new THREE.Mesh(geo, m); o.castShadow = true; o.receiveShadow = true; g.add(o); }
+    // the generated waystone (models/gen/waystone.glb) when there is one, else the simple pillar
+    const WS = world.gen?.waystone;
+    if (WS) { const o = new THREE.Mesh(WS.geo, WS.mat); o.scale.setScalar(3.2 / WS.H); o.castShadow = o.receiveShadow = true; g.add(o); }
+    else for (const [geo, m] of [[pillarG, M.stone], [capG, M.cap], [ringG, M.gold]]) { const o = new THREE.Mesh(geo, m); o.castShadow = true; o.receiveShadow = true; g.add(o); }
     const tex = new THREE.CanvasTexture(glyphCanvas(k)); tex.colorSpace = THREE.SRGBColorSpace;
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffc070, emissiveIntensity: 0.9, transparent: true, depthWrite: false, roughness: 0.8 }));
-    plate.position.set(0, 1.85, 0.31); plate.rotation.x = -0.12; g.add(plate);
+    plate.position.set(0, 1.85, WS ? (WS.size[1] / 2) * (3.2 / WS.H) + 0.03 : 0.31); plate.rotation.x = -0.12; g.add(plate);
     const basketG = new THREE.CylinderGeometry(0.42, 0.34, 0.38, 12, 1, true); basketG.translate(0, 0.19, 0);
     const basket = new THREE.Mesh(basketG, M.wicker); basket.position.set(0.75, 0, 0.35); basket.castShadow = true; g.add(basket);
     const pile = new THREE.Group(); pile.position.set(0.75, 0.34, 0.35); g.add(pile);
