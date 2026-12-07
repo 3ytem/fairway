@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { patchMaterial } from './atmosphere.js';
+import { patchMaterial, atmUniforms } from './atmosphere.js';
 
 // Giant scorpions (human sized) on the rocky edges of the wastes. They wander near their nests; a
 // traveler on foot within ~30 m is noticed: a hiss, the tail goes up, the claws open, and it comes,
@@ -171,7 +171,8 @@ export async function makeScorpions(asset, scene, world, audio) {
         s.flash *= Math.exp(-dt * 14); s.squash *= Math.exp(-dt * 10);
         const sq = s.squash * Math.sin(s.squash * 9);
         s.root.scale.set(s.scale * (1 + 0.12 * sq), s.scale * (1 - 0.14 * sq), s.scale * (1 + 0.12 * sq));
-        for (const M of s.mats) M.m.emissive.copy(M.e).add(TELL.clone().multiplyScalar(s.tell * 0.32 * (0.7 + 0.3 * Math.sin(s.atkT * 40)))).add(FLASH.clone().multiplyScalar(s.flash * 0.55));
+        const nk = 1 - 0.8 * atmUniforms().uNight.value;      // (night opens the exposure up: the glow would blaze)
+        for (const M of s.mats) M.m.emissive.copy(M.e).add(TELL.clone().multiplyScalar(s.tell * 0.32 * nk * (0.7 + 0.3 * Math.sin(s.atkT * 40)))).add(FLASH.clone().multiplyScalar(s.flash * 0.55 * nk));
         for (const L of s.legs) {
           const ph = (s.gait + L.ph) * TAU;
           const swing = Math.sin(ph) * 0.38 * moving, lift = Math.max(0, Math.cos(ph)) * 0.45 * moving;
