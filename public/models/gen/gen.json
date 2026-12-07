@@ -98,5 +98,15 @@
   ],
   "lods": 2,
   "source": "Triverse (CC BY 4.0)"
+ },
+ "turtle": {
+  "height": 0.56,
+  "size": [
+   0.91,
+   1.0,
+   0.56
+  ],
+  "lods": 1,
+  "source": "Triverse (CC BY 4.0)"
  }
 }

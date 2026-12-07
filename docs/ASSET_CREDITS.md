@@ -16,6 +16,10 @@ the repository (`_sources/triverse/`, git-ignored); the processed models are in 
 | `rock_boulder` | a5d86b08-e1de-4922-9112-2add542795df | weathered grey-blue boulder, moss on top |
 | `rock_tall` | 7e927885-ed6c-4c06-815f-15f2466ce527 | flat-topped sandstone spire |
 | `sea_stack` | ce037cda-d1a8-4383-ba4d-6ad37e041a48 | layered sea stack, grass cap |
+| `villager_hat` | 4ea26f94-2cf3-4eca-b910-750dc432ca96 | robed villager, straw hat, wooden mask |
+| `villager_veil` | 737f8cd0-fe0b-4428-afcc-c75485a0383e | robed villager, veil-hat, mask |
+| `whale` | c1c2c7ed-9bdb-4158-b055-3b3cf7118fd0 | giant whale (Ysolde) |
+| `turtle` | 534cdbaf-997d-4520-b81b-1247ee38d593 | colossal sea turtle (Ommoth's body) |
 | `horse`, `horse_rig` | 2e6a660e-d80e-4ec0-8c17-7cc79eb96e3e | riding horse, saddle, red blanket (rigged and animated by us) |
 
 Attribution: "3D models generated with Triverse (triverse.ai), CC BY 4.0, modified for Fairway."

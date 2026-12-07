@@ -114,15 +114,18 @@ export function makeOmmoth(scene, world, kit) {
     bodyG.visible = false;                              // the old primitive head, flippers, tail and belly
     skirtHide();
     const src = TG.geo.index ? TG.geo.toNonIndexed() : TG.geo;
-    const P = src.attributes.position.array, Cc = src.attributes.color?.array, nT = P.length / 9;
+    const P = src.attributes.position.array, CA = src.attributes.color, nT = P.length / 9;   // (colours via getX: they may be normalized integers)
     // the shell's extent: the box of everything above half height (the dome), not the flippers and head
     let y0 = Infinity, y1 = -Infinity;
     for (let i = 1; i < P.length; i += 3) { y0 = Math.min(y0, P[i]); y1 = Math.max(y1, P[i]); }
     let sx0 = Infinity, sx1 = -Infinity, sz0 = Infinity, sz1 = -Infinity;
     for (let i = 0; i < P.length; i += 3) if (P[i + 1] > y0 + (y1 - y0) * 0.55) { sx0 = Math.min(sx0, P[i]); sx1 = Math.max(sx1, P[i]); sz0 = Math.min(sz0, P[i + 2]); sz1 = Math.max(sz1, P[i + 2]); }
     const cxm = (sx0 + sx1) / 2, czm = (sz0 + sz1) / 2, hw = (sx1 - sx0) / 2, hl = (sz1 - sz0) / 2;
-    const kx = (A * 1.07) / hw, kz = (B * 1.07) / hl, ky = (kx + kz) / 2 * 0.85;
-    const lift = RIM + HS * 0.55 - (y1 - y0) * ky;        // its crown under the walkable crown
+    const kx = (A * 1.07) / hw, kz = (B * 1.07) / hl;
+    // (the walkable shell is a low dome: the model is flattened to it - its crown just under the walkable crown,
+    // its belly a little under the sea - so the head and flippers come out at the waterline)
+    const ky = (HS * 0.92 + 18) / (y1 - y0);
+    const lift = RIM + HS * 0.92 - (y1 - y0) * ky;
     const parts = { shell: [], head: [], tail: [], FL: [], FR: [], BL: [], BR: [] };
     const cols = { shell: [], head: [], tail: [], FL: [], FR: [], BL: [], BR: [] };
     for (let t = 0; t < nT; t++) {
@@ -133,7 +136,7 @@ export function makeOmmoth(scene, world, kit) {
       for (let v = 0; v < 3; v++) {
         const o = t * 9 + v * 3;
         parts[key].push((P[o] - cxm) * kx, (P[o + 1] - y0) * ky + lift, (P[o + 2] - czm) * kz);
-        if (Cc) cols[key].push(Cc[o], Cc[o + 1], Cc[o + 2]);
+        if (CA) { const vi = t * 3 + v; cols[key].push(CA.getX(vi), CA.getY(vi), CA.getZ(vi)); }
       }
     }
     const mat = TG.mat;
