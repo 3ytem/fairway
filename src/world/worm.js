@@ -194,7 +194,7 @@ export async function makeWorms(asset, scene, world, audio) {
   body.frustumCulled = false; scene.add(body);
 
   // ---- sand
-  const SN = 4200;
+  const SN = 14000;                                   // (a breach fills ~4k in four seconds: room for the whole of one)
   const sg = new THREE.InstancedBufferGeometry(); const quad = new THREE.PlaneGeometry(2, 2);
   sg.index = quad.index; sg.setAttribute('position', quad.getAttribute('position'));
   const sP = new Float32Array(SN * 4), sV = new Float32Array(SN * 4);
@@ -206,6 +206,7 @@ export async function makeWorms(asset, scene, world, audio) {
   const sand = new THREE.Mesh(sg, new THREE.ShaderMaterial({ uniforms: { ...atmUniforms(), ...world.D.uniforms }, vertexShader: SAND_VS, fragmentShader: SAND_FS, transparent: true, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
   sand.frustumCulled = false; sand.renderOrder = 28; sand.layers.set(FX_LAYER); scene.add(sand);
+  let collarAcc = 0;
   let sI = 0; const sLife = new Float32Array(SN), sGrav = new Float32Array(SN), sDrag = new Float32Array(SN);
   // g: how much gravity pulls it (dust 0.1, a spray 0.5, clumps and pouring sand 1), drag: how fast the air slows it
   // size < 0 = a clump; kind 2 = a falling stream
@@ -213,7 +214,8 @@ export async function makeWorms(asset, scene, world, audio) {
 
   // an eruption of sand at (x, y, z): a wall of dust rolling out along the ground, a column thrown up after the
   // body, sprays, and clumps that arc out and burst where they land
-  const blast = (x, y, z, s, dir) => {
+  const blast = (x, y, z, s0, dir) => {
+    const s = s0 * 1.5;                                 // (the worm is twice the size it was: wider, taller plumes)
     for (let q = 0; q < 260 * s; q++) {
       const an = Math.random() * 6.283, sp = (16 + Math.random() * 34) * s, rr = BODY_R * (0.8 + Math.random() * 0.5);
       emit(x + Math.cos(an) * rr, y + 1 + Math.random() * 4, z + Math.sin(an) * rr, Math.cos(an) * sp, 1 + Math.random() * 7, Math.sin(an) * sp, (9 + Math.random() * 14) * s, 6 + Math.random() * 4, 0.04, 0.55);
@@ -281,6 +283,7 @@ export async function makeWorms(asset, scene, world, audio) {
     paused: false,
     // debug: bring the worm to the ground near (x, z), or make it breach past / straight at the traveler now
     summon(x, z) { resetAt(x + 90, z); W.mode = 'cruise'; W.cool = 0; },
+    alive() { let n = 0; for (let i = 0; i < SN; i++) if (sLife[i] > 0) n++; return n; },   // (debug: sand particles in the air)
     breachAt(px, pz, direct = false) { const a = Math.random() * Math.PI * 2; W.pos.set(px + Math.cos(a) * 160, G(px, pz) - 60, pz + Math.sin(a) * 160); planBreach(px, pz, direct); },
     // nothing walks through it: the traveler is pushed out of the body and the head (out sideways, the way a
     // wall of moving flesh would shove you)
@@ -348,7 +351,7 @@ export async function makeWorms(asset, scene, world, audio) {
           if (Math.random() < 0.3 * k) emit(B.E.x + (Math.random() - 0.5) * 10, B.E.y + 1, B.E.z + (Math.random() - 0.5) * 10, 0, 3 + 6 * k, 0, 8 + Math.random() * 6, 3, 0.05, 0.6);
         } else {
           // the arc: out of the funnel, up and over in one long leap, down into the sand ahead
-          const u = Math.min(1.14, -0.14 + 1.28 * (B.t / B.arc));
+          const u = Math.min(1.75, -0.14 + 1.28 * (B.t / B.arc));   // past 1 it keeps diving along its path (a stop here froze the body)
           const gy = B.E.y + (B.D.y - B.E.y) * THREE.MathUtils.clamp(u, 0, 1);
           W.pos.copy(B.E).addScaledVector(B.toP, B.R * u); W.pos.y = gy + B.H * 4 * u * (1 - u);
           // the funnel blown open into a crater with a rim of thrown sand
@@ -423,17 +426,19 @@ export async function makeWorms(asset, scene, world, audio) {
         const fa = a.y - G(a.x, a.z), fb = b.y - G(b.x, b.z);
         if ((fa > 0) !== (fb > 0) && W.mode === 'breach') {
           const k = fa / (fa - fb), x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k, y = G(x, z);
-          for (let q = 0; q < 9; q++) {
-            const an = Math.random() * 6.283, sp = 6 + Math.random() * 16;
-            emit(x + Math.cos(an) * BODY_R * 1.05, y + 1, z + Math.sin(an) * BODY_R * 1.05, Math.cos(an) * sp, 8 + Math.random() * 26, Math.sin(an) * sp, 7 + Math.random() * 11, 5 + Math.random() * 4, 0.35, 0.5);
+          // a rate per second, not per frame (at 120 fps a per-frame count fills the pool and eats the big clouds)
+          collarAcc += dt * 240;
+          for (; collarAcc >= 1; collarAcc -= 1) {
+            const an = Math.random() * 6.283, sp = 8 + Math.random() * 22;
+            emit(x + Math.cos(an) * BODY_R * 1.05, y + 1, z + Math.sin(an) * BODY_R * 1.05, Math.cos(an) * sp, 10 + Math.random() * 34, Math.sin(an) * sp, 10 + Math.random() * 16, 5 + Math.random() * 4, 0.35, 0.5);
           }
           if (Math.random() < 0.5) { const an = Math.random() * 6.283; emit(x + Math.cos(an) * BODY_R, y + 2, z + Math.sin(an) * BODY_R, Math.cos(an) * 14, 14 + Math.random() * 20, Math.sin(an) * 14, -(0.6 + Math.random()), 3, 1, 0.05); }
-        } else if (fa > 8 && Math.random() < 0.22) {
+        } else if (fa > 8 && Math.random() < 0.9 * dt) {   // (per second per segment, not per frame: ~330 streams a second)
           // streams of sand sliding off the flanks and falling away
           const an = (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 1.2), t2 = b.clone().sub(a).normalize();
           const up = Math.abs(t2.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0), bb = new THREE.Vector3().crossVectors(t2, up).normalize(), nn = new THREE.Vector3().crossVectors(bb, t2);
           const p = a.clone().addScaledVector(nn, Math.cos(an) * BODY_R).addScaledVector(bb, Math.sin(an) * BODY_R);
-          emit(p.x, p.y, p.z, bb.x * Math.sin(an) * 3, -1, bb.z * Math.sin(an) * 3, 1.2 + Math.random() * 1.6, 3.5, 1.0, 0.2, 2);
+          emit(p.x, p.y, p.z, bb.x * Math.sin(an) * 3, -1, bb.z * Math.sin(an) * 3, 2.0 + Math.random() * 2.4, 3.5, 1.0, 0.2, 2);
         }
       }
       if (W.mode === 'cruise' && W.mound.z > 0.5) {

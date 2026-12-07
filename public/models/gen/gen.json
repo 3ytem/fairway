@@ -88,5 +88,15 @@
   ],
   "lods": 1,
   "source": "Triverse (CC BY 4.0)"
+ },
+ "whale": {
+  "height": 0.42,
+  "size": [
+   0.58,
+   1.0,
+   0.42
+  ],
+  "lods": 2,
+  "source": "Triverse (CC BY 4.0)"
  }
 }

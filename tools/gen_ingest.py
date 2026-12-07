@@ -27,6 +27,7 @@ PRESETS = {
     'villager_veil':  dict(height=2.2, tris=3500, lods=[], paints=8, val=0.86, satk=2.4, satfloor=0.12, satmax=0.5),
     'villager_hood':  dict(height=1.8, tris=3500, lods=[], paints=8, val=0.86, satk=2.4, satfloor=0.12, satmax=0.5),
     'turtle':         dict(size=1.0, tris=9000, lods=[], paints=9, sat=1.25, val=1.12),
+    'whale':          dict(size=1.0, tris=9000, lods=[2500], paints=8, val=1.0, satk=2.0, satfloor=0.08, satmax=0.4),
     'scorpion':       dict(size=3.2, tris=7000, lods=[], paints=8, sat=1.25, val=1.12),
     'longhouse':      dict(size=14, tris=5000, lods=[900], paints=8, sat=1.25, val=1.12),
     'stilt_house':    dict(height=11, tris=5000, lods=[900], paints=8, sat=1.25, val=1.12),
