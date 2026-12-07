@@ -173,11 +173,16 @@ export function makeOmmoth(scene, world, kit) {
   }
   const wood = new THREE.MeshStandardMaterial({ color: 0x5a3c26, roughness: 0.8, flatShading: true });
   const tower = new THREE.Group(); tower.position.set(0, RIM + HS - 1.5, 6); root.add(tower);
+  // the lantern tower at the crown: the generated bell tower when there is one, else a post and a cap
+  const BT = world.gen?.bell_tower;
+  if (BT) { const t = new THREE.Mesh(BT.geo, BT.mat); t.scale.setScalar(22 / BT.H); t.position.y = -1; t.castShadow = t.receiveShadow = true; tower.add(t); }
+  else {
   const post = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 16, 6), wood); post.position.y = 8; tower.add(post);
   const cap = new THREE.Mesh(new THREE.ConeGeometry(3.6, 4, 6), new THREE.MeshStandardMaterial({ color: 0x8a2c1e, roughness: 0.7, flatShading: true })); cap.position.y = 18.5; tower.add(cap);
+  }
   const lampM = new THREE.MeshStandardMaterial({ color: 0xffe2a8, emissive: 0xffb050, emissiveIntensity: 2.2 });
   const lamp = new THREE.Mesh(new THREE.OctahedronGeometry(1.4), lampM); lamp.position.y = 15.5; tower.add(lamp);
-  houses.push({ x: 0, z: 6, r: 1.8 });
+  houses.push({ x: 0, z: 6, r: BT ? 4.5 : 1.8 });
   const leaves = new THREE.MeshStandardMaterial({ color: 0x3e6a2a, roughness: 0.9, flatShading: true });
   // trees on the shell: the generated trees (models/gen, instanced, two draws) when they exist, else simple ones
   const SC = world.scatter, gen = SC?.has('broadleaf') || SC?.has('pine');

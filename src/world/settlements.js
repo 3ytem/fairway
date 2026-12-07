@@ -185,7 +185,7 @@ export function makeSettlements(scene, world, gen = {}) {
   // ---- the Drift: huts on the tops of the sea stacks
   if (Z.floating) {
     const c = Z.floating;
-    build('the Drift', c, (geos, glow, solids) => {
+    build('the Drift', c, (geos, glow, solids, models) => {
       const found = [];
       for (let k = 0; k < 3000 && found.length < 9; k++) {
         const x = c[0] + (rnd() - 0.5) * 900, z = c[1] + (rnd() - 0.5) * 700, h = G(x, z);
@@ -194,8 +194,11 @@ export function makeSettlements(scene, world, gen = {}) {
       }
       for (const [x, z, h] of found) {
         const yaw = rnd() * TAU;
+        if (place(models, 'dome_hut', x, h - 0.1, z, yaw, { len: 5.5 })) { lampAt(glow, x + Math.sin(yaw) * 2.9, h + 1.6, z + Math.cos(yaw) * 2.9, 0.18); }
+        else {
         geos.push(put(box(3.6, 2.4, 3.2, '#7a6a5a'), x, h, z, yaw)); geos.push(put(prism(4.4, 1.8, 3.8, '#2f4a63'), x, h + 2.4, z, yaw));
         win(glow, x + Math.sin(yaw) * 1.62, h + 1.4, z + Math.cos(yaw) * 1.62, yaw);
+        }
         for (const s of [-1, 1]) geos.push(rope(new V3(x + s * 1.8, h + 2, z), new V3(x + s * 7, h - 12, z + 2), 0.5, 0.05, '#3a3a3e'));   // chained down
         solids.push({ x, z, r: 2.4 });
       }

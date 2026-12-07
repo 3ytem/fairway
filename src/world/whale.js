@@ -126,6 +126,9 @@ export function makeStomach(scene, world, opts = {}) {
     const l = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), lampM); l.position.set(x, y, z); g.add(l);
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, y, 5), wood); post.position.set(x, y / 2, z); g.add(post);
   }
+  // tents of the Swallowed on the platforms (the generated tent when there is one)
+  const TT = world.gen?.tent;
+  if (TT) for (const [x, z, yaw] of [[-12, 10, 0.6], [11, -11, -2.2], [0, 24, 3.1], [-3, -26, 0.2]]) { const t = new THREE.Mesh(TT.geo, TT.mat); t.scale.setScalar(5 / Math.max(TT.size[0], TT.size[1])); t.position.set(x, 1.05, z); t.rotation.y = yaw; g.add(t); }
   const light = new THREE.PointLight(0xffb070, 0, 90, 1.2); light.position.set(0, 5, 0); g.add(light);
   // the way out: a ladder of ribs up the front wall to the blowhole
   const exit = new THREE.Vector3(0, 2, -S.len * 0.38);
