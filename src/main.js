@@ -124,6 +124,8 @@ function setWorldHidden(on) {
 }
 let glider = null, glideDrive = null, glideCamDist = 0;
 let stomach = null, inStomach = false, gulp = null;      // inside Ysolde (src/world/whale.js)
+// (debug panel hooks)
+window.__fwHooks = { toStomach: () => { if (!inStomach && !gulp) gulp = { t: 0, into: true }; }, fromStomach: () => { if (inStomach && !gulp) gulp = { t: 0, into: false }; }, get inStomach() { return inStomach; } };
 const indoors = () => !!world.town?.inside || inStomach;
 let mode = 'walk', ladder = null, helmW = 0, swallow = null, mapScroll = null;
 // an input that presses nothing (the traveler is busy with the map)

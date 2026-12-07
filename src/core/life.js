@@ -62,7 +62,7 @@ export class Life {
   }
 
   hurt(amount, kind = 'blow') {
-    if (this.dying || amount <= 0) return;
+    if (this.dying || amount <= 0 || window.__fw?.dbg?.god) return;      // (debug: god mode)
     this.s.hp = Math.max(0, this.s.hp - amount * this.M.dmg);
     this.calm = 0;
     if (this.s.hp <= 0) this.die(kind);

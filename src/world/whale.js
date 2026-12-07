@@ -49,11 +49,12 @@ export function makeWhale(scene, world, opts = {}) {
   const at = (a) => new THREE.Vector3(Math.cos(a) * rad(a), 0, Math.sin(a) * rad(a));
   let ang = 0.6, breathT = 40, upK = 0;
   const api = {
-    root, name: 'Ysolde, the Deep Whale', inside: false, up: 0,
+    root, name: 'Ysolde, the Deep Whale', inside: false, up: 0, paused: false,
     mouth: new THREE.Vector3(),
     update(dt, player, playerInWater) {
       time.value += dt;
       // breathing: every ~2 minutes it rises for ~25 s
+      if (api.paused) dt = 0;
       breathT -= dt;
       const want = breathT < 0 && breathT > -25 ? 1 : 0;
       if (breathT < -25) breathT = 90 + Math.random() * 60;

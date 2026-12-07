@@ -203,6 +203,7 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
     W.aim = { dir: [dir.x, dir.y, dir.z], w };
   };
   return Object.assign(W, {
+    names,
     // F at the rack: the nearest place on it within reach
     near(p) {
       const lx = p.x - rx, lz = p.z - rz; if (lz < 0.2 || lz > 2.2 || Math.abs(lx) > 1.6) return null;

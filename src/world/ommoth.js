@@ -236,7 +236,9 @@ export function makeOmmoth(scene, world, kit) {
       const w = l.applyMatrix4(root.matrixWorld); pos.x = w.x; pos.z = w.z;
     },
     inv: new THREE.Matrix4(),
+    paused: false,
     update(dt, t) {
+      if (api.paused) dt = 0;
       prev.copy(root.matrixWorld);
       const oldYaw = root.rotation.y;
       const here = around(ang);
