@@ -43,6 +43,7 @@ import { makeProps } from './world/props.js';
 import { makeScatter } from './world/scatter.js';
 import { loadGen } from './world/genmodels.js';
 import { Glider } from './player/glider.js';
+import { makeWhale, makeStomach } from './world/whale.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { makeTown } from './world/town.js';
 import { makeCloakStands } from './world/cloakstands.js';
@@ -118,10 +119,12 @@ function farCull(dt) {
 }
 function setWorldHidden(on) {
   if (on) {
-    for (const o of scene.children) if (o.visible && !o.isLight && o !== hero.root && o !== world.town?.inner && !o.isCamera) { hiddenOut.push(o); o.visible = false; }
+    for (const o of scene.children) if (o.visible && !o.isLight && o !== hero.root && o !== world.town?.inner && o !== stomach?.group && !o.isCamera) { hiddenOut.push(o); o.visible = false; }
   } else { for (const o of hiddenOut) o.visible = true; hiddenOut.length = 0; }
 }
 let glider = null, glideDrive = null, glideCamDist = 0;
+let stomach = null, inStomach = false, gulp = null;      // inside Ysolde (src/world/whale.js)
+const indoors = () => !!world.town?.inside || inStomach;
 let mode = 'walk', ladder = null, helmW = 0, swallow = null, mapScroll = null;
 // an input that presses nothing (the traveler is busy with the map)
 const stillInput = { down: () => false, hit: () => false, axis: () => ({ x: 0, y: 0 }), mouseDX: 0, mouseDY: 0, wheel: 0 };
@@ -135,6 +138,7 @@ document.body.appendChild(hurtEl);     // walk | climb (rope ladder) | pilot (at
 // the ground the traveler stands on: the island, or the airship's deck when aboard
 const env = {
   groundHeight(x, z) {
+    if (inStomach) return stomach.floorAt(x, z) ?? (stomach.group.position.y - 0.25);
     let g = world.groundHeight(x, z);
     const fl = world.floating?.heightAt(x, z, ctl.pos.y); if (fl != null) g = Math.max(g, fl);
     const om = world.ommoth?.heightAt(x, z, ctl.pos.y); if (om != null) g = Math.max(g, om);
@@ -142,9 +146,9 @@ const env = {
     const hf = world.town?.floorAt(x, z, ctl.pos.y); if (hf != null) g = world.town.inside ? hf : Math.max(g, hf);
     return g;
   },
-  waterSurface(x, z) { return world.town?.inside ? -1e9 : world.waterSurface(x, z); },
+  waterSurface(x, z) { if (inStomach) return stomach.waterAt(x, z); return world.town?.inside ? -1e9 : world.waterSurface(x, z); },
   groundNormal(x, z, out) { if (airship && (airship.deckHeightAt(x, z, ctl.pos.y) !== null || airship.dockHeightAt(x, z, ctl.pos.y) !== null)) return out.set(0, 1, 0); if (world.town?.floorAt(x, z, ctl.pos.y) != null) return out.set(0, 1, 0); return world.groundNormal(x, z, out); },
-  collide(pos, r) { world.scatter?.collide(pos, r); world.settlements?.collide(pos, r); world.ommoth?.collide(pos, r); world.people?.collide(pos, r); if (mode !== 'ride') world.mounts?.collide(pos, r); airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r);
+  collide(pos, r) { if (inStomach) { stomach.contain(pos); return; } world.scatter?.collide(pos, r); world.settlements?.collide(pos, r); world.ommoth?.collide(pos, r); world.people?.collide(pos, r); if (mode !== 'ride') world.mounts?.collide(pos, r); airship?.collide(pos, r); world.props?.collide(pos, r); world.cloakStands?.collide(pos, r); world.town?.collide(pos, r); world.worms?.collide(pos, r);
     if (tailorStall) { const T = tailorStall, dx = pos.x - T.x, dz = pos.z - T.z, ex = T.hx + r - Math.abs(dx), ez = T.hz + r - Math.abs(dz); if (ex > 0 && ez > 0) { if (ex < ez) pos.x = T.x + Math.sign(dx || 1) * (T.hx + r); else pos.z = T.z + Math.sign(dz || 1) * (T.hz + r); } } },
   surfaceAt(x, z) { if (onTimber() || world.town?.inside) return 'wood'; return world.surfaceAt(x, z); },
   get seaLevel() { return 0; },
@@ -237,7 +241,7 @@ async function start() {
   world.town = await makeTown(asset, scene, world).catch((e) => { console.warn('town', e); return null; });
   // the settlements of the other regions, each built its own way; they are places on the map too
   try {
-    world.gen = await loadGen(asset, world, ['longhouse', 'stilt_house', 'tent', 'dome_hut', 'bell_tower', 'horse', 'villager_hat', 'villager_veil', 'villager_hood', 'turtle', 'scorpion', 'bed', 'table_set', 'fireplace', 'cupboard']);
+    world.gen = await loadGen(asset, world, ['longhouse', 'stilt_house', 'tent', 'dome_hut', 'bell_tower', 'horse', 'villager_hat', 'villager_veil', 'villager_hood', 'turtle', 'whale', 'scorpion', 'bed', 'table_set', 'fireplace', 'cupboard']);
     world.settlements = makeSettlements(scene, world, world.gen);
     const key = { Hoarfast: 'hoarfast', Mothcroft: 'mothcroft', 'Dusk-of-Sails': 'dusk', Redhollow: 'redhollow', Frostholm: 'frostholm', 'the Drift': 'drift' };
     for (const st of world.settlements.list) world.meta.zones[key[st.name]] = [st.x, st.z];
@@ -268,6 +272,9 @@ async function start() {
   try {
     magic = makeMagic({ scene, renderer, world, hero, ctl, cam, camera, audio, post, weapons });
     glider = new Glider(scene, hero, magic.fx);
+    // Ysolde, the Deep Whale, and the world in its stomach
+    stomach = makeStomach(scene, world);
+    world.whale = makeWhale(scene, world, { fx: magic.fx, onGulp: () => { if (!gulp && !inStomach) gulp = { t: 0, into: true }; }, onBreath: (p) => { if (ctl.pos.distanceTo(p) < 600) audio.shot('splash', { vol: 0.6, rate: 0.5 }); } });
     // a scorpion's death: it bursts in a plume of sand and a spray of embers
     if (world.scorpions) world.scorpions.onKill = (sc) => {
       const p = sc.pos.clone(); p.y = world.groundHeight(p.x, p.z) + 0.6;
@@ -449,6 +456,32 @@ async function start() {
       }
     }
     if (hurtT > 0) { hurtT -= dt; hurtEl.style.opacity = String(Math.max(0, hurtT / 0.6) * 0.45); }
+    // the whale: its swim, its breath; the gulp (into its stomach) and the blowhole (back out to sea)
+    world.whale?.update(dt, ctl.pos, !inStomach && (ctl.swimming || ctl.wadeDepth > 1.0));
+    stomach?.update(dt, performance.now() * 0.001);
+    if (inStomach && input.hit('KeyF')) {
+      if (stomach.nearExit(ctl.pos) && !gulp) gulp = { t: 0, into: false };
+      else if (stomach.nearHearth(ctl.pos) && life?.s) { life.s.hp = 100; audio.shot('cloth', { vol: 0.5, rate: 0.7 }); }
+    }
+    if (gulp) {
+      gulp.t += dt;
+      fadeEl.style.transition = 'none';
+      fadeEl.style.opacity = String(Math.min(1, gulp.t / 0.6) * (1 - THREE.MathUtils.smoothstep(gulp.t, 1.4, 2.4)));
+      if (gulp.t > 0.7 && !gulp.moved) {
+        gulp.moved = true;
+        if (gulp.into) {
+          inStomach = true; setWorldHidden(true); stomach.group.visible = true;
+          const S = stomach.group.position; ctl.pos.set(S.x + 3, S.y + 0.2, S.z + 40); ctl.vel.set(0, 0, 0); ctl.yaw = Math.PI; ctl.swimming = false; ctl.wsSmooth = undefined;
+          cam.focus.copy(ctl.pos); audio.shot('splash', { vol: 1, rate: 0.4 });
+        } else {
+          inStomach = false; stomach.group.visible = false; setWorldHidden(false);
+          const W = world.whale.root, side = new THREE.Vector3(Math.cos(W.rotation.y), 0, -Math.sin(W.rotation.y)).multiplyScalar(70);
+          ctl.pos.set(W.position.x + side.x, 0, W.position.z + side.z); ctl.vel.set(0, 6, 0); ctl.wsSmooth = undefined; ctl.swimming = true;
+          cam.focus.copy(ctl.pos); world.whale.surfaceNear?.(ctl.pos); audio.shot('splash', { vol: 1, rate: 0.6 });
+        }
+      }
+      if (gulp.t > 2.5) { gulp = null; fadeEl.style.opacity = '0'; }
+    }
     if (swallow) {
       swallow.t += dt;
       fadeEl.style.opacity = String(Math.min(1, swallow.t / 0.5) * (1 - THREE.MathUtils.smoothstep(swallow.t, 3.2, 4.5)));
@@ -770,10 +803,10 @@ async function start() {
     // the sea's reflection: only drawn when the sea is near enough to see it (far inland it is a line on the
     // horizon and the pass would redraw the whole land for nothing); the town and the worms are left out of it
     const seaNear = !world.D.sd || world.D.sd(camera.position.x, camera.position.z) > -150;
-    if (flags.reflections && seaNear && !world.town?.inside) reflection.render(scene, camera, post.W, post.H, reflHidden); else reflection.uniforms.uReflOn.value = 0;
+    if (flags.reflections && seaNear && !indoors()) reflection.render(scene, camera, post.W, post.H, reflHidden); else reflection.uniforms.uReflOn.value = 0;
     input.endFrame();
-    post.waterScene = world.town?.inside ? null : world.waterScene;
-    post.render(scene, camera, now / 1000, (rt) => { if (window.__fw.flags.clouds && !world.town?.inside) clouds.render(rt, camera); });
+    post.waterScene = indoors() ? null : world.waterScene;
+    post.render(scene, camera, now / 1000, (rt) => { if (window.__fw.flags.clouds && !indoors()) clouds.render(rt, camera); });
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) toast.classList.remove('on'); }
     frames++; fpsT += rawDt;
     dbg.update(rawDt, fps);

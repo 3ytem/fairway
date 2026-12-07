@@ -78,6 +78,8 @@ export function makeOmmoth(scene, world, kit) {
   g.setIndex(idx); g.computeVertexNormals();
   const shellMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
   const shell = new THREE.Mesh(g, shellMat); shell.castShadow = shell.receiveShadow = true; root.add(shell);
+  // (with the generated turtle its own plated rim takes the place of the skirt)
+  const skirtHide = () => { const pa = g.attributes.position; for (let j = Math.ceil(RINGS * 0.82) + 1; j <= RINGS; j++) for (let i = 0; i < SEG; i++) { const q = j * SEG + i; pa.setY(q, Math.min(pa.getY(q), RIM - 2)); } pa.needsUpdate = true; g.computeVertexNormals(); };
 
   // ---- the body: head and neck, four flippers, a stub of tail (flat-shaded, deep sea-green with pale undersides),
   // built at the first Ommoth's size and scaled up with it
@@ -86,7 +88,7 @@ export function makeOmmoth(scene, world, kit) {
   const skin = new THREE.MeshStandardMaterial({ color: 0x3f5a4a, roughness: 0.85, flatShading: true });
   const skinPale = new THREE.MeshStandardMaterial({ color: 0x8d9a7a, roughness: 0.9, flatShading: true });
   const ell = (rx, ry, rz, mat, segs = 18) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, segs, Math.round(segs * 0.7)), mat); m.scale.set(rx, ry, rz); m.castShadow = true; return m; };
-  const neck = new THREE.Group(); neck.position.set(0, -2, B0 * 0.92); bodyG.add(neck);
+  let neck = new THREE.Group(); neck.position.set(0, -2, B0 * 0.92); bodyG.add(neck);
   const neckM = ell(15, 12, 32, skin); neckM.position.set(0, 0, 18); neckM.rotation.x = -0.25; neck.add(neckM);
   const head = new THREE.Group(); head.position.set(0, 9, 46); neck.add(head);
   const skull = ell(16, 12, 20, skin); head.add(skull);
@@ -103,6 +105,60 @@ export function makeOmmoth(scene, world, kit) {
   }
   const tail = new THREE.Mesh(new THREE.ConeGeometry(9, 30, 10), skin); tail.rotation.x = -Math.PI / 2; tail.position.set(0, -4, -B0 * 1.02); bodyG.add(tail);
   const belly = ell(A0 * 0.98, 14, B0 * 0.98, skinPale, 28); belly.position.y = -14; bodyG.add(belly);
+
+  // ---- the generated turtle (models/gen/turtle.glb) when it exists: sized so its shell's outline matches the
+  // walkable shell above, sunk under it (the mossy top you walk on stays; its plated rim shows round the edge), cut
+  // by region into the shell, the head and neck, four flippers and the tail, each on a pivot so they row and breathe
+  const TG = world.gen?.turtle;
+  if (TG) {
+    bodyG.visible = false;                              // the old primitive head, flippers, tail and belly
+    skirtHide();
+    const src = TG.geo.index ? TG.geo.toNonIndexed() : TG.geo;
+    const P = src.attributes.position.array, Cc = src.attributes.color?.array, nT = P.length / 9;
+    // the shell's extent: the box of everything above half height (the dome), not the flippers and head
+    let y0 = Infinity, y1 = -Infinity;
+    for (let i = 1; i < P.length; i += 3) { y0 = Math.min(y0, P[i]); y1 = Math.max(y1, P[i]); }
+    let sx0 = Infinity, sx1 = -Infinity, sz0 = Infinity, sz1 = -Infinity;
+    for (let i = 0; i < P.length; i += 3) if (P[i + 1] > y0 + (y1 - y0) * 0.55) { sx0 = Math.min(sx0, P[i]); sx1 = Math.max(sx1, P[i]); sz0 = Math.min(sz0, P[i + 2]); sz1 = Math.max(sz1, P[i + 2]); }
+    const cxm = (sx0 + sx1) / 2, czm = (sz0 + sz1) / 2, hw = (sx1 - sx0) / 2, hl = (sz1 - sz0) / 2;
+    const kx = (A * 1.07) / hw, kz = (B * 1.07) / hl, ky = (kx + kz) / 2 * 0.85;
+    const lift = RIM + HS * 0.55 - (y1 - y0) * ky;        // its crown under the walkable crown
+    const parts = { shell: [], head: [], tail: [], FL: [], FR: [], BL: [], BR: [] };
+    const cols = { shell: [], head: [], tail: [], FL: [], FR: [], BL: [], BR: [] };
+    for (let t = 0; t < nT; t++) {
+      let mx = 0, mz = 0; for (let v = 0; v < 3; v++) { mx += P[t * 9 + v * 3]; mz += P[t * 9 + v * 3 + 2]; }
+      const ex = (mx / 3 - cxm) / hw, ez = (mz / 3 - czm) / hl;
+      let key = 'shell';
+      if (ex * ex + ez * ez > 1.05) key = ez > 0.7 && Math.abs(ex) < 0.6 ? 'head' : ez < -0.75 && Math.abs(ex) < 0.45 ? 'tail' : (ez > -0.1 ? 'F' : 'B') + (ex > 0 ? 'L' : 'R');
+      for (let v = 0; v < 3; v++) {
+        const o = t * 9 + v * 3;
+        parts[key].push((P[o] - cxm) * kx, (P[o + 1] - y0) * ky + lift, (P[o + 2] - czm) * kz);
+        if (Cc) cols[key].push(Cc[o], Cc[o + 1], Cc[o + 2]);
+      }
+    }
+    const mat = TG.mat;
+    const meshOf = (key, pivot) => {
+      const pos = parts[key]; if (!pos.length) return null;
+      for (let i = 0; i < pos.length; i += 3) { pos[i] -= pivot.x; pos[i + 1] -= pivot.y; pos[i + 2] -= pivot.z; }
+      const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      if (cols[key].length) g2.setAttribute('color', new THREE.Float32BufferAttribute(cols[key], 3));
+      g2.computeVertexNormals();
+      const m = new THREE.Mesh(g2, mat); m.castShadow = m.receiveShadow = true; return m;
+    };
+    const shellM = meshOf('shell', new THREE.Vector3()); if (shellM) root.add(shellM);
+    // pivots where each part meets the shell (its outline in that direction), a little in
+    const edge = (ax, az) => { const a = Math.atan2(az, ax); return new THREE.Vector3(Math.cos(a) * A * 0.92, lift + 6, Math.sin(a) * B * 0.92); };
+    const np = edge(0, 1); const neckG = new THREE.Group(); neckG.position.copy(np); root.add(neckG);
+    const hm = meshOf('head', np); if (hm) neckG.add(hm);
+    neck.parent?.remove(neck); neck = neckG;                // the breathing nod now moves the generated head
+    const tp = edge(0, -1); const tm = meshOf('tail', tp); if (tm) { tm.position.copy(tp); root.add(tm); }
+    flippers.length = 0;
+    for (const [key, ax, az, back] of [['FL', 1, 0.45, false], ['FR', -1, 0.45, false], ['BL', 1, -0.62, true], ['BR', -1, -0.62, true]]) {
+      const pv = edge(ax, az), piv = new THREE.Group(); piv.position.copy(pv); root.add(piv);
+      const fm = meshOf(key, pv); if (fm) piv.add(fm);
+      flippers.push({ pivot: piv, side: ax, back, ph: back ? Math.PI * 0.6 : 0 });
+    }
+  }
 
   // ---- Shellhold: houses from the town kit, a lantern tower at the crown, trees on the shell
   const houses = [];
