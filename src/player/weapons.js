@@ -297,7 +297,7 @@ export async function makeWeapons(asset, scene, world, hero, audio) {
         if (W.guardW > 0.01 && W.kind === 'staff') { caneUpdate(dt, ctl, W.guardW); return; }
         cane.on = false;
         if (W.guardW > 0.01) {
-          const G = GUARD[W.kind], bob = 0.025 * Math.sin(performance.now() * 0.009) * Math.min(1, ctl.speed / 3);
+          const G = GUARD[W.kind] || GUARD.sword, bob = 0.025 * Math.sin(performance.now() * 0.009) * Math.min(1, ctl.speed / 3);
           hero.handIK.R = { local: [G.R[0], G.R[1] + bob, G.R[2]], w: W.guardW * 0.92, poleLocal: [-0.75, 0.75, -0.55], weapon: true };
           W.aim = { dir: G.blade, w: W.guardW };
         } else { if (hero.handIK.R?.weapon) hero.handIK.R = null; W.aim = null; }

@@ -229,7 +229,7 @@ export class Character {
   playOne(name, k = 1, dur) {
     const a = this.actions[name]; if (!a) return;
     a.reset(); a.play();
-    this.one = { name, t: 0, dur: dur ?? a.getClip().duration, k: Math.min(1, k), fin: name === 'run_stop' ? 0.18 : 0.09 };
+    this.one = { name, t: 0, dur: dur ?? a.getClip().duration, k: Math.min(1, k), fin: name === 'run_stop' ? 0.22 : 0.16 };
   }
 
   // ctl: Controller, ctx: { dt, world, camYaw, camPitch, wind }
@@ -249,8 +249,7 @@ export class Character {
       const k = ctl.landImpact;
       if (sp > 2.6) {
         this.playOne('land_run', 0.55 + 0.6 * k);
-        // the run continues from the stride the catch hands over to
-        for (const n of ['run', 'walk']) { const a = this.actions[n]; if (a) a.time = 0.12 * a.getClip().duration; }
+        // (the run keeps its stride: setting its phase here made the legs jump)
       } else this.playOne('land', 0.35 + 0.9 * k);
       this.lean.drop.v -= 1.2 + 3.5 * k;            // compress through the knees
       this.lean.pitch.v += 1.5 * k * (0.5 + sp / 5); // body pitches forward with the momentum
@@ -364,6 +363,10 @@ export class Character {
       this.rotWorld('head', side, this.look.pitch * 0.6);
     }
 
+    // smooth every change of pose: the clips' blend, a one-shot cutting in, a procedural layer switching - each bone
+    // eases toward its new rotation (a ~50 ms time constant), before the IK layers, so hands and feet still land
+    // exactly where IK puts them
+    this.smoothPose(dt, ctx.force ? 40 : 20);
     if (this.drive) this.applyDrive(this.drive);
     if ((ctl.crouchK || 0) > 0.01 && !ctx.force) this.crouch(ctl.crouchK, sp);
 
@@ -487,16 +490,30 @@ export class Character {
     b.position.copy(p); b.updateMatrixWorld(true);
   }
 
+  smoothPose(dt, rate) {
+    const k = 1 - Math.exp(-dt * rate);
+    if (!this._sp || this._spReset) { this._sp = new Map(); this._spReset = false; }
+    for (const b of Object.values(this.bones)) {
+      if (/^(scarf|cloak|lantern|skirt)/.test(b.name)) continue;       // (springs: they move on their own)
+      let st = this._sp.get(b);
+      if (!st) { this._sp.set(b, { q: b.quaternion.clone(), p: b.position.clone() }); continue; }
+      if (st.q.dot(b.quaternion) < 0) st.q.set(-st.q.x, -st.q.y, -st.q.z, -st.q.w);
+      st.q.slerp(b.quaternion, k); b.quaternion.copy(st.q);
+      if (b.name === 'hips') { st.p.lerp(b.position, k); b.position.copy(st.p); }
+    }
+  }
   footIK(ctl, world, sp, dt) {
     const k = ctl.grounded ? THREE.MathUtils.lerp(1, 0.45, Math.min(1, sp / 4.5)) : 0.5;
     const res = {};
     for (const s of ['L', 'R']) {
-      const foot = this.bone(`foot.${s}`);
+      const foot = this.bone(`foot.${s}`), toe = this.bone(`toe.${s}`);
       const a = new V3(); foot.getWorldPosition(a);
+      const t = new V3(); (toe || foot).getWorldPosition(t);
+      const mid = a.clone().lerp(t, 0.5);                 // the middle of the sole: the heel and the toe both on the ground
       const lift = a.y - ctl.pos.y;                       // how high the clip holds the ankle
-      const g = world.groundHeight(a.x, a.z);
+      const g = world.groundHeight(mid.x, mid.z);
       const plant = 1 - THREE.MathUtils.smoothstep(lift, 0.1, 0.22);
-      res[s] = { a, dy: THREE.MathUtils.clamp(g - ctl.pos.y, -0.35, 0.35) * k * plant, lift };
+      res[s] = { a, mid, dy: THREE.MathUtils.clamp(g - ctl.pos.y, -0.35, 0.35) * k * plant, lift, plant };
     }
     // lower the hips so the lower foot can reach; keep the body from floating on slopes
     const hipDrop = THREE.MathUtils.clamp(Math.min(res.L.dy, res.R.dy, 0), -0.4, 0);
@@ -506,15 +523,16 @@ export class Character {
     for (const s of ['L', 'R']) {
       const want = res[s].dy - this.ikHip;
       this.ikLeg[s] += (want - this.ikLeg[s]) * (1 - Math.exp(-dt * 16));
-      if (Math.abs(this.ikLeg[s]) < 0.02) continue;     // flat ground: leave the authored pose alone
+      if (Math.abs(this.ikLeg[s]) < 0.002) continue;    // (a threshold of 2 cm used to make the foot pop on and off)
       this.solveLeg(s, new V3(0, THREE.MathUtils.clamp(this.ikLeg[s], -0.25, 0.4), 0));
     }
     // tilt the feet to the ground slope
-    const n = world.groundNormal(ctl.pos.x, ctl.pos.z, new V3());
+    // (each foot to the slope under it, only as much as it is planted - a swinging foot keeps its own angle)
     if (ctl.grounded) for (const s of ['L', 'R']) {
+      const n = world.groundNormal(res[s].mid.x, res[s].mid.z, new V3());
       _q.setFromUnitVectors(new V3(0, 1, 0), n);
       const ang = 2 * Math.acos(Math.min(1, Math.abs(_q.w)));
-      if (ang > 0.01) { const ax = new V3(_q.x, _q.y, _q.z).normalize(); this.rotWorld(`foot.${s}`, ax, ang * 0.7 * k); }
+      if (ang > 0.01) { const ax = new V3(_q.x, _q.y, _q.z).normalize(); this.rotWorld(`foot.${s}`, ax, ang * 0.7 * k * res[s].plant); }
     }
   }
 

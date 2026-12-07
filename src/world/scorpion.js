@@ -168,10 +168,10 @@ export async function makeScorpions(asset, scene, world, audio) {
         // model forward is +X: yaw so +X points along the heading
         s.root.rotation.set(roll * 0.8, s.yaw - Math.PI / 2, pitch * 0.8, 'YXZ');
         // struck: a squash and a white flash; gathering: an ember glow
-        s.flash *= Math.exp(-dt * 9); s.squash *= Math.exp(-dt * 10);
+        s.flash *= Math.exp(-dt * 14); s.squash *= Math.exp(-dt * 10);
         const sq = s.squash * Math.sin(s.squash * 9);
         s.root.scale.set(s.scale * (1 + 0.12 * sq), s.scale * (1 - 0.14 * sq), s.scale * (1 + 0.12 * sq));
-        for (const M of s.mats) M.m.emissive.copy(M.e).add(TELL.clone().multiplyScalar(s.tell * 0.32 * (0.7 + 0.3 * Math.sin(s.atkT * 40)))).add(FLASH.clone().multiplyScalar(s.flash * 1.0));
+        for (const M of s.mats) M.m.emissive.copy(M.e).add(TELL.clone().multiplyScalar(s.tell * 0.32 * (0.7 + 0.3 * Math.sin(s.atkT * 40)))).add(FLASH.clone().multiplyScalar(s.flash * 0.55));
         for (const L of s.legs) {
           const ph = (s.gait + L.ph) * TAU;
           const swing = Math.sin(ph) * 0.38 * moving, lift = Math.max(0, Math.cos(ph)) * 0.45 * moving;
