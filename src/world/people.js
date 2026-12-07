@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 // stand in twos; at night many carry a lantern. When you come close they turn to you and bow a little.
 // Each figure is one merged mesh with vertex colours (cheap), built from a few shapes and a palette per settlement.
 const V3 = THREE.Vector3;
+const TINTS = [[1, 1, 1], [0.62, 0.78, 1.15], [1.08, 0.92, 0.62], [0.72, 1.0, 0.74], [1.1, 0.8, 0.9], [0.82, 0.82, 0.86], [0.95, 0.7, 0.55], [0.6, 0.9, 0.95]];
 const PALETTES = {
   hearth: { robe: ['#7a2e24', '#2f4a63', '#5a5038', '#8a6a3a', '#3f5a3a', '#6b3a5a'], trim: ['#d6a446', '#e8dcc0', '#2a2420'], mask: ['#ece2cc', '#e8d9b0', '#c9b48a', '#2a2420', '#a8261c'] },
   shell: { robe: ['#2f5a5a', '#3f6a4a', '#5a7a6a', '#2a4a5a', '#7a8a6a'], trim: ['#d8cfa8', '#c79a4a', '#1f2a2a'], mask: ['#ece2cc', '#9ab8a8', '#2a3a3a', '#d8cfa8'] },
@@ -63,7 +64,13 @@ export function makePeople(scene, world, opts = {}) {
     for (let k = 0; k < n; k++) {
       // a generated figure (three kinds, a little taller or shorter) when they exist, else the built one
       let mesh;
-      if (GEN.length) { const T = GEN[Math.floor(rnd() * GEN.length)]; mesh = new THREE.Mesh(T.geo, T.mat); mesh.scale.setScalar((1.72 + rnd() * 0.2) / T.H); }
+      if (GEN.length) {
+        const T = GEN[Math.floor(rnd() * GEN.length)];
+        // each their own cloth: a mild tint over the painted colours (indigo, ochre, moss, rose, ash...), so a crowd
+        // is not one colour
+        const m = T.mat.clone(); m.onBeforeCompile = T.mat.onBeforeCompile; m.customProgramCacheKey = T.mat.customProgramCacheKey; m.color.setRGB(...TINTS[Math.floor(rnd() * TINTS.length)]);
+        mesh = new THREE.Mesh(T.geo, m); mesh.scale.setScalar((1.72 + rnd() * 0.2) / T.H);
+      }
       else mesh = new THREE.Mesh(figure(rnd, PALETTES[pal]), mat);
       mesh.castShadow = true;
       const lamp = rnd() < 0.55 ? new THREE.Mesh(lampGeo, lampMat) : null;
